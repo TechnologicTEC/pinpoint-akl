@@ -30,7 +30,6 @@ const ID_LENGTH = 10;
 
 // What a saved game looks like. Times are epoch milliseconds.
 type SavedOutcome = {
-  actual: LatLng;
   guess: LatLng | null;
   distanceM: number | null;
   score: number;
@@ -87,7 +86,6 @@ function isTimeOrNull(value: unknown): boolean {
 function isSavedOutcome(value: unknown): value is SavedOutcome {
   return (
     isRecord(value) &&
-    isPosition(value.actual) &&
     (value.guess === null || isPosition(value.guess)) &&
     (value.distanceM === null || typeof value.distanceM === 'number') &&
     typeof value.score === 'number'
@@ -173,7 +171,7 @@ function resultsOf(game: SavedGame): GuessResult[] {
     totalScore += outcome.score;
     results.push({
       roundNo: index + 1,
-      actual: copyPosition(outcome.actual),
+      actual: copyPosition(round.position),
       guess: outcome.guess ? copyPosition(outcome.guess) : null,
       distanceM: outcome.distanceM,
       score: outcome.score,
@@ -318,7 +316,7 @@ export function createLocalApi({ storage, now, random }: LocalApiDeps): GameApi 
       return roundInfoOf(game, index, round.startedAt);
     },
 
-    async submitGuess(gameId, roundNo, guess, resolvedActual) {
+    async submitGuess(gameId, roundNo, guess) {
       const { games, game, index } = findCurrentRound(gameId, roundNo);
       const round = game.rounds[index];
       const time = now();
@@ -326,12 +324,10 @@ export function createLocalApi({ storage, now, random }: LocalApiDeps): GameApi 
       const deadline = deadlineOf(game, round.startedAt ?? time);
       const late = deadline !== null && time > deadline + LATE_GRACE_MS;
 
-      const actual = copyPosition(isPosition(resolvedActual) ? resolvedActual : round.position);
       const counted = !late && isPosition(guess) ? copyPosition(guess) : null;
-      const distanceM = counted ? haversineM(actual, counted) : null;
+      const distanceM = counted ? haversineM(round.position, counted) : null;
       round.startedAt ??= time;
       round.outcome = {
-        actual,
         guess: counted,
         distanceM,
         score: scoreForDistance(distanceM, mapOf(game).scaleM),

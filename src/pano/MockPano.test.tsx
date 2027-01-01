@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { PanoError, type PanoTarget } from '../lib/types';
@@ -18,18 +19,32 @@ function renderMock(target: PanoTarget) {
 }
 
 describe('MockPano', () => {
-  it('reports a position target as the resolved position, once', () => {
-    const { onReady, onError } = renderMock(position);
-    expect(onReady).toHaveBeenCalledTimes(1);
-    expect(onReady).toHaveBeenCalledWith(position);
+  it.each<[string, PanoTarget]>([
+    ['a position', position],
+    ['a panorama ID', { panoId: 'abc' }],
+  ])('reports %s target ready once, with no argument', (_label, target) => {
+    const { onReady, onError } = renderMock(target);
+    expect(onReady.mock.calls).toEqual([[]]);
     expect(onError).not.toHaveBeenCalled();
   });
 
-  it('hides the position of a panorama-ID target', () => {
-    const { onReady, onError } = renderMock({ panoId: 'abc' });
+  it('reports once per target under StrictMode', () => {
+    const onReady = vi.fn();
+    const onError = vi.fn();
+    const mock = (target: PanoTarget) => (
+      <StrictMode>
+        <MockPano target={target} movement="move" onReady={onReady} onError={onError} />
+      </StrictMode>
+    );
+    const { rerender } = render(mock(position));
     expect(onReady).toHaveBeenCalledTimes(1);
-    expect(onReady).toHaveBeenCalledWith(null);
-    expect(onError).not.toHaveBeenCalled();
+
+    rerender(mock({ panoId: 'bad-1' }));
+    expect(onError).toHaveBeenCalledTimes(1);
+
+    rerender(mock(position));
+    expect(onReady).toHaveBeenCalledTimes(2);
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 
   it('reports a panorama ID starting with "bad" as not found', () => {
@@ -55,7 +70,6 @@ describe('MockPano', () => {
     const next = { lat: -36.9, lng: 174.8 };
     rerender(<MockPano target={next} movement="move" onReady={onReady} />);
     expect(onReady).toHaveBeenCalledTimes(2);
-    expect(onReady).toHaveBeenLastCalledWith(next);
   });
 
   it('does not report again when only the callback or the target object identity changes', () => {
@@ -73,6 +87,17 @@ describe('MockPano', () => {
       JSON.stringify({ panoId: 'abc' }),
     );
   });
+
+  it('exposes the two signals on its root, 0 when absent', () => {
+    const { rerender } = render(<MockPano target={position} movement="move" />);
+    const root = screen.getByTestId('mock-pano');
+    expect(root).toHaveAttribute('data-reset-signal', '0');
+    expect(root).toHaveAttribute('data-north-signal', '0');
+
+    rerender(<MockPano target={position} movement="move" resetSignal={2} northSignal={3} />);
+    expect(root).toHaveAttribute('data-reset-signal', '2');
+    expect(root).toHaveAttribute('data-north-signal', '3');
+  });
 });
 
 describe('PanoView without a Google key', () => {
@@ -80,6 +105,6 @@ describe('PanoView without a Google key', () => {
     const onReady = vi.fn();
     render(<PanoView target={position} movement="move" onReady={onReady} />);
     expect(screen.getByTestId('mock-pano')).toBeInTheDocument();
-    expect(onReady).toHaveBeenCalledWith(position);
+    expect(onReady.mock.calls).toEqual([[]]);
   });
 });

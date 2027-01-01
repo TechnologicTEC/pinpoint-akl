@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { OFFICIAL_MAPS, getMap } from '../data/maps';
+import { OFFICIAL_MAPS, getMap, seedsForMap } from '../data/maps';
 import { EARTH_RADIUS_M, boundsContains } from '../lib/geo';
 import { createRng } from '../lib/rng';
 import {
@@ -334,52 +334,36 @@ describe('the round timer', () => {
   });
 });
 
-describe('the resolved answer', () => {
-  it('replaces the seed position in the result and in the summary', async () => {
+describe('the answer', () => {
+  it('is the coordinate of the seed, whatever the guess', async () => {
     const { api } = setup();
-    const game = await api.startGame('auckland', { ...DEFAULT_SETTINGS, rounds: 1 });
-    const round = await api.getRound(game.gameId);
-    const resolved = metresNorthOf(positionOf(round), 80);
+    const game = await api.startGame('auckland', { ...DEFAULT_SETTINGS, rounds: 3 });
+    const isSeed = ({ lat, lng }: LatLng) =>
+      seedsForMap('auckland').some((seed) => seed.lat === lat && seed.lng === lng);
+    const answers: LatLng[] = [];
 
-    const result = await api.submitGuess(game.gameId, 1, resolved, resolved);
+    for (const metres of [0, 80, null]) {
+      const round = await api.getRound(game.gameId);
+      const seed = positionOf(round);
+      const guess = metres === null ? null : metresNorthOf(seed, metres);
+      const { actual } = await api.submitGuess(game.gameId, round.roundNo, guess);
+      expect(actual).toEqual(seed);
+      expect(isSeed(actual)).toBe(true);
+      answers.push(actual);
+    }
 
-    expect(result.actual).toEqual(resolved);
-    expect(result.actual).not.toEqual(positionOf(round));
-    expect(result).toMatchObject({ distanceM: 0, score: 5000 });
-    expect((await api.getSummary(game.gameId)).rounds[0].actual).toEqual(resolved);
+    const { rounds } = await api.getSummary(game.gameId);
+    expect(rounds.map(({ actual }) => actual)).toEqual(answers);
   });
 
-  it('measures the guess from the resolved answer, not from the seed', async () => {
-    const { api } = setup();
+  it('is saved once, as the position of the round', async () => {
+    const { items, storage } = fakeStorage();
+    const { api } = setup({ storage });
     const game = await api.startGame('auckland', DEFAULT_SETTINGS);
-    const round = await api.getRound(game.gameId);
-    const resolved = metresNorthOf(positionOf(round), 1000);
+    await playPerfectRound(api, game.gameId);
 
-    const result = await api.submitGuess(game.gameId, 1, positionOf(round), resolved);
-
-    expect(result.distanceM).toBeCloseTo(1000, 3);
-    expect(result.score).toBeLessThan(5000);
-  });
-
-  it('is kept for a round without a guess', async () => {
-    const { api } = setup();
-    const game = await api.startGame('auckland', DEFAULT_SETTINGS);
-    const round = await api.getRound(game.gameId);
-    const resolved = metresNorthOf(positionOf(round), 80);
-
-    const result = await api.submitGuess(game.gameId, 1, null, resolved);
-
-    expect(result).toMatchObject({ actual: resolved, guess: null, score: 0 });
-  });
-
-  it('falls back to the seed position when it is not a real position', async () => {
-    const { api } = setup();
-    const game = await api.startGame('auckland', DEFAULT_SETTINGS);
-    const round = await api.getRound(game.gameId);
-
-    const result = await api.submitGuess(game.gameId, 1, null, { lat: 91, lng: Number.NaN });
-
-    expect(result.actual).toEqual(positionOf(round));
+    const [saved] = JSON.parse(items.get(STORAGE_KEY)!) as { rounds: { outcome: object }[] }[];
+    expect(Object.keys(saved.rounds[0].outcome).sort()).toEqual(['distanceM', 'guess', 'score']);
   });
 });
 

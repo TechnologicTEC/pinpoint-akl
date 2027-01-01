@@ -1,7 +1,13 @@
 import type { Movement } from '../lib/types';
 
-// Seed coordinates are approximate, so the search for a panorama around one is generous.
-export const SEED_RESOLVE_RADIUS_M = 250;
+// The keys that move Google's panorama to the next one. The others turn and zoom it.
+const WALK_KEYS: readonly string[] = ['arrowup', 'arrowdown', 'w', 's'];
+
+/** True when a key must not reach the panorama. */
+export function isKeyBlocked(movement: Movement, key: string): boolean {
+  if (movement === 'nomove') return WALK_KEYS.includes(key.toLowerCase());
+  return movement === 'nmpz';
+}
 
 export function panoOptionsFor(movement: Movement): google.maps.StreetViewPanoramaOptions {
   const canWalk = movement === 'move';

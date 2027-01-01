@@ -7,9 +7,10 @@ export interface PanoViewProps {
   target: PanoTarget;
   heading?: number;
   movement: Movement;
-  onReady?: (resolved: LatLng | null) => void; // null when the provider hides the position
-  onError?: (error: Error) => void;
+  onReady?: () => void; // the panorama is showing
+  onError?: (error: Error) => void; // a PanoError
   resetSignal?: number; // a change returns the view to its start
+  northSignal?: number; // a change turns the view to face north
   onHeadingChange?: (heading: number) => void; // for the compass
 }
 
@@ -72,12 +73,7 @@ export interface GameApi {
   startGame(mapSlug: string, settings: GameSettings, challengeSlug?: string): Promise<GameHandle>;
   getGame(gameId: string): Promise<GameHandle & { status: 'active' | 'finished' }>;
   getRound(gameId: string): Promise<RoundInfo>; // current unanswered round
-  submitGuess(
-    gameId: string,
-    roundNo: number,
-    guess: LatLng | null,
-    resolvedActual?: LatLng,
-  ): Promise<GuessResult>; // resolvedActual is honoured only by the local backend
+  submitGuess(gameId: string, roundNo: number, guess: LatLng | null): Promise<GuessResult>;
   reportBadLocation(gameId: string, roundNo: number): Promise<RoundInfo>; // swaps in another location
   getSummary(gameId: string): Promise<GameSummary>;
 }

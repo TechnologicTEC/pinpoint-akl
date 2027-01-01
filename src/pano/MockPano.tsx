@@ -6,7 +6,13 @@ const WATER = 'linear-gradient(to bottom, #1d6f7d 0%, #0e3447 100%)';
 const LAND = 'linear-gradient(to bottom, #13283a 0%, #070f18 100%)';
 
 // Stands in for the street-level view when no Google key is configured.
-export function MockPano({ target, onReady, onError }: PanoViewProps) {
+export function MockPano({
+  target,
+  onReady,
+  onError,
+  resetSignal = 0,
+  northSignal = 0,
+}: PanoViewProps) {
   const panoId = 'panoId' in target ? target.panoId : null;
   const lat = 'panoId' in target ? null : target.lat;
   const lng = 'panoId' in target ? null : target.lng;
@@ -16,17 +22,24 @@ export function MockPano({ target, onReady, onError }: PanoViewProps) {
     callbacks.current = { onReady, onError };
   });
 
+  // StrictMode runs effects twice in development, and each target is reported only once.
+  const reportedRef = useRef<string | null>(null);
   useEffect(() => {
+    const key = JSON.stringify([panoId, lat, lng]);
+    if (reportedRef.current === key) return;
+    reportedRef.current = key;
     const { onReady, onError } = callbacks.current;
     if (panoId?.startsWith('bad')) onError?.(new PanoError('not_found'));
     else if (panoId?.startsWith('down')) onError?.(new PanoError('provider_down'));
-    else onReady?.(lat !== null && lng !== null ? { lat, lng } : null);
+    else onReady?.();
   }, [panoId, lat, lng]);
 
   return (
     <div
       data-testid="mock-pano"
       data-target={JSON.stringify(target)}
+      data-reset-signal={resetSignal}
+      data-north-signal={northSignal}
       className="absolute inset-0 overflow-hidden select-none"
       style={{ background: SKY }}
     >
