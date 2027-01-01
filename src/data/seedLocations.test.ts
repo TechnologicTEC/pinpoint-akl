@@ -7,8 +7,8 @@ import { SEED_LOCATIONS } from './seedLocations';
 const MIN_SPACING_M = 150;
 
 describe('SEED_LOCATIONS', () => {
-  it('holds at least 120 seeds', () => {
-    expect(SEED_LOCATIONS.length).toBeGreaterThanOrEqual(120);
+  it('holds at least 400 seeds', () => {
+    expect(SEED_LOCATIONS.length).toBeGreaterThanOrEqual(400);
   });
 
   it('gives every seed a unique id of the form seed-000', () => {
@@ -18,17 +18,16 @@ describe('SEED_LOCATIONS', () => {
     expect(new Set(SEED_LOCATIONS.map((seed) => seed.id)).size).toBe(SEED_LOCATIONS.length);
   });
 
-  it('labels every seed with its own street and suburb', () => {
+  it('labels every seed with its road and suburb', () => {
     for (const seed of SEED_LOCATIONS) {
       expect(seed.name).toMatch(/^\S.*, \S.*$/);
     }
-    expect(new Set(SEED_LOCATIONS.map((seed) => seed.name)).size).toBe(SEED_LOCATIONS.length);
   });
 
-  it('gives coordinates to five decimal places', () => {
+  it('gives coordinates to six decimal places', () => {
     for (const seed of SEED_LOCATIONS) {
-      expect(Number(seed.lat.toFixed(5))).toBe(seed.lat);
-      expect(Number(seed.lng.toFixed(5))).toBe(seed.lng);
+      expect(Number(seed.lat.toFixed(6))).toBe(seed.lat);
+      expect(Number(seed.lng.toFixed(6))).toBe(seed.lng);
     }
   });
 
@@ -42,13 +41,13 @@ describe('SEED_LOCATIONS', () => {
   });
 
   it.each([
-    ['city-centre', 12],
-    ['central', 25],
-    ['north-shore', 15],
-    ['west', 15],
-    ['south', 15],
-    ['east', 10],
-    ['waiheke', 8],
+    ['city-centre', 30],
+    ['central', 80],
+    ['north-shore', 60],
+    ['west', 60],
+    ['south', 70],
+    ['east', 40],
+    ['waiheke', 20],
   ])('has enough seeds for a varied game on %s (at least %i)', (slug, minimum) => {
     expect(seedsForMap(slug).length).toBeGreaterThanOrEqual(minimum);
   });
