@@ -10,6 +10,7 @@ import {
 import { config } from '../app/config';
 import type { Bounds, GuessMapProps, ResultMapProps } from '../lib/types';
 import { loadGoogleMaps } from '../pano/googleLoader';
+import { isKeyRejected } from '../pano/lookup';
 
 const GUESS_COLOUR = '#d6453d';
 const ANSWER_COLOUR = '#0b1f3a';
@@ -142,7 +143,8 @@ function useGoogleMap(options: google.maps.MapOptions) {
     let cancelled = false;
     loadGoogleMaps(config.googleMapsApiKey ?? '').then(
       () => {
-        if (!cancelled) setStatus('ready');
+        // With a rejected key the API's methods do nothing, so there is no map to build.
+        if (!cancelled) setStatus(isKeyRejected() ? 'failed' : 'ready');
       },
       () => {
         if (!cancelled) setStatus('failed');
@@ -242,7 +244,8 @@ export function GoogleGuessMap({ bounds, guess, onGuessChange, disabled = false 
   useEffect(() => {
     const map = mapRef.current;
     if (status !== 'ready' || !map) return;
-    const listener = map.addListener('click', (event: google.maps.MapMouseEvent) => {
+    // Undefined if Google rejected the key after the map was built: its methods then return nothing.
+    const listener: google.maps.MapsEventListener | undefined = map.addListener('click', (event: google.maps.MapMouseEvent) => {
       if (latest.current.disabled || !event.latLng) return;
       latest.current.onGuessChange({ lat: event.latLng.lat(), lng: event.latLng.lng() });
     });
@@ -251,7 +254,7 @@ export function GoogleGuessMap({ bounds, guess, onGuessChange, disabled = false 
     const marker = new google.maps.Marker({ icon: pinIcon(GUESS_COLOUR), clickable: false });
     markerRef.current = marker;
     return () => {
-      listener.remove();
+      listener?.remove();
       marker.setMap(null);
       markerRef.current = null;
     };

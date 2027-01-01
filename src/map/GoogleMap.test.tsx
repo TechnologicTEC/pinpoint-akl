@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Bounds, GuessMapProps, LatLng, ResultMapProps } from '../lib/types';
 import { loadGoogleMaps } from '../pano/googleLoader';
+import { isKeyRejected } from '../pano/lookup';
 import { GoogleGuessMap, GoogleResultMap } from './GoogleMap';
 import { GuessMap, ResultMap } from './index';
 
@@ -10,6 +11,7 @@ vi.mock('../app/config', () => ({
   config: { mapsProvider: 'google', googleMapsApiKey: 'test-key' },
 }));
 vi.mock('../pano/googleLoader', () => ({ loadGoogleMaps: vi.fn() }));
+vi.mock('../pano/lookup', () => ({ isKeyRejected: vi.fn() }));
 
 const bounds = { south: -37, west: 174, north: -36, east: 175 };
 const padded = { south: -37.25, west: 173.75, north: -35.75, east: 175.25 };
@@ -174,6 +176,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => size.width);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => size.height);
   vi.mocked(loadGoogleMaps).mockReset().mockResolvedValue();
+  vi.mocked(isKeyRejected).mockReset().mockReturnValue(false);
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
   vi.stubGlobal('google', {
     maps: {
@@ -553,6 +556,33 @@ describe('GoogleResultMap', () => {
     expect(shownMarkers()).toHaveLength(0);
     expect(shownLines()).toHaveLength(0);
     expect(clearInstanceListeners).toHaveBeenCalledWith(built);
+  });
+});
+
+describe('once Google has rejected the key', () => {
+  it('builds no map and says so', async () => {
+    vi.mocked(isKeyRejected).mockReturnValue(true);
+    render(
+      <>
+        <GoogleGuessMap {...guessProps({ guess: spot })} />
+        <GoogleResultMap bounds={bounds} rounds={[{ actual: spot, guess: spot }]} />
+      </>,
+    );
+
+    expect(await screen.findAllByText('The map could not load.')).toHaveLength(2);
+    expect(FakeMap.instances).toHaveLength(0);
+    expect(FakeMarker.instances).toHaveLength(0);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('can take down a map whose listener was never added', async () => {
+    // From then on the API's methods do nothing, so they return nothing either.
+    vi.spyOn(FakeMap.prototype, 'addListener').mockReturnValue(
+      undefined as unknown as ReturnType<FakeMap['addListener']>,
+    );
+    const { unmount } = await renderGuessMap();
+
+    expect(unmount).not.toThrow();
   });
 });
 
