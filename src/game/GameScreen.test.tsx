@@ -1,0 +1,682 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { StrictMode } from 'react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiProvider } from '../api/context';
+import { createLocalApi } from '../api/localApi';
+import { boundsCenter } from '../lib/geo';
+import { createRng } from '../lib/rng';
+import { formatScore } from '../lib/format';
+import {
+  DEFAULT_SETTINGS,
+  type GameApi,
+  type GameSettings,
+  type GuessResult,
+  type PanoTarget,
+  type RoundInfo,
+} from '../lib/types';
+import { deferred } from '../test/helpers';
+import { compassPoint } from './bearing';
+import { GameScreen } from './GameScreen';
+
+vi.mock('../app/config', () => ({ config: { mapsProvider: 'mock', googleMapsApiKey: null } }));
+
+const LIMIT_MESSAGE = 'Street View is at its limit right now. Try again tomorrow.';
+const LOADING = 'Finding your street…';
+const NO_GUESS = null;
+
+function createApi(): GameApi {
+  const items = new Map<string, string>();
+  const api = createLocalApi({
+    storage: {
+      getItem: (key) => items.get(key) ?? null,
+      setItem: (key, value) => void items.set(key, value),
+    },
+    now: () => Date.now(),
+    random: createRng('game screen'),
+  });
+  return {
+    ...api,
+    startGame: vi.fn(api.startGame),
+    submitGuess: vi.fn(api.submitGuess),
+    reportBadLocation: vi.fn(api.reportBadLocation),
+  };
+}
+
+/**
+ * The api with targets of the test's choosing, or the real one where `targetFor` gives null. It is
+ * asked with the round and how many locations have been reported so far.
+ */
+function withTargets(
+  api: GameApi,
+  targetFor: (roundNo: number, reported: number) => PanoTarget | null,
+): GameApi {
+  let reported = 0;
+  const swap = (round: RoundInfo) => ({
+    ...round,
+    target: targetFor(round.roundNo, reported) ?? round.target,
+  });
+  return {
+    ...api,
+    getRound: async (gameId) => swap(await api.getRound(gameId)),
+    reportBadLocation: vi.fn(async (gameId: string, roundNo: number) => {
+      const round = await api.reportBadLocation(gameId, roundNo);
+      reported += 1;
+      return swap(round);
+    }),
+  };
+}
+
+function renderAt(api: GameApi, path: string) {
+  const router = createMemoryRouter(
+    [
+      { path: '/', element: <h1>Home page</h1> },
+      { path: '/play', element: <h1>Play page</h1> },
+      { path: '/game/:gameId', element: <GameScreen /> },
+    ],
+    { initialEntries: [path] },
+  );
+  render(
+    <StrictMode>
+      <ApiProvider api={api}>
+        <RouterProvider router={router} />
+      </ApiProvider>
+    </StrictMode>,
+  );
+  return router;
+}
+
+async function startGame(api: GameApi, settings: Partial<GameSettings> = {}) {
+  return api.startGame('central', { ...DEFAULT_SETTINGS, ...settings });
+}
+
+/** Starts a game and opens its screen. */
+async function play(settings: Partial<GameSettings> = {}, api = createApi()) {
+  const { gameId, map } = await startGame(api, settings);
+  const router = renderAt(api, `/game/${gameId}`);
+  await screen.findByTestId('hud-round');
+  return { api, gameId, map, router, user: userEvent.setup() };
+}
+
+/** Answers the rounds from `from` on without the screen, as another tab would. */
+async function answerRounds(api: GameApi, gameId: string, from = 1) {
+  for (let roundNo = from; roundNo <= 5; roundNo += 1) {
+    await api.submitGuess(gameId, roundNo, { lat: -36.9, lng: 174.75 });
+  }
+}
+
+const guessButton = () => screen.getByTestId('guess-button');
+const placePin = () => fireEvent.click(screen.getByTestId('mock-map'));
+const signal = (name: 'reset' | 'north') =>
+  Number(screen.getByTestId('mock-pano').getAttribute(`data-${name}-signal`));
+const press = (key: string, init: KeyboardEventInit = {}, target: Element = document.body) =>
+  fireEvent.keyDown(target, { key, ...init });
+
+async function answerRound() {
+  placePin();
+  fireEvent.click(guessButton());
+  return screen.findByTestId('round-result');
+}
+
+async function nextRound(roundNo: number) {
+  fireEvent.click(screen.getByTestId('next-button'));
+  await waitFor(() => expect(screen.getByTestId('hud-round')).toHaveTextContent(`${roundNo} of 5`));
+}
+
+async function playToSummary() {
+  for (let roundNo = 1; roundNo <= 5; roundNo += 1) {
+    if (roundNo > 1) await nextRound(roundNo);
+    await answerRound();
+  }
+  fireEvent.click(screen.getByTestId('next-button'));
+  return screen.findByTestId('summary');
+}
+
+describe('GameScreen: playing', () => {
+  it('opens on the first round with nothing guessed', async () => {
+    await play();
+
+    expect(screen.getByTestId('hud-round')).toHaveTextContent('Round 1 of 5');
+    expect(screen.getByTestId('hud-score')).toHaveTextContent('0 points');
+    expect(screen.queryByTestId('hud-timer')).not.toBeInTheDocument();
+    expect(guessButton()).toBeDisabled();
+    expect(screen.queryByTestId('guess-pin')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(LOADING)).not.toBeInTheDocument());
+  });
+
+  it('plays a round: pin, guess, result', async () => {
+    const { api, gameId, map } = await play();
+
+    placePin();
+    expect(screen.getByTestId('guess-pin')).toBeInTheDocument();
+    expect(guessButton()).toBeEnabled();
+    fireEvent.click(guessButton());
+
+    const panel = within(await screen.findByTestId('round-result'));
+    expect(api.submitGuess).toHaveBeenCalledExactlyOnceWith(gameId, 1, boundsCenter(map.bounds));
+    const result = await vi.mocked(api.submitGuess).mock.results[0].value;
+    expect(panel.getByTestId('result-score')).toHaveTextContent(formatScore(result.score));
+    expect(panel.getByTestId('result-distance')).toHaveTextContent(/^\d+(\.\d)? k?m$/);
+    expect(panel.queryByText("Time's up")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('result-round')).toHaveLength(1);
+  });
+
+  it('carries the score into the next round and clears the pin', async () => {
+    const { api } = await play();
+    await answerRound();
+    const { totalScore } = await vi.mocked(api.submitGuess).mock.results[0].value;
+
+    await nextRound(2);
+
+    expect(screen.getByTestId('hud-score')).toHaveTextContent(`${formatScore(totalScore)} points`);
+    expect(screen.queryByTestId('round-result')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('guess-pin')).not.toBeInTheDocument();
+    expect(guessButton()).toBeDisabled();
+  });
+
+  it('plays five rounds to a total out of 25,000', async () => {
+    const { api } = await play();
+    await playToSummary();
+
+    const results = await Promise.all(
+      vi.mocked(api.submitGuess).mock.results.map(({ value }) => value),
+    );
+    const sum = results.reduce((total, { score }) => total + score, 0);
+    expect(results).toHaveLength(5);
+    expect(screen.getByTestId('summary-total')).toHaveTextContent(formatScore(sum));
+    expect(screen.getByTestId('summary-total')).toHaveTextContent('25,000');
+    expect(screen.getAllByTestId('result-round')).toHaveLength(5);
+  });
+
+  it('submits once however fast the guess button is pressed', async () => {
+    const { api, user } = await play();
+    placePin();
+
+    await user.dblClick(guessButton());
+
+    await screen.findByTestId('round-result');
+    expect(api.submitGuess).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores the second click of a double click that lands on the next button', async () => {
+    await play();
+    await answerRound();
+
+    fireEvent.click(screen.getByTestId('next-button'), { detail: 2 });
+    await act(async () => {});
+
+    expect(screen.getByTestId('round-result')).toBeInTheDocument();
+  });
+
+  it('keeps one panorama, one guess map and one result map from the first round to the next game', async () => {
+    const { router, gameId } = await play();
+    const views = ['mock-pano', 'mock-map', 'mock-result-map'];
+    const mounted = views.map((id) => screen.getByTestId(id));
+    const expectSameViews = () => {
+      views.forEach((id, index) => expect(screen.getByTestId(id)).toBe(mounted[index]));
+    };
+
+    for (let roundNo = 1; roundNo <= 5; roundNo += 1) {
+      if (roundNo > 1) await nextRound(roundNo);
+      expectSameViews();
+      await answerRound();
+      expectSameViews();
+    }
+    fireEvent.click(screen.getByTestId('next-button'));
+    await screen.findByTestId('summary');
+    expectSameViews();
+
+    fireEvent.click(screen.getByTestId('play-again'));
+    await screen.findByTestId('hud-round');
+    expect(router.state.location.pathname).not.toBe(`/game/${gameId}`);
+    expectSameViews();
+  });
+
+  it('hides the views that are not in use from everyone', async () => {
+    await play();
+    const hidden = (id: string) => screen.getByTestId(id).closest('[inert]');
+
+    expect(hidden('mock-pano')).toBeNull();
+    expect(hidden('mock-map')).toBeNull();
+    expect(hidden('mock-result-map')).toHaveAttribute('aria-hidden', 'true');
+
+    await answerRound();
+    expect(hidden('mock-pano')).toHaveAttribute('aria-hidden', 'true');
+    expect(hidden('mock-map')).toHaveAttribute('aria-hidden', 'true');
+    expect(hidden('mock-result-map')).toBeNull();
+  });
+
+  it('opens and closes the map sheet', async () => {
+    const { user } = await play();
+    const toggle = screen.getByRole('button', { name: 'Open map' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(toggle);
+    expect(screen.getByRole('button', { name: 'Close map' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'Open map' })).toBeInTheDocument();
+  });
+
+  it('closes the map sheet for the next round', async () => {
+    const { user } = await play();
+    await user.click(screen.getByRole('button', { name: 'Open map' }));
+    await answerRound();
+    await nextRound(2);
+
+    expect(screen.getByRole('button', { name: 'Open map' })).toBeInTheDocument();
+  });
+});
+
+describe('GameScreen: clock', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date('2027-01-01T08:00:00Z') });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  async function playTimed(timeLimitS: number, api = createApi(), waitedMs = 0) {
+    const { gameId } = await startGame(api, { timeLimitS });
+    if (waitedMs > 0) {
+      await api.getRound(gameId); // starts the clock
+      vi.advanceTimersByTime(waitedMs);
+    }
+    renderAt(api, `/game/${gameId}`);
+    await advance(0);
+    return { api, gameId };
+  }
+
+  it('counts down, and marks the last ten seconds as urgent', async () => {
+    await playTimed(75);
+    const timer = () => screen.getByTestId('hud-timer');
+    expect(timer()).toHaveTextContent('1:15');
+    expect(timer()).not.toHaveAttribute('data-urgent');
+
+    await advance(64_000);
+    expect(timer()).toHaveTextContent('0:11');
+    expect(timer()).not.toHaveAttribute('data-urgent');
+
+    await advance(1_000);
+    expect(timer()).toHaveTextContent('10');
+    expect(timer()).toHaveAttribute('data-urgent');
+  });
+
+  it('submits no guess when the time runs out with no pin placed', async () => {
+    const { api, gameId } = await playTimed(10);
+
+    await advance(9_900);
+    expect(screen.queryByTestId('round-result')).not.toBeInTheDocument();
+    await advance(100);
+
+    const panel = within(screen.getByTestId('round-result'));
+    expect(panel.getByText("Time's up")).toBeInTheDocument();
+    expect(panel.getByTestId('result-score')).toHaveTextContent(/^0 points$/);
+    expect(api.submitGuess).toHaveBeenCalledExactlyOnceWith(gameId, 1, NO_GUESS);
+  });
+
+  it('submits the placed pin when the time runs out', async () => {
+    const { api, gameId } = await playTimed(10);
+    placePin();
+    await advance(10_000);
+
+    const panel = within(screen.getByTestId('round-result'));
+    expect(panel.getByText("Time's up")).toBeInTheDocument();
+    expect(panel.getByTestId('result-distance')).toHaveTextContent(/km?$/);
+    expect(api.submitGuess).toHaveBeenCalledExactlyOnceWith(gameId, 1, expect.any(Object));
+  });
+
+  it('does not say the time is up for a guess made in time', async () => {
+    const { api } = await playTimed(10);
+    placePin();
+    fireEvent.click(guessButton());
+    await advance(20_000);
+
+    expect(screen.getByTestId('round-result')).toBeInTheDocument();
+    expect(screen.queryByText("Time's up")).not.toBeInTheDocument();
+    expect(api.submitGuess).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the next round its own clock', async () => {
+    const { api } = await playTimed(10);
+    await advance(10_000);
+    await advance(30_000); // reading the result does not use up the next round
+    fireEvent.click(screen.getByTestId('next-button'));
+    await advance(0);
+
+    expect(screen.getByTestId('hud-timer')).toHaveTextContent('10');
+    placePin();
+    fireEvent.click(guessButton());
+    await advance(0);
+    expect(screen.queryByText("Time's up")).not.toBeInTheDocument();
+    expect(api.submitGuess).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the result at once for a round whose time ran out before the screen opened', async () => {
+    const { api, gameId } = await playTimed(10, createApi(), 70_000);
+    await advance(0);
+
+    const panel = within(screen.getByTestId('round-result'));
+    expect(panel.getByText("Time's up")).toBeInTheDocument();
+    expect(api.submitGuess).toHaveBeenCalledExactlyOnceWith(gameId, 1, NO_GUESS);
+  });
+});
+
+describe('GameScreen: panorama failures', () => {
+  it('replaces a location with no panorama and carries on', async () => {
+    const api = withTargets(createApi(), (_roundNo, reported) =>
+      reported === 0 ? { panoId: 'bad-1' } : null,
+    );
+    const { gameId } = await play({}, api);
+
+    await waitFor(() => expect(api.reportBadLocation).toHaveBeenCalledTimes(1));
+    expect(api.reportBadLocation).toHaveBeenCalledWith(gameId, 1);
+    await waitFor(() => expect(screen.queryByText(LOADING)).not.toBeInTheDocument());
+    expect(screen.getByTestId('mock-pano').dataset.target).not.toContain('bad-1');
+
+    await answerRound();
+    expect(api.reportBadLocation).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up after replacing three locations in one round', async () => {
+    const api = withTargets(createApi(), (_roundNo, reported) => ({
+      panoId: `bad-${reported}`,
+    }));
+    const { gameId } = await startGame(api);
+    renderAt(api, `/game/${gameId}`);
+
+    const error = await screen.findByTestId('game-error');
+    expect(within(error).getByRole('link', { name: /home/i })).toHaveAttribute('href', '/');
+    expect(api.reportBadLocation).toHaveBeenCalledTimes(3);
+  });
+
+  it('counts the three replacements for each round on its own', async () => {
+    // Three bad locations, then a good one, in each of the first two rounds.
+    const api = withTargets(createApi(), (roundNo, reported) =>
+      reported < roundNo * 3 ? { panoId: `bad-${reported}` } : null,
+    );
+    await play({}, api);
+    await waitFor(() => expect(screen.queryByText(LOADING)).not.toBeInTheDocument());
+    await answerRound();
+    await nextRound(2);
+
+    await waitFor(() => expect(api.reportBadLocation).toHaveBeenCalledTimes(6));
+    await waitFor(() => expect(screen.queryByText(LOADING)).not.toBeInTheDocument());
+    expect(screen.queryByTestId('game-error')).not.toBeInTheDocument();
+  });
+
+  it('says so when Street View is down, and reports no location', async () => {
+    const api = withTargets(createApi(), () => ({ panoId: 'down-1' }));
+    const { gameId } = await startGame(api);
+    renderAt(api, `/game/${gameId}`);
+
+    const error = await screen.findByTestId('game-error');
+    expect(within(error).getByText(LIMIT_MESSAGE)).toBeInTheDocument();
+    expect(api.reportBadLocation).not.toHaveBeenCalled();
+  });
+});
+
+describe('GameScreen: other ways in', () => {
+  it('says so when there is no such game', async () => {
+    renderAt(createApi(), '/game/missing');
+
+    const error = await screen.findByTestId('game-error');
+    expect(error).toHaveTextContent(/game not found/i);
+    expect(within(error).getByRole('link', { name: /home/i })).toHaveAttribute('href', '/');
+  });
+
+  it('shows the summary of a finished game', async () => {
+    const api = createApi();
+    const { gameId } = await startGame(api);
+    await answerRounds(api, gameId);
+    renderAt(api, `/game/${gameId}`);
+
+    const summary = within(await screen.findByTestId('summary'));
+    const { totalScore } = await api.getSummary(gameId);
+    expect(summary.getByTestId('summary-total')).toHaveTextContent(formatScore(totalScore));
+    expect(screen.getAllByTestId('result-round')).toHaveLength(5);
+  });
+
+  it('catches up when the round was answered somewhere else', async () => {
+    const { api, gameId } = await play();
+    placePin();
+    await api.submitGuess(gameId, 1, NO_GUESS);
+    fireEvent.click(guessButton());
+
+    await waitFor(() => expect(screen.getByTestId('hud-round')).toHaveTextContent('Round 2 of 5'));
+    expect(screen.queryByTestId('game-error')).not.toBeInTheDocument();
+  });
+
+  it('shows the summary when the game was finished somewhere else', async () => {
+    const { api, gameId } = await play();
+    placePin();
+    await answerRounds(api, gameId);
+    fireEvent.click(guessButton());
+
+    expect(await screen.findByTestId('summary')).toBeInTheDocument();
+  });
+
+  it('moves on to another game in place, and ignores a late answer for the last one', async () => {
+    const api = createApi();
+    const answer = deferred<GuessResult>();
+    const { gameId, router } = await play({}, { ...api, submitGuess: () => answer.promise });
+    const pano = screen.getByTestId('mock-pano');
+    const other = await startGame(api, { movement: 'nomove' });
+    placePin();
+    fireEvent.click(guessButton());
+
+    await act(() => router.navigate(`/game/${other.gameId}`));
+    await waitFor(() => expect(screen.queryByTestId('return-to-start')).not.toBeInTheDocument());
+    await screen.findByTestId('hud-round');
+    await act(async () => answer.resolve(await api.submitGuess(gameId, 1, NO_GUESS)));
+
+    expect(screen.queryByTestId('round-result')).not.toBeInTheDocument();
+    expect(screen.getByTestId('hud-round')).toHaveTextContent('Round 1 of 5');
+    expect(screen.getByTestId('mock-pano')).toBe(pano);
+  });
+
+  it('shows an error when the backend fails', async () => {
+    const api = createApi();
+    await play({}, { ...api, submitGuess: () => Promise.reject(new Error('offline')) });
+    placePin();
+    fireEvent.click(guessButton());
+
+    expect(await screen.findByTestId('game-error')).toBeInTheDocument();
+  });
+});
+
+describe('GameScreen: after the game', () => {
+  it('plays again on the same map and settings, as often as asked', async () => {
+    const settings = { movement: 'nomove', timeLimitS: 300 } as const;
+    const { api, router } = await play(settings);
+    const visited = new Set([router.state.location.pathname]);
+
+    for (let games = 2; games <= 3; games += 1) {
+      await playToSummary();
+      fireEvent.click(screen.getByTestId('play-again'));
+
+      await waitFor(() =>
+        expect(screen.getByTestId('hud-round')).toHaveTextContent('Round 1 of 5'),
+      );
+      expect(screen.getByTestId('hud-score')).toHaveTextContent(/^0 points$/);
+      expect(api.startGame).toHaveBeenCalledTimes(games);
+      expect(api.startGame).toHaveBeenLastCalledWith('central', { ...settings, rounds: 5 });
+      expect(visited).not.toContain(router.state.location.pathname);
+      visited.add(router.state.location.pathname);
+    }
+  });
+
+  it('shows the street when a new game opens where the last one ended', async () => {
+    // The panorama component reports on a target once, and this one never changes.
+    const street = { lat: -36.88, lng: 174.76 };
+    await play(
+      {},
+      withTargets(createApi(), () => street),
+    );
+    await playToSummary();
+    const resets = signal('reset');
+    fireEvent.click(screen.getByTestId('play-again'));
+
+    await screen.findByTestId('hud-round');
+    await waitFor(() => expect(screen.queryByText(LOADING)).not.toBeInTheDocument());
+    expect(signal('reset')).toBeGreaterThan(resets);
+  });
+
+  it('goes to the map picker from "Change map"', async () => {
+    const { router, user } = await play();
+    await playToSummary();
+    await user.click(screen.getByTestId('change-map'));
+
+    expect(router.state.location.pathname).toBe('/play');
+  });
+});
+
+describe('GameScreen: view controls', () => {
+  it('shows which way the player is facing', async () => {
+    const { api, gameId } = await play();
+    const { heading } = await api.getRound(gameId);
+    expect(screen.getByTestId('compass')).toHaveAccessibleName(
+      `Facing ${compassPoint(heading).name}. Turn to face north`,
+    );
+  });
+
+  it('offers a way back to the start when the player can walk', async () => {
+    await play({ movement: 'move' });
+    const before = signal('reset');
+    fireEvent.click(screen.getByTestId('return-to-start'));
+    expect(signal('reset')).toBeGreaterThan(before);
+  });
+
+  it('has no way back to the start when the player cannot walk', async () => {
+    await play({ movement: 'nomove' });
+    expect(screen.queryByTestId('return-to-start')).not.toBeInTheDocument();
+
+    const before = signal('reset');
+    press('r');
+    expect(signal('reset')).toBe(before);
+  });
+
+  it('returns to the start with R', async () => {
+    await play();
+    const before = signal('reset');
+    press('r');
+    press('R'); // Caps Lock
+    expect(signal('reset')).toBe(before + 2);
+  });
+
+  it.each(['move', 'nomove'] as const)(
+    'faces north with N and the compass in %s',
+    async (movement) => {
+      await play({ movement });
+      const before = signal('north');
+      press('n');
+      expect(signal('north')).toBe(before + 1);
+      fireEvent.click(screen.getByTestId('compass'));
+      expect(signal('north')).toBe(before + 2);
+    },
+  );
+
+  it('turns nothing when the view is fixed', async () => {
+    await play({ movement: 'nmpz' });
+    const before = [signal('reset'), signal('north')];
+    press('r');
+    press('n');
+    fireEvent.click(screen.getByTestId('compass'));
+    expect([signal('reset'), signal('north')]).toEqual(before);
+    expect(screen.queryByTestId('return-to-start')).not.toBeInTheDocument();
+  });
+
+  it('leaves browser shortcuts and held keys alone', async () => {
+    await play();
+    placePin();
+    const before = [signal('reset'), signal('north')];
+    press('r', { ctrlKey: true });
+    press('r', { metaKey: true });
+    press('n', { altKey: true });
+    press('n', { repeat: true });
+    press('Enter', { repeat: true });
+    press('Enter', { ctrlKey: true });
+    expect([signal('reset'), signal('north')]).toEqual(before);
+    expect(screen.queryByTestId('round-result')).not.toBeInTheDocument();
+    expect(guessButton()).toBeEnabled();
+  });
+});
+
+describe('GameScreen: main button', () => {
+  it.each(['Enter', ' '])('is pressed by %j in every phase', async (key) => {
+    const { router } = await play();
+    const first = router.state.location.pathname;
+    press(key); // no pin yet
+    expect(screen.queryByTestId('round-result')).not.toBeInTheDocument();
+
+    for (let roundNo = 1; roundNo <= 5; roundNo += 1) {
+      await waitFor(() =>
+        expect(screen.getByTestId('hud-round')).toHaveTextContent(`${roundNo} of 5`),
+      );
+      placePin();
+      press(key);
+      await screen.findByTestId('round-result');
+      press(key);
+    }
+    await screen.findByTestId('summary');
+    press(key);
+    await screen.findByTestId('hud-round');
+    expect(router.state.location.pathname).not.toBe(first);
+  });
+
+  it('is left alone when the key belongs to another control', async () => {
+    const { api } = await play();
+    placePin();
+    for (const id of ['compass', 'return-to-start', 'mock-map', 'mock-pano', 'guess-button']) {
+      press('Enter', {}, screen.getByTestId(id));
+      press(' ', {}, screen.getByTestId(id));
+    }
+    await act(async () => {});
+    expect(api.submitGuess).not.toHaveBeenCalled();
+  });
+
+  it('does not press the next button with the key still held from the guess', async () => {
+    await play();
+    await answerRound();
+
+    // fireEvent returns false when the default action, the press, was prevented.
+    expect(press('Enter', { repeat: true }, screen.getByTestId('next-button'))).toBe(false);
+    expect(press('Enter', {}, screen.getByTestId('next-button'))).toBe(true);
+  });
+
+  it('takes the focus as each phase begins', async () => {
+    await play();
+    // With no pin there is no button to press yet.
+    await waitFor(() => expect(screen.getByTestId('hud-round')).toHaveFocus());
+
+    await answerRound();
+    await waitFor(() => expect(screen.getByTestId('next-button')).toHaveFocus());
+    await nextRound(2);
+    await waitFor(() => expect(screen.getByTestId('hud-round')).toHaveFocus());
+  });
+
+  it('takes the focus in the summary', async () => {
+    await play();
+    await playToSummary();
+    await waitFor(() => expect(screen.getByTestId('play-again')).toHaveFocus());
+  });
+
+  it('announces the result politely', async () => {
+    await play();
+    const announcer = screen.getByRole('status');
+    expect(announcer).toBeEmptyDOMElement();
+
+    await answerRound();
+    const score = screen.getByTestId('result-score').textContent ?? '';
+    expect(screen.getByRole('status')).toBe(announcer);
+    expect(announcer).toHaveTextContent(screen.getByTestId('result-distance').textContent ?? '');
+    expect(announcer).toHaveTextContent(score);
+  });
+});

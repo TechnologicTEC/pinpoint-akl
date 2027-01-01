@@ -1,0 +1,154 @@
+import { useCallback, useEffect, useReducer, useRef } from 'react';
+import { useApi } from '../api/context';
+import { GameError, PanoError, type GameApi, type LatLng } from '../lib/types';
+import { soloReducer, type SoloEvent, type SoloState } from './soloMachine';
+
+const MAX_REPLACEMENTS = 3; // how many dead locations one round may swap out
+
+const LIMIT_MESSAGE = 'Street View is at its limit right now. Try again tomorrow.';
+const UNKNOWN_GAME_MESSAGE =
+  'This browser has no game at that address. A game stays in the browser it was started in.';
+const NO_STREET_MESSAGE =
+  'Street View has nothing to show for this round. Start a new game, or try another map.';
+const UNEXPECTED_MESSAGE =
+  'Something went wrong. Your game is saved: reload the page to carry on from here.';
+
+type Failure = Extract<SoloEvent, { type: 'FAILED' }>;
+
+const NO_STREET: Failure = { type: 'FAILED', code: 'no_locations', message: NO_STREET_MESSAGE };
+
+function failureFor(error: unknown): Failure {
+  const code = error instanceof GameError ? error.code : 'unexpected';
+  if (code === 'no_locations') return NO_STREET;
+  const message = code === 'unknown_game' ? UNKNOWN_GAME_MESSAGE : UNEXPECTED_MESSAGE;
+  return { type: 'FAILED', code, message };
+}
+
+const isGameError = (error: unknown, ...codes: GameError['code'][]) =>
+  error instanceof GameError && codes.includes(error.code);
+
+/** Where the game stands: the round being played, or the summary once every round is answered. */
+async function loadGame(api: GameApi, gameId: string): Promise<SoloEvent> {
+  const { status, ...game } = await api.getGame(gameId);
+  if (status === 'active') {
+    try {
+      return { type: 'ROUND_LOADED', game, round: await api.getRound(gameId) };
+    } catch (error) {
+      // Another tab can answer the last round between the two calls.
+      if (!isGameError(error, 'game_finished')) throw error;
+    }
+  }
+  return { type: 'SUMMARY_LOADED', summary: await api.getSummary(gameId) };
+}
+
+// The state belongs to one game. The screen stays mounted when the address moves on to another,
+// so each event carries its game's id: a late answer for the last game changes nothing in the next.
+type Session = { gameId: string; state: SoloState };
+type SessionAction = { gameId: string; event: SoloEvent | { type: 'OPENED' } };
+
+function openSession(gameId: string): Session {
+  return { gameId, state: { phase: 'loading' } };
+}
+
+function sessionReducer(session: Session, { gameId, event }: SessionAction): Session {
+  if (event.type === 'OPENED') return openSession(gameId);
+  if (gameId !== session.gameId) return session;
+  const state = soloReducer(session.state, event);
+  return state === session.state ? session : { gameId, state };
+}
+
+/** Plays the solo game `gameId` through the api. A new id starts over in place. */
+export function useSoloGame(gameId: string) {
+  const api = useApi();
+  const [session, dispatch] = useReducer(sessionReducer, gameId, openSession);
+  if (session.gameId !== gameId) dispatch({ gameId, event: { type: 'OPENED' } });
+  const { state } = session;
+
+  // One request at a time. A ref rather than state, because two presses can come before a render.
+  const inFlight = useRef<object | null>(null);
+
+  const request = useCallback(
+    (ask: () => Promise<SoloEvent>) => {
+      const ticket = {};
+      inFlight.current = ticket;
+      ask()
+        .catch(failureFor)
+        .then((event) => {
+          if (inFlight.current !== ticket) return;
+          inFlight.current = null;
+          dispatch({ gameId, event });
+        });
+    },
+    [gameId],
+  );
+
+  /** As `request`, for a round that may turn out to have been answered already, in another tab. */
+  const requestForRound = (ask: () => Promise<SoloEvent>) =>
+    request(() =>
+      ask().catch((error: unknown) => {
+        if (isGameError(error, 'wrong_round', 'game_finished')) return loadGame(api, gameId);
+        throw error;
+      }),
+    );
+
+  useEffect(() => {
+    request(() => loadGame(api, gameId));
+    return () => {
+      inFlight.current = null;
+    };
+  }, [api, gameId, request]);
+
+  function moveGuess(guess: LatLng) {
+    dispatch({ gameId, event: { type: 'GUESS_MOVED', guess } });
+  }
+
+  /** Submits the placed pin, or no guess when there is none. */
+  function submit() {
+    if (state.phase !== 'guessing' || inFlight.current) return;
+    const { round, guess } = state;
+    dispatch({ gameId, event: { type: 'SUBMIT_STARTED' } });
+    requestForRound(async () => ({
+      type: 'RESULT',
+      result: await api.submitGuess(gameId, round.roundNo, guess),
+    }));
+  }
+
+  /** Goes on from a result to the next round or, after the last one, the summary. */
+  function next() {
+    if (state.phase !== 'result' || inFlight.current) return;
+    request(() => loadGame(api, gameId));
+  }
+
+  function panoReady() {
+    dispatch({ gameId, event: { type: 'PANO_READY' } });
+  }
+
+  const replacements = useRef({ round: '', count: 0 });
+
+  function panoFailed(error: Error) {
+    // A round that is being answered no longer needs its panorama.
+    if (state.phase !== 'guessing' || inFlight.current) return;
+    const { game, round } = state;
+
+    if (!(error instanceof PanoError && error.kind === 'not_found')) {
+      // The location is not at fault, so it is not reported.
+      dispatch({ gameId, event: { type: 'FAILED', code: 'unexpected', message: LIMIT_MESSAGE } });
+      return;
+    }
+
+    const key = `${gameId} ${round.roundNo}`;
+    if (replacements.current.round !== key) replacements.current = { round: key, count: 0 };
+    if (replacements.current.count === MAX_REPLACEMENTS) {
+      dispatch({ gameId, event: NO_STREET });
+      return;
+    }
+    replacements.current.count += 1;
+    requestForRound(async () => ({
+      type: 'ROUND_LOADED',
+      game,
+      round: await api.reportBadLocation(gameId, round.roundNo),
+    }));
+  }
+
+  return { state, moveGuess, submit, next, panoReady, panoFailed };
+}
