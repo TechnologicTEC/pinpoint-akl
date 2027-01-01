@@ -471,8 +471,20 @@ test('purge_idle_guests deletes an idle guest with no finished game and keeps th
 test('purge_idle_guests takes an unfinished game with its player', async () => {
   const gameId = await startStreak(u);
   await lastSeen(u, 91);
+  // A game started in the last 90 days keeps its player.
+  expect(await purge([u])).toEqual({ deleted: 0, left: [u] });
+  await admin.query(`update app.games set created_at = now() - interval '91 days' where id = $1`, [
+    gameId,
+  ]);
   expect(await purge([u])).toEqual({ deleted: 1, left: [] });
   expect((await admin.query('select from app.games where id = $1', [gameId])).rowCount).toBe(0);
+});
+
+test('purge_idle_guests never deletes an admin', async () => {
+  const owner = await newUser();
+  await admin.query('update app.profiles set is_admin = true where id = $1', [owner]);
+  await lastSeen(owner, 400);
+  expect(await purge([owner])).toEqual({ deleted: 0, left: [owner] });
 });
 
 test('the purge runs every day at 15:00 UTC', async () => {

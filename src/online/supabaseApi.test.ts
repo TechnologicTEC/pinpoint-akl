@@ -55,19 +55,30 @@ describe('createSupabaseApi', () => {
     });
   });
 
+  it('getRound asks for another location when the round has no panorama', async () => {
+    const { api, rpc } = setup();
+    rpc
+      .mockResolvedValueOnce({ roundNo: 2, target: { panoId: null } })
+      .mockResolvedValueOnce({ roundNo: 2, target: { panoId: 'fresh' } });
+
+    await expect(api.getRound('g')).resolves.toEqual({ roundNo: 2, target: { panoId: 'fresh' } });
+    expect(rpc.mock.calls).toEqual([
+      ['get_round', { p_game_id: 'g' }],
+      ['report_bad_location', { p_game_id: 'g', p_round_no: 2 }],
+    ]);
+  });
+
   it('the other GameApi methods call their RPCs', async () => {
     const { api, rpc } = setup();
 
     await api.listMaps();
     await api.getGame('g');
-    await api.getRound('g');
     await api.reportBadLocation('g', 4);
     await api.getSummary('g');
 
     expect(rpc.mock.calls).toEqual([
       ['list_maps'],
       ['get_game', { p_game_id: 'g' }],
-      ['get_round', { p_game_id: 'g' }],
       ['report_bad_location', { p_game_id: 'g', p_round_no: 4 }],
       ['get_summary', { p_game_id: 'g' }],
     ]);

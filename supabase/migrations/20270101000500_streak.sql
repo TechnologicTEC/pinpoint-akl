@@ -336,6 +336,7 @@ grant execute on function app.report_bad_location(uuid, int) to authenticated;
 -- The guest purge -------------------------------------------------------------------------------
 
 -- Delete the guests who have been idle for 90 days and never finished a game, and return how many.
+-- Idle means no game finished and none started in that time. Admins are never deleted.
 -- Their profiles and unfinished games go with them.
 create or replace function app.purge_idle_guests()
 returns int
@@ -350,8 +351,13 @@ begin
   using app.profiles p
   where p.id = u.id
     and u.is_anonymous
+    and not p.is_admin
     and p.last_seen_at < now() - interval '90 days'
-    and not exists (select from app.games g where g.player_id = p.id and g.status = 'finished');
+    and not exists (
+      select from app.games g
+      where g.player_id = p.id
+        and (g.status = 'finished' or g.created_at > now() - interval '90 days')
+    );
   get diagnostics v_count = row_count;
   return v_count;
 end;

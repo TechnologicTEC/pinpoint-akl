@@ -1,5 +1,5 @@
 import type { OnlineApi } from '../lib/onlineTypes';
-import type { GameApi } from '../lib/types';
+import type { GameApi, RoundInfo } from '../lib/types';
 import { snakeize } from './camelize';
 import type { RpcClient } from './client';
 
@@ -15,7 +15,13 @@ export function createSupabaseApi(client: RpcClient): GameApi & OnlineApi {
         p_challenge_slug: challengeSlug ?? null,
       }),
     getGame: (gameId) => client.rpc('get_game', { p_game_id: gameId }),
-    getRound: (gameId) => client.rpc('get_round', { p_game_id: gameId }),
+    // A location rejected after it was dealt has no panorama any more: ask for another at once.
+    getRound: async (gameId) => {
+      const round = await client.rpc<RoundInfo>('get_round', { p_game_id: gameId });
+      const known = 'panoId' in round.target && Boolean(round.target.panoId);
+      if (known) return round;
+      return client.rpc('report_bad_location', { p_game_id: gameId, p_round_no: round.roundNo });
+    },
     submitGuess: (gameId, roundNo, guess) =>
       client.rpc('submit_guess', {
         p_game_id: gameId,
