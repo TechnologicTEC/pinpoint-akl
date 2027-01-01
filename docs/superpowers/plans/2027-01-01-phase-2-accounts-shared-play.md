@@ -100,7 +100,7 @@ profile    {id, nickname, avatar, xp, level, best_streak, daily_streak, games_pl
 | `src/features/daily/*`, `src/features/challenge/*` | Daily and challenge pages | 9 |
 | `src/features/profile/*` | Profile page | 10 |
 | `src/features/leaderboards/*` | Leaderboards page | 11 |
-| `scripts/data/build_candidates.py`, `public/data/candidates.json`, `src/data/candidatesFile.test.ts` | Candidate pool file | 12a |
+| `scripts/data/build_candidates.py`, `public/data/candidates.json`, `src/data/candidatesFile.test.ts` | Candidate pool file | 16 |
 | `src/features/admin/*`, `src/pano/verify.ts`, `src/pano/lookup.ts` | Owner-only checking page | 12 |
 | `src/features/streak/*`, `src/game/streak/*`, `src/map/*` (areas) | Suburb Streak screens | 13 |
 | `playwright.server.config.ts`, `e2e-server/*`, `.github/workflows/ci.yml` (server e2e job) | End-to-end tests on the local stack | 14 |
@@ -110,7 +110,7 @@ profile    {id, nickname, avatar, xp, level, best_streak, daily_streak, games_pl
 
 Tracks run in parallel in separate worktrees; tasks in a track run in order.
 
-- **Round 1:** track `s` (Tasks 1, 2, 3, 4, 5), track `c` (Tasks 6, 7), track `d` (Task 12a).
+- **Round 1:** track `s` (Tasks 1, 2, 3, 4, 5), track `c` (Tasks 6, 7), track `d` (Task 16).
 - **Round 2** (after round 1 is merged): track `g` (Tasks 8, 9, 13), track `p` (Tasks 10, 11), track `a` (Task 12).
 - **Round 3:** Task 14, then Task 15.
 - Then one whole-branch review, one fix wave, and the release steps in "Release" below.
@@ -625,7 +625,7 @@ Behaviour: a map select (online maps only, default `auckland`), a movement contr
 - [ ] **Step 4: Run `npm run lint && npm test && npm run build`.** Expected: PASS.
 - [ ] **Step 5: Commit** (`add the leaderboards page`).
 
-### Task 12a: Candidate pool file
+### Task 16: Candidate pool file
 
 **Files:**
 - Create: `scripts/data/build_candidates.py`, `public/data/candidates.json`, `src/data/candidatesFile.test.ts`
