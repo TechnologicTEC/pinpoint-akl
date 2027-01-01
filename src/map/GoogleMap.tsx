@@ -1,0 +1,298 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { config } from '../app/config';
+import type { Bounds, GuessMapProps, ResultMapProps } from '../lib/types';
+import { loadGoogleMaps } from '../pano/googleLoader';
+
+const GUESS_COLOUR = '#d6453d';
+const ANSWER_COLOUR = '#0b1f3a';
+const OUTLINE = '#ffffff';
+
+const PAN_MARGIN = 0.25; // how far past the bounds the guess map pans, as a share of their size
+const RESULT_FIT_PADDING_PX = 48; // keeps the markers clear of the edges
+const RESULT_MAX_ZOOM = 18; // a guess on top of the answer would otherwise zoom to the kerb
+
+// Markers are classic google.maps.Marker objects drawn from inline SVG symbols. The classic
+// marker is deprecated but still supported, and unlike the advanced marker it needs no Map ID.
+// Both paths are drawn around the marker's position, so neither needs an anchor: the pin is a
+// teardrop whose tip is at the origin and whose head is centred on (0, -22).
+const PIN_PATH = 'M 0 0 C -3 -8 -10 -13 -10 -22 A 10 10 0 1 1 10 -22 C 10 -13 3 -8 0 0 Z';
+const PIN_HEAD_Y = -22;
+const DISC_PATH = 'M -8 0 A 8 8 0 1 1 8 0 A 8 8 0 1 1 -8 0 Z';
+
+// A plain road map with a zoom control and nothing else. Neither map may offer a way into
+// Street View: on the guess map it would give the answer away.
+const MAP_OPTIONS: google.maps.MapOptions = {
+  mapTypeId: 'roadmap',
+  disableDefaultUI: true,
+  zoomControl: true,
+  streetViewControl: false,
+  clickableIcons: false,
+};
+const GUESS_MAP_OPTIONS: google.maps.MapOptions = { ...MAP_OPTIONS, gestureHandling: 'greedy' };
+// The result map keeps Google's default gestures, so it never traps a page that scrolls.
+const RESULT_MAP_OPTIONS: google.maps.MapOptions = { ...MAP_OPTIONS, maxZoom: RESULT_MAX_ZOOM };
+
+type Rounds = ResultMapProps['rounds'];
+type Status = 'loading' | 'ready' | 'failed';
+
+function padBounds({ south, west, north, east }: Bounds, share: number): Bounds {
+  const lat = (north - south) * share;
+  const lng = (east - west) * share;
+  return { south: south - lat, west: west - lng, north: north + lat, east: east + lng };
+}
+
+// The smallest box holding every answer and guess. A lone point has no extent, so it is
+// framed with the whole map instead.
+function frameOf(bounds: Bounds, rounds: Rounds): Bounds {
+  const points = rounds.flatMap(({ actual, guess }) => (guess ? [actual, guess] : [actual]));
+  if (points.length < 2) {
+    points.push({ lat: bounds.south, lng: bounds.west }, { lat: bounds.north, lng: bounds.east });
+  }
+  const lats = points.map((point) => point.lat);
+  const lngs = points.map((point) => point.lng);
+  return {
+    south: Math.min(...lats),
+    west: Math.min(...lngs),
+    north: Math.max(...lats),
+    east: Math.max(...lngs),
+  };
+}
+
+function hasSize(element: HTMLElement): boolean {
+  return element.clientWidth > 0 && element.clientHeight > 0;
+}
+
+function pinIcon(colour: string): google.maps.Symbol {
+  return {
+    path: PIN_PATH,
+    fillColor: colour,
+    fillOpacity: 1,
+    strokeColor: OUTLINE,
+    strokeWeight: 2,
+    labelOrigin: new google.maps.Point(0, PIN_HEAD_Y),
+  };
+}
+
+function discIcon(): google.maps.Symbol {
+  return {
+    path: DISC_PATH,
+    fillColor: ANSWER_COLOUR,
+    fillOpacity: 1,
+    strokeColor: OUTLINE,
+    strokeWeight: 3,
+  };
+}
+
+function markerLabel(text: string | undefined): google.maps.MarkerLabel | undefined {
+  return text ? { text, color: OUTLINE, fontSize: '11px', fontWeight: '700' } : undefined;
+}
+
+// The answer as a disc and the guess as a pin, joined by a line. The label sits on the guess,
+// or on the answer when there is no guess.
+function drawRound(
+  map: google.maps.Map,
+  { actual, guess, label, color = GUESS_COLOUR }: Rounds[number],
+): (google.maps.Marker | google.maps.Polyline)[] {
+  const answer = new google.maps.Marker({
+    map,
+    position: actual,
+    icon: discIcon(),
+    label: guess ? undefined : markerLabel(label),
+    clickable: false,
+  });
+  if (!guess) return [answer];
+  return [
+    answer,
+    new google.maps.Marker({
+      map,
+      position: guess,
+      icon: pinIcon(color),
+      label: markerLabel(label),
+      clickable: false,
+    }),
+    new google.maps.Polyline({
+      map,
+      path: [guess, actual],
+      strokeColor: color,
+      strokeOpacity: 0.9,
+      strokeWeight: 3,
+      clickable: false,
+    }),
+  ];
+}
+
+// Loads the Maps script, builds one map in the container and looks after its view as the
+// container is resized. The options must keep their identity: new ones build a new map, and
+// every map built is a billable load.
+function useGoogleMap(options: google.maps.MapOptions) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<google.maps.Map | null>(null);
+  const lastFit = useRef<{ frame: Bounds; padding: number; pending: boolean } | null>(null);
+  const [status, setStatus] = useState<Status>('loading');
+
+  useEffect(() => {
+    let cancelled = false;
+    loadGoogleMaps(config.googleMapsApiKey ?? '').then(
+      () => {
+        if (!cancelled) setStatus('ready');
+      },
+      () => {
+        if (!cancelled) setStatus('failed');
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (status !== 'ready' || !container) return;
+    const map = new google.maps.Map(container, options);
+    mapRef.current = map;
+
+    const observer = new ResizeObserver(() => {
+      if (!hasSize(container)) return;
+      const fit = lastFit.current;
+      if (fit?.pending) {
+        fit.pending = false;
+        map.fitBounds(fit.frame, fit.padding);
+        return;
+      }
+      // Keep the same point in the middle as the container grows and shrinks.
+      const centre = map.getCenter();
+      google.maps.event.trigger(map, 'resize');
+      if (centre) map.setCenter(centre);
+    });
+    observer.observe(container);
+
+    return () => {
+      observer.disconnect();
+      google.maps.event.clearInstanceListeners(map);
+      mapRef.current = null;
+    };
+  }, [status, options]);
+
+  // Google ignores a fit while the container has no size (a closed sheet, say), so that fit
+  // is made again when the container first gets one.
+  const fit = useCallback((frame: Bounds, padding: number) => {
+    const container = containerRef.current;
+    const map = mapRef.current;
+    if (!container || !map) return;
+    lastFit.current = { frame, padding, pending: !hasSize(container) };
+    map.fitBounds(frame, padding);
+  }, []);
+
+  return { containerRef, mapRef, status, fit };
+}
+
+function MapFrame({
+  testId,
+  containerRef,
+  failed,
+}: {
+  testId: string;
+  containerRef: RefObject<HTMLDivElement | null>;
+  failed: boolean;
+}) {
+  return (
+    <div data-testid={testId} className="absolute inset-0 bg-neutral-200">
+      {/* Google owns this element's children, so nothing else renders inside it. */}
+      <div ref={containerRef} className="h-full w-full" />
+      {failed && (
+        <p
+          role="status"
+          className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-neutral-700"
+        >
+          The map could not load.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function GoogleGuessMap({ bounds, guess, onGuessChange, disabled = false }: GuessMapProps) {
+  const { south, west, north, east } = bounds;
+  const lat = guess?.lat ?? null;
+  const lng = guess?.lng ?? null;
+
+  const { containerRef, mapRef, status, fit } = useGoogleMap(GUESS_MAP_OPTIONS);
+  const markerRef = useRef<google.maps.Marker | null>(null);
+
+  // The latest props the click listener needs, so a new callback never rebuilds the map.
+  const latest = useRef({ onGuessChange, disabled });
+  useEffect(() => {
+    latest.current = { onGuessChange, disabled };
+  });
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (status !== 'ready' || !map) return;
+    const listener = map.addListener('click', (event: google.maps.MapMouseEvent) => {
+      if (latest.current.disabled || !event.latLng) return;
+      latest.current.onGuessChange({ lat: event.latLng.lat(), lng: event.latLng.lng() });
+    });
+    // One marker, moved as the guess moves. Clicks pass through it, so the pin can be
+    // nudged a little.
+    const marker = new google.maps.Marker({ icon: pinIcon(GUESS_COLOUR), clickable: false });
+    markerRef.current = marker;
+    return () => {
+      listener.remove();
+      marker.setMap(null);
+      markerRef.current = null;
+    };
+  }, [status, mapRef]);
+
+  // The view changes only with the bounds: moving the pin never re-centres the map.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (status !== 'ready' || !map) return;
+    const area = { south, west, north, east };
+    // The restriction moves first, or the old one would hold the new fit back.
+    map.setOptions({ restriction: { latLngBounds: padBounds(area, PAN_MARGIN) } });
+    fit(area, 0);
+  }, [status, mapRef, fit, south, west, north, east]);
+
+  useEffect(() => {
+    if (status !== 'ready') return;
+    mapRef.current?.setOptions({ draggableCursor: disabled ? null : 'crosshair' });
+  }, [status, mapRef, disabled]);
+
+  useEffect(() => {
+    const marker = markerRef.current;
+    if (status !== 'ready' || !marker) return;
+    if (lat === null || lng === null) {
+      marker.setMap(null);
+      return;
+    }
+    marker.setPosition({ lat, lng });
+    marker.setMap(mapRef.current);
+  }, [status, mapRef, lat, lng]);
+
+  return <MapFrame testId="google-map" containerRef={containerRef} failed={status === 'failed'} />;
+}
+
+export function GoogleResultMap({ bounds, rounds }: ResultMapProps) {
+  const { south, west, north, east } = bounds;
+  const { containerRef, mapRef, status, fit } = useGoogleMap(RESULT_MAP_OPTIONS);
+
+  // The rounds array is usually rebuilt on every render, so the drawing follows its content.
+  const roundsKey = JSON.stringify(rounds);
+  const drawn = useMemo(() => JSON.parse(roundsKey) as Rounds, [roundsKey]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (status !== 'ready' || !map) return;
+    const overlays = drawn.flatMap((round) => drawRound(map, round));
+    fit(frameOf({ south, west, north, east }, drawn), RESULT_FIT_PADDING_PX);
+    return () => overlays.forEach((overlay) => overlay.setMap(null));
+  }, [status, mapRef, fit, drawn, south, west, north, east]);
+
+  return (
+    <MapFrame
+      testId="google-result-map"
+      containerRef={containerRef}
+      failed={status === 'failed'}
+    />
+  );
+}
