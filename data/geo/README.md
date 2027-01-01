@@ -24,15 +24,23 @@ The polygons stop at the shoreline, so bridges and some foreshore roads are in n
 
 ## Road data
 
-The seed locations in `src/data/seedLocations.ts` are points on public roads.
+The seed locations in `src/data/seedLocations.ts` and the candidate pool in
+`public/data/candidates.json` are points on public roads.
 
 - **Source:** the transportation segments of Overture Maps, derived from OpenStreetMap.
 - **Licence:** [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 - **Release:** `2026-12-16.0`.
+
+The candidate pool has at least 1,500 points inside each official map, except where the roads cannot
+give that many 60 m apart:
+
+| Map | Candidates |
+| --- | --- |
+| `city-centre` | 1101 |
 
 ## Credits to show in the site
 
 - Contains data sourced from the LINZ Data Service licensed for reuse under CC BY 4.0 (simplified)
 - Road data © OpenStreetMap contributors, via Overture Maps Foundation, ODbL
 
-[`scripts/data/README.md`](../../scripts/data/README.md) says how to rebuild both files.
+[`scripts/data/README.md`](../../scripts/data/README.md) says how to rebuild these files.
