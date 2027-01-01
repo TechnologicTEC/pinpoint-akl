@@ -41,11 +41,12 @@ const live: Ending = {
   phase: 'ending',
   game,
   result: wrong,
+  previousBest: 7,
   streak: 3,
   summary,
   summaryFailed: false,
 };
-const reopened: Ending = { ...live, result: null };
+const reopened: Ending = { ...live, result: null, previousBest: null };
 
 async function renderSummary(
   ending: Ending,
@@ -97,16 +98,29 @@ describe('StreakSummary', () => {
   });
 
   it.each([
-    ['the answer', { ...live, result: { ...wrong, bestStreak: 3 } }, 0],
-    ['the profile', reopened, 3],
-    ['a profile fetched before the game ended', reopened, 2],
-  ])('says when this is the best streak, going by %s', async (_source, ending, bestStreak) => {
-    await renderSummary(ending, { bestStreak });
+    ['beats the best before it', 2, 3, 'That’s a new best streak.'],
+    ['ties with the best before it', 3, 3, 'Your best streak is 3.'],
+    ['falls short of it', 7, 7, 'Your best streak is 7.'],
+  ])('says whether the streak is a new best when it %s', async (_case, previousBest, best, text) => {
+    await renderSummary({ ...live, previousBest, result: { ...wrong, bestStreak: best } });
+    expect(screen.getByTestId('streak-best')).toHaveTextContent(text);
+  });
+
+  it.each([
+    ['the profile', 3],
+    ['a profile fetched before the game ended', 2],
+  ])('says when a game finished earlier is the best, going by %s', async (_source, bestStreak) => {
+    await renderSummary(reopened, { bestStreak });
     expect(screen.getByTestId('streak-best')).toHaveTextContent('That’s your best streak so far.');
   });
 
   it('does not call a streak of none the best', async () => {
-    await renderSummary({ ...live, streak: 0, result: { ...wrong, streak: 0, bestStreak: 0 } });
+    await renderSummary({
+      ...live,
+      streak: 0,
+      previousBest: 0,
+      result: { ...wrong, streak: 0, bestStreak: 0 },
+    });
     expect(screen.getByTestId('streak-best')).toHaveTextContent('Your best streak is 0.');
   });
 

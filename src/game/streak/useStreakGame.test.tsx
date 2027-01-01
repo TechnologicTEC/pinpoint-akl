@@ -311,6 +311,39 @@ describe('a streak game: the ending', () => {
     expect(screen.getByTestId('streak-again')).toHaveFocus();
   });
 
+  it.each([
+    ['beats', 0, 'That’s a new best streak.'],
+    ['ties with', 1, 'Your best streak is 1.'],
+  ])('says whether its only answer %s the best in the profile', async (_case, best, text) => {
+    const server = createServer([{ correct: true, finished: true, bestStreak: 1 }]);
+    server.online.getProfile.mockResolvedValueOnce({ bestStreak: best } as Profile);
+    server.online.getProfile.mockResolvedValueOnce({ bestStreak: best } as Profile); // StrictMode
+    server.online.getProfile.mockResolvedValue({ bestStreak: 1 } as Profile);
+    await play(server);
+    await guess();
+    await screen.findByText('+25 XP');
+
+    expect(screen.getByTestId('streak-best')).toHaveTextContent(text);
+  });
+
+  it.each([
+    ['beats', 0, 'That’s a new best streak.'],
+    ['ties with', 1, 'Your best streak is 1.'],
+  ])('says whether it %s the best an earlier answer gave', async (_case, best, text) => {
+    const server = createServer([
+      { correct: true, bestStreak: best },
+      { correct: false, bestStreak: 1 },
+    ]);
+    // Out of date: the answer knows better.
+    server.online.getProfile.mockResolvedValue({ bestStreak: 1 - best } as Profile);
+    await play(server);
+    await guess();
+    await nextStreet(1);
+    await guess();
+
+    expect(screen.getByTestId('streak-best')).toHaveTextContent(text);
+  });
+
   it('brings the profile up to date', async () => {
     const server = createServer([WRONG]);
     await play(server);

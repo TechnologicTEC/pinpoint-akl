@@ -12,6 +12,8 @@ export type StreakState =
       /** Street View has no picture of this street, and there is no other street to swap in. */
       noStreet: boolean;
       submitting: boolean;
+      /** The best streak from before this game, once an answer in it has told. */
+      previousBest: number | null;
     }
   // A right answer with another street to come.
   | { phase: 'answered'; game: GameHandle; result: StreakResult }
@@ -20,6 +22,8 @@ export type StreakState =
       phase: 'ending';
       game: GameHandle;
       result: StreakResult | null;
+      /** The best streak from before this game. Only known along with the result. */
+      previousBest: number | null;
       streak: number;
       summary: GameSummary | null;
       summaryFailed: boolean;
@@ -32,11 +36,18 @@ export type StreakEvent =
   | { type: 'NO_STREET' }
   | { type: 'GUESS_MOVED'; guess: LatLng }
   | { type: 'SUBMIT_STARTED' }
-  | { type: 'RESULT'; result: StreakResult }
+  // `previousBest` is the best streak from before the answer, which may have ended the game.
+  | { type: 'RESULT'; result: StreakResult; previousBest: number }
   | { type: 'SUMMARY_LOADED'; summary: GameSummary }
   | { type: 'SUMMARY_FAILED' }
   | { type: 'STREET_VIEW_DOWN'; message: string }
   | { type: 'FAILED'; code: GameErrorCode | 'unexpected'; message: string };
+
+/** The best streak from before this game, as far as its answers so far have told. */
+function previousBestIn(state: StreakState): number | null {
+  if (state.phase === 'answered') return state.result.bestStreak;
+  return state.phase === 'guessing' ? state.previousBest : null;
+}
 
 /**
  * One Suburb Streak game, from its first street to its ending. An event that does not apply
@@ -58,6 +69,7 @@ export function streakReducer(state: StreakState, event: StreakEvent): StreakSta
         panoReady: false,
         noStreet: false,
         submitting: false,
+        previousBest: previousBestIn(state),
       };
     case 'PANO_READY':
       return state.phase === 'guessing' && !state.panoReady ? { ...state, panoReady: true } : state;
@@ -70,10 +82,18 @@ export function streakReducer(state: StreakState, event: StreakEvent): StreakSta
     case 'RESULT': {
       if (state.phase !== 'guessing') return state;
       const { game } = state;
-      const { result } = event;
+      const { result, previousBest } = event;
       if (!result.finished) return { phase: 'answered', game, result };
       const { streak } = result;
-      return { phase: 'ending', game, result, streak, summary: null, summaryFailed: false };
+      return {
+        phase: 'ending',
+        game,
+        result,
+        previousBest,
+        streak,
+        summary: null,
+        summaryFailed: false,
+      };
     }
     case 'SUMMARY_LOADED': {
       const { summary } = event;
@@ -83,6 +103,7 @@ export function streakReducer(state: StreakState, event: StreakEvent): StreakSta
         phase: 'ending',
         game: summary,
         result: null,
+        previousBest: null,
         streak: summary.streak ?? 0,
         summary,
         summaryFailed: false,

@@ -57,6 +57,7 @@ const guessing = {
   panoReady: false,
   noStreet: false,
   submitting: false,
+  previousBest: null,
 } satisfies StreakState;
 
 const states = {
@@ -69,6 +70,7 @@ const states = {
     phase: 'ending',
     game,
     result: wrong,
+    previousBest: 2,
     streak: 3,
     summary: null,
     summaryFailed: false,
@@ -82,7 +84,7 @@ const events = {
   NO_STREET: { type: 'NO_STREET' },
   GUESS_MOVED: { type: 'GUESS_MOVED', guess },
   SUBMIT_STARTED: { type: 'SUBMIT_STARTED' },
-  RESULT: { type: 'RESULT', result: right },
+  RESULT: { type: 'RESULT', result: right, previousBest: 2 },
   SUMMARY_LOADED: { type: 'SUMMARY_LOADED', summary },
   SUMMARY_FAILED: { type: 'SUMMARY_FAILED' },
   STREET_VIEW_DOWN: { type: 'STREET_VIEW_DOWN', message: 'Street View is down.' },
@@ -90,7 +92,7 @@ const events = {
 } satisfies Record<string, StreakEvent>;
 
 describe('streakReducer', () => {
-  it.each(['loading', 'guessing', 'noStreet', 'submitting', 'answered'] as const)(
+  it.each(['loading', 'guessing', 'noStreet', 'submitting'] as const)(
     'starts a loaded round afresh from %s',
     (from) => {
       expect(streakReducer(states[from], events.ROUND_LOADED)).toEqual({
@@ -99,6 +101,12 @@ describe('streakReducer', () => {
       });
     },
   );
+
+  it('takes the best streak from before the game from an answer on to every later round', () => {
+    const second = streakReducer(states.answered, events.ROUND_LOADED);
+    expect(second).toEqual({ ...guessing, round: nextRound, previousBest: 4 });
+    expect(streakReducer(second, events.ROUND_LOADED)).toEqual(second); // another street for it
+  });
 
   it('notes that the street is showing', () => {
     expect(streakReducer(states.guessing, events.PANO_READY)).toEqual({
@@ -134,13 +142,13 @@ describe('streakReducer', () => {
   });
 
   it('ends with a wrong answer', () => {
-    const event = { type: 'RESULT', result: wrong } as const;
+    const event = { type: 'RESULT', result: wrong, previousBest: 2 } as const;
     expect(streakReducer(states.submitting, event)).toEqual(states.ending);
   });
 
   it('ends with a right answer when there is no street left to deal', () => {
     const last = { ...right, finished: true };
-    expect(streakReducer(states.submitting, { type: 'RESULT', result: last })).toEqual({
+    expect(streakReducer(states.submitting, { ...events.RESULT, result: last })).toEqual({
       ...states.ending,
       result: last,
       streak: 1,
@@ -168,6 +176,7 @@ describe('streakReducer', () => {
         phase: 'ending',
         game: summary,
         result: null,
+        previousBest: null,
         streak: 3,
         summary,
         summaryFailed: false,

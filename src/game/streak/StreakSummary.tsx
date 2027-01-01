@@ -26,11 +26,24 @@ function useBestStreak({ result, streak }: Ending): number | null {
   return online.status === 'online' ? Math.max(online.profile.bestStreak, streak) : null;
 }
 
+/** How the final streak compares with the player's best, or null while that is not known. */
+function useBestStreakText(ending: Ending): string | null {
+  const { streak, previousBest } = ending;
+  const best = useBestStreak(ending);
+  if (best === null) return null;
+  if (streak > 0 && streak >= best) {
+    // For a game finished earlier, a new best cannot be told from a tie.
+    if (previousBest === null) return 'That’s your best streak so far.';
+    if (streak > previousBest) return 'That’s a new best streak.';
+  }
+  return `Your best streak is ${best}.`;
+}
+
 /** The final streak, what it earned and the way on. */
 function EndingDetails({ ending, playAgainRef }: StreakSummaryProps) {
   const { game, streak, summary, summaryFailed } = ending;
   const { start, starting, error } = useStartStreak();
-  const best = useBestStreak(ending);
+  const bestText = useBestStreakText(ending);
   const newBadges = summary?.newBadges ?? [];
 
   return (
@@ -39,13 +52,9 @@ function EndingDetails({ ending, playAgainRef }: StreakSummaryProps) {
         <span className="text-lg text-ink-muted">Final streak:</span>{' '}
         <span className="text-4xl font-[850] tracking-tight tabular-nums md:text-5xl">{streak}</span>
       </p>
-      {best !== null && (
-        // The server does not say what the best was before this game, so a streak that equals it
-        // reads the same as one that beats it.
+      {bestText && (
         <p data-testid="streak-best" className="mt-1">
-          {streak > 0 && streak >= best
-            ? 'That’s your best streak so far.'
-            : `Your best streak is ${best}.`}
+          {bestText}
         </p>
       )}
       {summaryFailed ? (
