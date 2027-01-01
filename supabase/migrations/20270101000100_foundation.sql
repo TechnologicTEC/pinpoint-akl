@@ -234,7 +234,7 @@ insert into app.blocked_words (word) values
   ('wanker'), ('whore');
 
 -- Whether a nickname is 3 to 20 letters (any script), digits and single inner spaces, with no
--- blocked word in it.
+-- blocked word in it. The four Hangul fillers count as letters but show as nothing at all.
 create or replace function app.valid_nickname(nickname text)
 returns boolean
 language sql
@@ -244,6 +244,7 @@ as $$
   select nickname is not null
     and char_length(nickname) between 3 and 20
     and nickname ~ '^[[:alnum:]]+( [[:alnum:]]+)*$'
+    and nickname !~ '[\u115F\u1160\u3164\uFFA0]'
     and not exists (
       select from app.blocked_words b
       where strpos(replace(lower(nickname), ' ', ''), b.word) > 0

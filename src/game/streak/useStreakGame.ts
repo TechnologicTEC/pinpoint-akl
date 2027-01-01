@@ -107,14 +107,14 @@ export function useStreakGame(gameId: string, solo: SoloState) {
   function submit() {
     if (state.phase !== 'guessing' || !state.guess || inFlight.current) return;
     if (online.status !== 'online') return;
-    const { guess } = state;
+    const { guess, round } = state;
     const server = online.api;
     // Read before the guess is sent, as the guess can end the game and raise the best streak.
     const previousBest = state.previousBest ?? online.profile.bestStreak;
     dispatch({ type: 'SUBMIT_STARTED' });
     request(async () => ({
       type: 'RESULT',
-      result: await server.submitStreakGuess(gameId, guess),
+      result: await server.submitStreakGuess(gameId, round.roundNo, guess),
       previousBest,
     }));
   }

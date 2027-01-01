@@ -104,7 +104,7 @@ export interface OnlineApi {
   getChallenge(slug: string): Promise<ChallengeInfo>;
   challengeResults(slug: string): Promise<ChallengeResults>;
   startStreak(mapSlug: string): Promise<GameHandle>;
-  submitStreakGuess(gameId: string, guess: LatLng): Promise<StreakResult>;
+  submitStreakGuess(gameId: string, roundNo: number, guess: LatLng): Promise<StreakResult>;
   claimAdmin(code: string): Promise<void>;
   adminStatus(): Promise<PoolStatus>;
   adminLoadSuburbs(features: unknown[]): Promise<number>;

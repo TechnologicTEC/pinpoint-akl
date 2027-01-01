@@ -173,6 +173,7 @@ $$;
 revoke execute on function app.handle_json(app.games) from public, anon;
 
 -- The round being played, which must have started. It gives the panorama but never the position.
+-- The client sets the deadline against server_now, as its own clock may be wrong.
 create or replace function app.round_json(g app.games)
 returns jsonb
 language sql
@@ -186,6 +187,7 @@ as $$
     'heading', r.heading,
     'started_at', r.started_at,
     'deadline', r.started_at + make_interval(secs => g.time_limit_s),
+    'server_now', now(),
     'total_score', g.total_score
   )
   from app.game_rounds r
@@ -476,8 +478,6 @@ begin
   where game_id = g.id and round_no = g.current_round;
 
   update app.locations set status = 'stale' where id = v_bad and status = 'verified';
-  -- Reports at the same time recount one after the other, so that none misses another's change.
-  perform from app.maps m where m.kind = 'official' order by m.id for no key update;
   perform app.refresh_map_counts();
   return app.round_json(g);
 end;

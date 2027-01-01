@@ -143,7 +143,8 @@ grant execute on function app.start_streak(text) to authenticated;
 -- Answer the round being played in a Suburb Streak. The suburb at the pin must be the suburb of the
 -- location. A right answer deals the next round; the game ends on a wrong one, or when the map has no
 -- location left to deal.
-create or replace function app.submit_streak_guess(p_game_id uuid, p_lat float8, p_lng float8)
+create or replace function app.submit_streak_guess(
+  p_game_id uuid, p_round_no int, p_lat float8, p_lng float8)
 returns jsonb
 language plpgsql
 security definer
@@ -161,15 +162,12 @@ begin
   if g.mode <> 'streak' then
     perform app.fail('invalid_settings');
   end if;
-  if g.status = 'finished' then
-    perform app.fail('game_finished');
-  end if;
+  g := app.own_game_on_round(p_game_id, p_round_no);
   if not app.valid_pin(p_lat, p_lng) then
     perform app.fail('invalid_guess');
   end if;
   select * into r from app.game_rounds where game_id = g.id and round_no = g.current_round;
-  -- A guess names no round, so one for a round that was never fetched is a repeat of the last guess.
-  -- It must not end the streak.
+  -- No one can have seen a round that was never fetched, so a guess at it must not end the streak.
   if r.started_at is null then
     perform app.fail('wrong_round');
   end if;
@@ -226,8 +224,8 @@ begin
   );
 end;
 $$;
-revoke execute on function app.submit_streak_guess(uuid, float8, float8) from public, anon;
-grant execute on function app.submit_streak_guess(uuid, float8, float8) to authenticated;
+revoke execute on function app.submit_streak_guess(uuid, int, float8, float8) from public, anon;
+grant execute on function app.submit_streak_guess(uuid, int, float8, float8) to authenticated;
 
 -- Answer the round being played, and finish the game after the last one. Both coordinates null
 -- means no guess, and so does a guess more than 2 s after the deadline. A round that was never
@@ -293,9 +291,14 @@ revoke execute on function app.submit_guess(uuid, int, float8, float8) from publ
 grant execute on function app.submit_guess(uuid, int, float8, float8) to authenticated;
 
 -- Swap the location of the round being played for another and restart its clock, when its panorama
--- does not load. The bad location goes stale: no game draws it until an admin checks it again. In a
--- Suburb Streak the new location is in a suburb too, and a game allows only three reports: a player
--- could otherwise swap every place they do not know and never lose.
+-- does not load. In a Suburb Streak the new location is in a suburb too.
+--
+-- A game allows three reports: a player could otherwise swap every place they do not know. A location
+-- that was rejected after it was dealt has no panorama left, so swapping it is free.
+--
+-- The bad location goes stale: no game draws it until an admin checks it again. That takes it from
+-- everyone, so one player can do it only ten times in any 24 hours, and only from a game started in
+-- that time. Past that the round is still swapped.
 create or replace function app.report_bad_location(p_game_id uuid, p_round_no int)
 returns jsonb
 language plpgsql
@@ -306,16 +309,25 @@ declare
   g app.games := app.own_game_on_round(p_game_id, p_round_no);
   v_used bigint[];
   v_bad bigint;
+  v_trusted boolean;
 begin
-  if g.mode = 'streak' and g.bad_reports >= 3 then
-    perform app.fail('rate_limited');
-  end if;
-  update app.games set bad_reports = bad_reports + 1 where id = g.id;
-
   select array_agg(r.location_id), max(r.location_id) filter (where r.round_no = g.current_round)
   into v_used, v_bad
   from app.game_rounds r
   where r.game_id = g.id;
+
+  if exists (select from app.locations l where l.id = v_bad and l.status <> 'rejected') then
+    if g.bad_reports >= 3 then
+      perform app.fail('rate_limited');
+    end if;
+    -- Reports at the same time count one after the other, so that together they cannot pass the limit.
+    perform from app.profiles p where p.id = g.player_id for no key update;
+    select g.created_at > now() - interval '24 hours' and coalesce(sum(o.bad_reports), 0) < 10
+    into v_trusted
+    from app.games o
+    where o.player_id = g.player_id and o.created_at > now() - interval '24 hours';
+    update app.games set bad_reports = bad_reports + 1 where id = g.id;
+  end if;
 
   -- Draw before the bad one goes stale: that can leave the map under its 150 locations.
   update app.game_rounds
@@ -324,10 +336,10 @@ begin
       started_at = now()
   where game_id = g.id and round_no = g.current_round;
 
-  update app.locations set status = 'stale' where id = v_bad and status = 'verified';
-  -- Reports at the same time recount one after the other, so that none misses another's change.
-  perform from app.maps m where m.kind = 'official' order by m.id for no key update;
-  perform app.refresh_map_counts();
+  if v_trusted then
+    update app.locations set status = 'stale' where id = v_bad and status = 'verified';
+    perform app.refresh_map_counts();
+  end if;
   return app.round_json(g);
 end;
 $$;
@@ -387,14 +399,15 @@ as $$ select app.start_streak(p_map_slug) $$;
 revoke execute on function public.start_streak(text) from public, anon;
 grant execute on function public.start_streak(text) to authenticated;
 
-create or replace function public.submit_streak_guess(p_game_id uuid, p_lat float8, p_lng float8)
+create or replace function public.submit_streak_guess(
+  p_game_id uuid, p_round_no int, p_lat float8, p_lng float8)
 returns jsonb
 language sql
 security invoker
 set search_path = ''
-as $$ select app.submit_streak_guess(p_game_id, p_lat, p_lng) $$;
-revoke execute on function public.submit_streak_guess(uuid, float8, float8) from public, anon;
-grant execute on function public.submit_streak_guess(uuid, float8, float8) to authenticated;
+as $$ select app.submit_streak_guess(p_game_id, p_round_no, p_lat, p_lng) $$;
+revoke execute on function public.submit_streak_guess(uuid, int, float8, float8) from public, anon;
+grant execute on function public.submit_streak_guess(uuid, int, float8, float8) to authenticated;
 
 -- Tell the API to pick up the new functions.
 notify pgrst, 'reload schema';

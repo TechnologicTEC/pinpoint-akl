@@ -94,12 +94,14 @@ as $$
 $$;
 revoke execute on function app.suburb_at(float8, float8) from public, anon;
 
--- Recount the verified locations of every official map.
+-- Recount the verified locations of every official map. Changes made at the same time recount one
+-- after the other, so that none misses another's. Taking the maps in order keeps them from deadlock.
 create or replace function app.refresh_map_counts()
 returns void
 language sql
 set search_path = ''
 as $$
+  select from app.maps m where m.kind = 'official' order by m.id for no key update;
   update app.maps m
   set location_count = (
     select count(*)
