@@ -91,7 +91,8 @@ begin
   if g.rounds = 5 and g.total_score >= 20000 and app.award_badge(g.player_id, 'big_game') then
     v_badges := v_badges || 'big_game'::text;
   end if;
-  if g.streak >= 10 and app.award_badge(g.player_id, 'streak_10') then
+  -- Without the coalesce, the null of other games would not stop the badge from being awarded.
+  if coalesce(g.streak, 0) >= 10 and app.award_badge(g.player_id, 'streak_10') then
     v_badges := v_badges || 'streak_10'::text;
   end if;
 

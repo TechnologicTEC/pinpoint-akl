@@ -13,6 +13,7 @@
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:e2e:server": "playwright test --config playwright.server.config.ts",
     "test:server": "vitest run --config vitest.server.config.ts",
     "stack:up": "bash scripts/stack/setup.sh",
     "stack:down": "bash scripts/stack/teardown.sh"

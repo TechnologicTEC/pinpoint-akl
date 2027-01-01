@@ -579,6 +579,14 @@ test('my_games returns 20 games unless asked, and at most 50', async () => {
   expect(await count({ p_limit: 1000 })).toBe(50);
 });
 
+test('the profile has the badges that the summary announced, and no others', async () => {
+  const { game } = await play(u, {}, (at) => at);
+  const { badges } = await profileOf(u);
+  expect(badges.filter((b) => b.awarded_at !== null).map((b) => b.slug)).toEqual(
+    (await summaryOf(u, game.game_id)).new_badges.map((b) => b.slug),
+  );
+});
+
 test('a second perfect game awards no badge twice', async () => {
   const first = await play(u, {}, (at) => at);
   const { badges } = await profileOf(u);

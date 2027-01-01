@@ -33,10 +33,11 @@ export default defineConfig({
     },
   ],
   webServer: {
-    // The tests run against a production build with the sample views, never against Google.
+    // The tests run against a production build with the sample views and games kept in the browser,
+    // whatever the shell or a .env file says. They never reach Google or a server.
     command: 'npm run build && npm run preview -- --port 4173 --strictPort',
     url: ADDRESS,
-    env: { VITE_MAPS_PROVIDER: 'mock' },
+    env: { VITE_MAPS_PROVIDER: 'mock', VITE_BACKEND: 'local' },
     reuseExistingServer: false,
   },
 });
