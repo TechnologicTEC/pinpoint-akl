@@ -1,0 +1,70 @@
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import type { PanoTarget, RoundInfo } from '../lib/types';
+
+type View = { round: RoundInfo | null; heading: number; resetSignal: number; northSignal: number };
+type Report = { round: RoundInfo; error: Error | null };
+
+function sameTarget(a: PanoTarget, b: PanoTarget): boolean {
+  if ('panoId' in a || 'panoId' in b) {
+    return 'panoId' in a && 'panoId' in b && a.panoId === b.panoId;
+  }
+  return a.lat === b.lat && a.lng === b.lng;
+}
+
+/**
+ * Drives the one panorama the screen keeps. `round` is the round being guessed, or null between
+ * rounds, when the panorama stays on the last one.
+ */
+export function useStreetView(
+  round: RoundInfo | null,
+  { onReady, onError }: { onReady: () => void; onError: (error: Error) => void },
+) {
+  const [view, setView] = useState<View>({
+    round: null,
+    heading: 0,
+    resetSignal: 0,
+    northSignal: 0,
+  });
+  if (round && round !== view.round) {
+    // The reset matters when the new round is on the street already showing: see below.
+    setView({ ...view, round, heading: round.heading, resetSignal: view.resetSignal + 1 });
+  }
+
+  const lastReport = useRef<Report | null>(null);
+  function report(error: Error | null) {
+    if (view.round) lastReport.current = { round: view.round, error };
+    if (error) onError(error);
+    else onReady();
+  }
+
+  // PanoView reports on a target once. A new game can open on the street the last one ended on,
+  // and then no report would come, so the last one is given again. PanoView's own effects run
+  // before this one, so a report it has just made for this round is already in.
+  const repeatReport = useEffectEvent((current: RoundInfo) => {
+    const last = lastReport.current;
+    if (!last || last.round === current) return;
+    lastReport.current = null;
+    if (sameTarget(last.round.target, current.target)) report(last.error);
+  });
+  useEffect(() => {
+    if (round) repeatReport(round);
+  }, [round]);
+
+  return {
+    /** The round the panorama is on. */
+    round: view.round,
+    /** Where the player is facing, in whole degrees clockwise from north. */
+    heading: view.heading,
+    resetSignal: view.resetSignal,
+    northSignal: view.northSignal,
+    onReady: () => report(null),
+    onError: (error: Error) => report(error),
+    onHeadingChange: (heading: number) =>
+      setView((last) => {
+        const rounded = Math.round(heading) % 360;
+        return rounded === last.heading ? last : { ...last, heading: rounded };
+      }),
+    returnToStart: () => setView((last) => ({ ...last, resetSignal: last.resetSignal + 1 })),
+    faceNorth: () => setView((last) => ({ ...last, northSignal: last.northSignal + 1 })),
+  };
+}

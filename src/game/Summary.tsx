@@ -1,0 +1,88 @@
+import type { Ref } from 'react';
+import { Link } from 'react-router';
+import { useStartGame } from '../features/play/useStartGame';
+import { formatDistance, formatScore } from '../lib/format';
+import { MAX_ROUND_SCORE } from '../lib/scoring';
+import type { GameSummary } from '../lib/types';
+import { Alert, Button } from '../ui';
+import { Roadside } from './Roadside';
+import { Sign } from './Sign';
+
+type SummaryProps = { summary: GameSummary; playAgainRef: Ref<HTMLButtonElement> };
+
+/**
+ * The finished game, on a distance sign with a line for each round. It must unmount when the
+ * next game opens: `useStartGame` starts one game in its lifetime.
+ */
+export function Summary({ summary, playAgainRef }: SummaryProps) {
+  const { map, settings, rounds, totalScore } = summary;
+  const { start, starting, error } = useStartGame();
+
+  return (
+    <Roadside
+      data-testid="summary"
+      aria-labelledby="summary-heading"
+      heading={
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+          <h2 id="summary-heading" className="text-xl md:text-2xl">
+            Final score
+          </h2>
+          <p className="font-bold text-ink-muted">{map.name}</p>
+        </div>
+      }
+      sign={
+        <Sign className="px-3 py-1 md:px-4 md:py-3">
+          <table className="w-full text-lg font-extrabold tabular-nums md:text-xl">
+            <thead className="sr-only">
+              <tr>
+                <th scope="col">Round</th>
+                <th scope="col">Distance</th>
+                <th scope="col">Points</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rounds.map(({ roundNo, distanceM, score }) => (
+                <tr key={roundNo}>
+                  <th scope="row" className="w-10 py-0.5 text-left md:py-1">
+                    <span className="grid size-7 place-items-center rounded-full border-2 border-sand-50 bg-accent pt-0.5 text-sm leading-none">
+                      {roundNo}
+                    </span>
+                  </th>
+                  <td className="py-0.5 md:py-1">
+                    {distanceM === null ? 'No guess' : formatDistance(distanceM)}
+                  </td>
+                  <td className="py-0.5 text-right md:py-1">{formatScore(score)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Sign>
+      }
+    >
+      <p data-testid="summary-total" className="leading-tight tabular-nums">
+        <span className="text-4xl font-[850] tracking-tight md:text-5xl">
+          {formatScore(totalScore)}
+        </span>{' '}
+        <span className="ml-1 text-lg text-ink-muted">
+          out of {formatScore(rounds.length * MAX_ROUND_SCORE)}
+        </span>
+      </p>
+      {error && <Alert className="mt-3">{error}</Alert>}
+      <div className="mt-4 flex items-center gap-6">
+        <Button
+          ref={playAgainRef}
+          size="lg"
+          data-testid="play-again"
+          className="flex-1"
+          busy={starting}
+          onClick={() => start(map.slug, settings)}
+        >
+          {starting ? 'Starting…' : 'Play again'}
+        </Button>
+        <Link to="/play" data-testid="change-map" className="py-3 font-bold">
+          Change map
+        </Link>
+      </div>
+    </Roadside>
+  );
+}
