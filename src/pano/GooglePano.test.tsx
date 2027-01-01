@@ -1,23 +1,27 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PanoError, type PanoViewProps } from '../lib/types';
-import { loadGoogleMaps } from './googleLoader';
-import { GooglePano } from './GooglePano';
-import { PanoView } from './index';
+import type { PanoViewProps } from '../lib/types';
 
+const loadGoogleMaps = vi.hoisted(() => vi.fn<(apiKey: string) => Promise<void>>());
 vi.mock('../app/config', () => ({
   config: { mapsProvider: 'google', googleMapsApiKey: 'test-key' },
 }));
-vi.mock('./googleLoader', () => ({ loadGoogleMaps: vi.fn() }));
+vi.mock('./googleLoader', () => ({ loadGoogleMaps }));
+
+// A rejected key is remembered for the life of the page, so each test gets fresh modules.
+let GooglePano: typeof import('./GooglePano').GooglePano;
+let PanoView: typeof import('./index').PanoView;
+let PanoError: typeof import('../lib/types').PanoError;
 
 const seed = { lat: -36.8485, lng: 174.7633 };
-const resolved = { lat: -36.8491, lng: 174.7641 };
 
 class FakePanorama {
   static instances: FakePanorama[] = [];
   private listeners = new Map<string, Set<() => void>>();
   private pov: google.maps.StreetViewPov = { heading: 0, pitch: 0 };
   setPano = vi.fn<(pano: string) => void>();
+  setPosition = vi.fn();
   setPov = vi.fn((pov: google.maps.StreetViewPov) => {
     this.pov = pov;
   });
@@ -42,8 +46,8 @@ class FakePanorama {
   }
 
   // What Google does when the player drags the view.
-  turnTo(heading: number) {
-    this.pov = { heading, pitch: 0 };
+  turnTo(heading: number, pitch = 0) {
+    this.pov = { heading, pitch };
     this.listeners.get('pov_changed')?.forEach((listener) => listener());
   }
 }
@@ -52,10 +56,9 @@ type PanoramaRequest = google.maps.StreetViewLocationRequest & google.maps.Stree
 const getPanorama = vi.fn<(request: PanoramaRequest) => Promise<unknown>>();
 const clearInstanceListeners = vi.fn();
 
-function found(pano: string, position = resolved) {
-  return {
-    data: { location: { pano, latLng: { lat: () => position.lat, lng: () => position.lng } } },
-  };
+function found(pano: string) {
+  const latLng = { lat: () => -36.8491, lng: () => 174.7641 };
+  return { data: { location: { pano, latLng }, copyright: '© 2027 Google', links: [{}] } };
 }
 
 // The Maps API rejects with an error whose code is the Street View status.
@@ -76,13 +79,28 @@ function errorsOf(onError: PanoViewProps['onError']) {
   return vi.mocked(onError!).mock.calls.map(([error]) => error);
 }
 
-beforeEach(() => {
+/** Presses a key on an element of Google's inside the panorama. True when Google sees it. */
+function reachesGoogle(key: string): boolean {
+  const child = document.createElement('div');
+  const listener = vi.fn();
+  child.addEventListener('keydown', listener);
+  panorama().container.append(child);
+  fireEvent.keyDown(child, { key });
+  child.remove();
+  return listener.mock.calls.length > 0;
+}
+
+beforeEach(async () => {
+  vi.resetModules();
+  ({ GooglePano } = await import('./GooglePano'));
+  ({ PanoView } = await import('./index'));
+  ({ PanoError } = await import('../lib/types'));
   FakePanorama.instances = [];
   getPanorama.mockReset().mockImplementation(({ pano }) =>
     Promise.resolve(found(pano ?? 'resolved-pano')),
   );
   clearInstanceListeners.mockReset();
-  vi.mocked(loadGoogleMaps).mockReset().mockResolvedValue();
+  loadGoogleMaps.mockReset().mockResolvedValue();
   vi.stubGlobal('google', {
     maps: {
       StreetViewPanorama: FakePanorama,
@@ -111,32 +129,50 @@ describe('GooglePano', () => {
     expect(loadGoogleMaps).toHaveBeenCalledWith('test-key');
   });
 
-  it('resolves a position target to the nearest outdoor panorama within 250 m', async () => {
+  it('shows the panorama found near a position target, by its ID', async () => {
     const p = props({ heading: 120 });
     render(<GooglePano {...p} />);
     await waitFor(() => expect(p.onReady).toHaveBeenCalledTimes(1));
 
-    expect(getPanorama).toHaveBeenCalledTimes(1);
-    expect(getPanorama).toHaveBeenCalledWith({
-      location: seed,
-      radius: 250,
-      sources: ['outdoor'],
-      preference: 'nearest',
-    });
-    expect(p.onReady).toHaveBeenCalledWith(resolved);
-    expect(panorama().setPano).toHaveBeenCalledWith('resolved-pano');
+    expect(getPanorama.mock.calls).toEqual([
+      [{ location: seed, radius: 50, sources: ['google', 'outdoor'], preference: 'nearest' }],
+    ]);
+    expect(panorama().setPano.mock.calls).toEqual([['resolved-pano']]);
+    expect(panorama().setPosition).not.toHaveBeenCalled();
     expect(panorama().setPov).toHaveBeenCalledWith({ heading: 120, pitch: 0 });
     expect(p.onError).not.toHaveBeenCalled();
   });
 
-  it('shows a panorama-ID target without revealing its position', async () => {
+  it('shows a panorama-ID target', async () => {
     const p = props({ target: { panoId: 'abc' } });
     render(<GooglePano {...p} />);
     await waitFor(() => expect(p.onReady).toHaveBeenCalledTimes(1));
 
     expect(getPanorama).toHaveBeenCalledWith({ pano: 'abc' });
-    expect(panorama().setPano).toHaveBeenCalledWith('abc');
-    expect(p.onReady).toHaveBeenCalledWith(null);
+    expect(panorama().setPano.mock.calls).toEqual([['abc']]);
+    expect(panorama().setPosition).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, PanoViewProps['target']]>([
+    ['a position', seed],
+    ['a panorama ID', { panoId: 'abc' }],
+  ])('keeps the position to itself for %s target', async (_label, target) => {
+    const p = props({ target });
+    render(<GooglePano {...p} />);
+    await waitFor(() => expect(p.onReady).toHaveBeenCalled());
+
+    expect(vi.mocked(p.onReady!).mock.calls).toEqual([[]]);
+  });
+
+  it('reports not_found for a panorama that is not official', async () => {
+    getPanorama.mockResolvedValue({ data: { ...found('sphere').data, copyright: '© A. Person' } });
+    const p = props();
+    render(<GooglePano {...p} />);
+    await waitFor(() => expect(p.onError).toHaveBeenCalledTimes(1));
+
+    expect(errorsOf(p.onError)[0]).toMatchObject({ kind: 'not_found' });
+    expect(panorama().setPano).not.toHaveBeenCalled();
+    expect(p.onReady).not.toHaveBeenCalled();
   });
 
   it('reports not_found when the lookup finds nothing', async () => {
@@ -163,7 +199,7 @@ describe('GooglePano', () => {
   });
 
   it('reports provider_down for any other lookup failure', async () => {
-    getPanorama.mockRejectedValue(failure('UNKNOWN_ERROR'));
+    getPanorama.mockRejectedValue(failure('REQUEST_DENIED'));
     const p = props();
     render(<GooglePano {...p} />);
     await waitFor(() => expect(p.onError).toHaveBeenCalledTimes(1));
@@ -175,7 +211,7 @@ describe('GooglePano', () => {
   });
 
   it('reports provider_down when the Maps script cannot load', async () => {
-    vi.mocked(loadGoogleMaps).mockRejectedValue(new Error('offline'));
+    loadGoogleMaps.mockRejectedValue(new Error('offline'));
     const p = props();
     render(<GooglePano {...p} />);
     await waitFor(() => expect(p.onError).toHaveBeenCalledTimes(1));
@@ -225,6 +261,27 @@ describe('GooglePano', () => {
     expect(panorama().setPano).not.toHaveBeenCalled();
   });
 
+  it('remembers a rejected key on a later mount, without calling Google', async () => {
+    const first = props();
+    const { unmount } = render(<GooglePano {...first} />);
+    await waitFor(() => expect(first.onReady).toHaveBeenCalled());
+    window.gm_authFailure?.();
+    unmount();
+
+    const second = props({ target: { panoId: 'abc' } });
+    const { rerender } = render(<GooglePano {...second} />);
+    await waitFor(() => expect(second.onError).toHaveBeenCalledTimes(1));
+    rerender(<GooglePano {...second} target={{ panoId: 'def' }} />);
+
+    expect(errorsOf(second.onError)).toMatchObject([
+      { kind: 'provider_down' },
+      { kind: 'provider_down' },
+    ]);
+    expect(second.onReady).not.toHaveBeenCalled();
+    expect(getPanorama).toHaveBeenCalledTimes(1);
+    expect(FakePanorama.instances).toHaveLength(1);
+  });
+
   it('reuses one panorama across targets', async () => {
     const p = props();
     const { rerender } = render(<GooglePano {...p} />);
@@ -235,7 +292,20 @@ describe('GooglePano', () => {
 
     expect(FakePanorama.instances).toHaveLength(1);
     expect(panorama().setPano.mock.calls).toEqual([['resolved-pano'], ['abc']]);
-    expect(p.onReady).toHaveBeenLastCalledWith(null);
+  });
+
+  it('creates one panorama and reports once under StrictMode', async () => {
+    const p = props();
+    render(
+      <StrictMode>
+        <GooglePano {...p} />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(p.onReady).toHaveBeenCalled());
+
+    expect(FakePanorama.instances).toHaveLength(1);
+    expect(getPanorama).toHaveBeenCalledTimes(1);
+    expect(p.onReady).toHaveBeenCalledTimes(1);
   });
 
   it('ignores a lookup that finishes after the target has changed', async () => {
@@ -309,6 +379,88 @@ describe('GooglePano', () => {
     expect(p.onReady).toHaveBeenCalledTimes(1);
   });
 
+  it('only turns the view when the heading alone changes', async () => {
+    const p = props({ heading: 120, resetSignal: 0 });
+    const { rerender } = render(<GooglePano {...p} />);
+    await waitFor(() => expect(p.onReady).toHaveBeenCalledTimes(1));
+    const view = panorama();
+    view.setPano.mockClear();
+    view.setPov.mockClear();
+
+    rerender(<GooglePano {...p} heading={200} />);
+
+    expect(view.setPov.mock.calls).toEqual([[{ heading: 200, pitch: 0 }]]);
+    expect(view.setPano).not.toHaveBeenCalled();
+    expect(getPanorama).toHaveBeenCalledTimes(1);
+    expect(p.onReady).toHaveBeenCalledTimes(1);
+
+    rerender(<GooglePano {...p} heading={200} resetSignal={1} />);
+    expect(view.setPov).toHaveBeenLastCalledWith({ heading: 200, pitch: 0 });
+  });
+
+  it('starts at the latest heading when it changes during the lookup', async () => {
+    let finishLookup: (response: unknown) => void = () => {};
+    getPanorama.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishLookup = resolve;
+        }),
+    );
+    const p = props({ heading: 120 });
+    const { rerender } = render(<GooglePano {...p} />);
+    await waitFor(() => expect(getPanorama).toHaveBeenCalledTimes(1));
+
+    rerender(<GooglePano {...p} heading={200} />);
+    finishLookup(found('resolved-pano'));
+    await waitFor(() => expect(p.onReady).toHaveBeenCalledTimes(1));
+
+    expect(getPanorama).toHaveBeenCalledTimes(1);
+    expect(panorama().setPov.mock.calls).toEqual([[{ heading: 200, pitch: 0 }]]);
+  });
+
+  it('faces north and keeps the pitch when northSignal changes', async () => {
+    const p = props({ heading: 120, northSignal: 0 });
+    const { rerender } = render(<GooglePano {...p} />);
+    await waitFor(() => expect(p.onReady).toHaveBeenCalledTimes(1));
+    const view = panorama();
+    view.turnTo(75, 20);
+    view.setPano.mockClear();
+    view.setPov.mockClear();
+
+    rerender(<GooglePano {...p} northSignal={1} />);
+
+    expect(view.setPov.mock.calls).toEqual([[{ heading: 0, pitch: 20 }]]);
+    expect(view.setPano).not.toHaveBeenCalled();
+    expect(getPanorama).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the keys that walk from Google in nomove, and follows the movement', async () => {
+    const walking = ['ArrowUp', 'ArrowDown', 'w', 'W', 's', 'S'];
+    const turning = ['ArrowLeft', 'ArrowRight', 'a', 'd'];
+    const p = props({ movement: 'nomove' });
+    const { rerender } = render(<GooglePano {...p} />);
+    await waitFor(() => expect(p.onReady).toHaveBeenCalled());
+    expect(walking.filter(reachesGoogle)).toEqual([]);
+    expect(turning.filter(reachesGoogle)).toEqual(turning);
+
+    rerender(<GooglePano {...p} movement="nmpz" />);
+    expect([...walking, ...turning].filter(reachesGoogle)).toEqual([]);
+
+    rerender(<GooglePano {...p} movement="move" />);
+    expect([...walking, ...turning].every(reachesGoogle)).toBe(true);
+  });
+
+  it('leaves browser shortcuts alone when it swallows a key', async () => {
+    const p = props({ movement: 'nomove' });
+    render(<GooglePano {...p} />);
+    await waitFor(() => expect(p.onReady).toHaveBeenCalled());
+    const { container } = panorama();
+
+    // fireEvent returns false when the default action was prevented.
+    expect(fireEvent.keyDown(container, { key: 's', ctrlKey: true })).toBe(true);
+    expect(fireEvent.keyDown(container, { key: 'ArrowDown' })).toBe(false);
+  });
+
   it('creates the panorama with the options for its movement and updates them in place', async () => {
     const p = props({ movement: 'nomove' });
     const { rerender } = render(<GooglePano {...p} />);
@@ -359,7 +511,7 @@ describe('PanoView with a Google key', () => {
     render(<PanoView {...p} />);
 
     expect(await screen.findByTestId('google-pano')).toBeInTheDocument();
-    await waitFor(() => expect(p.onReady).toHaveBeenCalledWith(resolved));
+    await waitFor(() => expect(p.onReady).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId('mock-pano')).not.toBeInTheDocument();
   });
 });

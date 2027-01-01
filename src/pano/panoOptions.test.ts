@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Movement } from '../lib/types';
-import { panoOptionsFor, SEED_RESOLVE_RADIUS_M } from './panoOptions';
+import { isKeyBlocked, panoOptionsFor } from './panoOptions';
 
 describe('panoOptionsFor', () => {
   it.each<Movement>(['move', 'nomove', 'nmpz'])('hides every built-in control for %s', (movement) => {
@@ -39,8 +39,19 @@ describe('panoOptionsFor', () => {
   });
 });
 
-describe('SEED_RESOLVE_RADIUS_M', () => {
-  it('is 250 metres', () => {
-    expect(SEED_RESOLVE_RADIUS_M).toBe(250);
+describe('isKeyBlocked', () => {
+  const walking = ['ArrowUp', 'ArrowDown', 'w', 'W', 's', 'S'];
+  const others = ['ArrowLeft', 'ArrowRight', 'a', 'A', 'd', 'D', '+', '-', 'Tab', 'r', 'n'];
+
+  it('blocks nothing in move', () => {
+    expect([...walking, ...others].filter((key) => isKeyBlocked('move', key))).toEqual([]);
+  });
+
+  it('blocks only the keys that walk in nomove', () => {
+    expect([...walking, ...others].filter((key) => isKeyBlocked('nomove', key))).toEqual(walking);
+  });
+
+  it('blocks every key in nmpz', () => {
+    expect([...walking, ...others].every((key) => isKeyBlocked('nmpz', key))).toBe(true);
   });
 });
