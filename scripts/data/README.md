@@ -1,12 +1,13 @@
 # Data scripts
 
-These scripts build two committed files. Nothing here runs when the site is built.
+These scripts build three committed files. Nothing here runs when the site is built.
 
 | Script | Writes |
 | --- | --- |
 | `fetch_overture.py` | a local copy of the Auckland road segments, not committed |
 | `build_suburbs.py` | `data/geo/suburbs.geojson` |
 | `build_seeds.py` | `src/data/seedLocations.ts` |
+| `build_candidates.py` | `public/data/candidates.json` |
 
 Sources, licences and credit lines are in [`data/geo/README.md`](../../data/geo/README.md).
 
@@ -38,12 +39,16 @@ echo "2b0eb9e0a20cf250322f89bbb47298a121a07b0193d1a989124e4698ab6c31a3  $WORK/su
 "$WORK/venv/bin/python" -I scripts/data/build_seeds.py \
   "$WORK/overture/segments.parquet" data/geo/suburbs.geojson src/data/seedLocations.ts
 
+# Candidate pool, which needs the roads
+"$WORK/venv/bin/python" -I scripts/data/build_candidates.py \
+  "$WORK/overture/segments.parquet" public/data/candidates.json
+
 npm test -- src/data
 ```
 
-`fetch_overture.py` takes the newest Overture release. The committed seeds came from `2026-12-16.0`;
-add `--release 2026-12-16.0` to ask for that one. Overture deletes old releases, so it will not be
-there for long. Behind a proxy, set `HTTPS_PROXY` and `SSL_CERT_FILE`.
+`fetch_overture.py` takes the newest Overture release. The committed seeds and candidates came from
+`2026-12-16.0`; add `--release 2026-12-16.0` to ask for that one. Overture deletes old releases, so it
+will not be there for long. Behind a proxy, set `HTTPS_PROXY` and `SSL_CERT_FILE`.
 
 ## When you regenerate the seeds
 
@@ -55,6 +60,16 @@ there for long. Behind a proxy, set `HTTPS_PROXY` and `SSL_CERT_FILE`.
   for a lucky random seed.
 - The bounds of the official maps are copied from `src/data/maps.ts`. If they change there, change
   them in all three scripts.
+
+## When you regenerate the candidate pool
+
+- A candidate's `ext_id` is its position in the list, counting from 1, and the server keeps its check
+  results by `ext_id`. Do not replace the file once checking has started: saved results would no
+  longer match their points.
+- The maps take turns down the list, so checking it from the top fills all of them at a similar rate.
+- The script prints how many candidates each map got. If a map is short of 1,500, record the number in
+  [`data/geo/README.md`](../../data/geo/README.md) and in `src/data/candidatesFile.test.ts`.
+- `build_candidates.py` takes the map bounds and the road rules from `build_seeds.py`.
 
 ## Which roads are left out
 
