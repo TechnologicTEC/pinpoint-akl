@@ -90,7 +90,7 @@ create table app.match_guesses (
 create index match_guesses_player_idx on app.match_guesses (player_id);
 
 -- The locations that players reported as bad. It keeps a match from dealing one of them again, and
--- counts towards each player's daily limit.
+-- counts towards each player's daily limit, which solo reports share.
 create table app.match_reports (
   id          bigint generated always as identity primary key,
   match_id    uuid not null references app.matches (id) on delete cascade,
@@ -506,6 +506,83 @@ end;
 $$;
 revoke execute on function app.leave_before_delete() from public, anon;
 
+-- Bad locations ---------------------------------------------------------------------------------
+
+-- Whether a player's next report may make its location stale: they have sent fewer than ten in the
+-- last 24 hours, in solo games and live matches together. A solo report counts from its game's start.
+-- Reports at the same time count one after the other, so that together they cannot pass the limit:
+-- the player's row stays locked until the transaction ends. Any lobby and match are locked before it.
+create or replace function app.may_mark_stale(p_player uuid)
+returns boolean
+language plpgsql
+set search_path = ''
+as $$
+begin
+  perform from app.profiles p where p.id = p_player for no key update;
+  return (
+    select coalesce(sum(g.bad_reports), 0)
+    from app.games g
+    where g.player_id = p_player and g.created_at > now() - interval '24 hours'
+  ) + (
+    select count(*)
+    from app.match_reports b
+    where b.player_id = p_player and b.reported_at > now() - interval '24 hours'
+  ) < 10;
+end;
+$$;
+revoke execute on function app.may_mark_stale(uuid) from public, anon;
+
+-- Swap the location of the round being played for another and restart its clock, when its panorama
+-- does not load. In a Suburb Streak the new location is in a suburb too.
+--
+-- A game allows three reports: a player could otherwise swap every place they do not know. A location
+-- that was rejected after it was dealt has no panorama left, so swapping it is free.
+--
+-- The bad location goes stale: no game draws it until an admin checks it again. That takes it from
+-- everyone, so one player can do it only ten times in any 24 hours, live matches included, and only
+-- from a game started in that time. Past that the round is still swapped.
+create or replace function app.report_bad_location(p_game_id uuid, p_round_no int)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  g app.games := app.own_game_on_round(p_game_id, p_round_no);
+  v_used bigint[];
+  v_bad bigint;
+  v_trusted boolean;
+begin
+  select array_agg(r.location_id), max(r.location_id) filter (where r.round_no = g.current_round)
+  into v_used, v_bad
+  from app.game_rounds r
+  where r.game_id = g.id;
+
+  if exists (select from app.locations l where l.id = v_bad and l.status <> 'rejected') then
+    if g.bad_reports >= 3 then
+      perform app.fail('rate_limited');
+    end if;
+    v_trusted := app.may_mark_stale(g.player_id) and g.created_at > now() - interval '24 hours';
+    update app.games set bad_reports = bad_reports + 1 where id = g.id;
+  end if;
+
+  -- Draw before the bad one goes stale: that can leave the map under its 150 locations.
+  update app.game_rounds
+  set location_id = (app.deal_locations(g.map_id, 1, v_used, g.mode = 'streak'))[1],
+      heading = floor(random() * 360)::int,
+      started_at = now()
+  where game_id = g.id and round_no = g.current_round;
+
+  if v_trusted then
+    update app.locations set status = 'stale' where id = v_bad and status = 'verified';
+    perform app.refresh_map_counts();
+  end if;
+  return app.round_json(g);
+end;
+$$;
+revoke execute on function app.report_bad_location(uuid, int) from public, anon;
+grant execute on function app.report_bad_location(uuid, int) to authenticated;
+
 -- JSON shapes -----------------------------------------------------------------------------------
 
 -- The last resolved round of a match, with everyone's pins and the answer. Only for a match that is
@@ -818,10 +895,8 @@ grant execute on function app.match_tick(uuid) to authenticated;
 -- after another. In the 3 s after a restart, only the player who caused it has certainly seen the new
 -- location: a report from anyone else is about the old one and changes nothing.
 --
--- The bad location goes stale: no game draws it until an admin checks it again. As in solo games, one
--- player can do that only ten times in any 24 hours; past that the round still restarts. These
--- reports are counted apart from the solo ones. They cannot overlap and so pass the limit together:
--- a player is in one lobby, and its lock is held here.
+-- The bad location goes stale: no game draws it until an admin checks it again. One player can do
+-- that only ten times in any 24 hours, solo games included; past that the round still restarts.
 create or replace function app.match_report_bad(p_match_id uuid, p_round_no int)
 returns jsonb
 language plpgsql
@@ -850,9 +925,7 @@ begin
 
   -- Draw before the bad one goes stale: that can leave the map under its 150 locations.
   v_next := app.deal_match_location(m);
-  select count(*) < 10 into v_trusted
-  from app.match_reports b
-  where b.player_id = v_uid and b.reported_at > now() - interval '24 hours';
+  v_trusted := app.may_mark_stale(v_uid);
   insert into app.match_reports (match_id, round_no, location_id, player_id)
   values (m.id, r.round_no, r.location_id, v_uid);
 

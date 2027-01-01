@@ -716,6 +716,80 @@ test('after ten reports in a day a player still restarts the round, but the loca
   expect(await statusOf(tenth.match!.target!.pano_id)).toBe('verified');
 });
 
+/**
+ * Start a solo game, and return what reports the location of its first round. It is on Waiheke, so it
+ * never draws the location of a match on `central`.
+ */
+async function soloReporter(uid: string) {
+  const { game_id } = await rpc<{ game_id: string }>(uid, 'start_game', {
+    p_map_slug: 'waiheke',
+    p_settings: { movement: 'move', time_limit_s: null, rounds: 5 },
+  });
+  const round = { p_game_id: game_id, p_round_no: 1 };
+  const { target } = await rpc<{ target: { pano_id: string } }>(uid, 'get_round', { p_game_id: game_id });
+  return { pano_id: target.pano_id, report: () => rpc(uid, 'report_bad_location', round) };
+}
+
+/** Make it so that player `uid` of the match has sent nine reports today: five solo, four live. */
+async function addNineReports(uid: string, s: State): Promise<void> {
+  const { rowCount } = await admin.query(
+    `update app.games set bad_reports = 5
+     where id = (select id from app.games where player_id = $1 limit 1)`,
+    [uid],
+  );
+  expect(rowCount).toBe(1);
+  await admin.query(
+    `insert into app.match_reports (match_id, round_no, location_id, player_id)
+     select r.match_id, 1, r.location_id, $2
+     from app.match_rounds r, generate_series(1, 4)
+     where r.match_id = $1`,
+    [s.match!.match_id, uid],
+  );
+}
+
+test.each(['live', 'solo'])(
+  'solo and live reports share the ten a day: a %s report is the tenth, and no other counts',
+  async (tenth) => {
+    await soloReporter(a);
+    const s = await begin([a, b]);
+    await addNineReports(a, s);
+    const solo = await soloReporter(a);
+    const live = { pano_id: s.match!.target!.pano_id, report: () => report(a, s) };
+    const [first, second] = tenth === 'live' ? [live, solo] : [solo, live];
+
+    await first.report();
+    expect(await statusOf(first.pano_id)).toBe('stale');
+    await second.report();
+    expect(await statusOf(second.pano_id)).toBe('verified');
+
+    // Both rounds moved on all the same.
+    expect((await stateOf(a, s.lobby.id)).match!.target!.pano_id).not.toBe(live.pano_id);
+    const { rows } = await admin.query<{ used: number }>(
+      `select count(*)::int as used from app.game_rounds r
+       join app.games g on g.id = r.game_id
+       join app.locations l on l.id = r.location_id
+       where g.player_id = $1 and r.round_no = 1 and l.pano_id = $2`,
+      [a, solo.pano_id],
+    );
+    expect(rows[0].used).toBe(0);
+  },
+);
+
+test('a solo and a live report at the same time cannot pass the limit together', async () => {
+  await soloReporter(a);
+  const s = await begin([a, b]);
+  await addNineReports(a, s);
+  const solo = await soloReporter(a);
+  const results = await overlap(
+    'select from app.profiles where id = $1 for no key update',
+    [a],
+    [() => report(a, s), solo.report],
+  );
+  expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+  const statuses = [await statusOf(s.match!.target!.pano_id), await statusOf(solo.pano_id)];
+  expect(statuses.sort()).toEqual(['stale', 'verified']);
+});
+
 // Around a match ----------------------------------------------------------------------------------
 
 test('rematch is host-only and only when the match is over; it reopens the lobby and clears ready', async () => {
