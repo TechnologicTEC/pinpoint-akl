@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { formatScore, formatTimeLimit, MOVEMENT_LABELS } from '../../lib/format';
 import type { ChallengeInfo, OnlineApi } from '../../lib/onlineTypes';
 import { MAX_ROUND_SCORE } from '../../lib/scoring';
 import { GameError, type GameSettings } from '../../lib/types';
 import { RequireOnline } from '../../online/RequireOnline';
-import { Alert, Button, Card, MapLocator } from '../../ui';
+import { Alert, Button, Card, CopyLinkField, MapLocator } from '../../ui';
 import { useStartGame } from '../play/useStartGame';
 import { ResultsBoard } from './ResultsBoard';
 import { shareLink } from './shareLink';
@@ -198,49 +198,6 @@ export function ChallengeView({ api, slug, intro, playLabel, playTestId }: Chall
   );
 }
 
-/** The link for the creator to send, in a field for browsers that refuse the clipboard. */
-function ShareLink({ slug }: { slug: string }) {
-  const fieldId = useId();
-  const fieldRef = useRef<HTMLInputElement>(null);
-  const [message, setMessage] = useState('');
-  const link = shareLink(slug);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(link);
-      setMessage('Link copied.');
-    } catch {
-      fieldRef.current?.focus();
-      fieldRef.current?.select();
-      setMessage('The link is selected. Copy it from the box.');
-    }
-  }
-
-  return (
-    <div className="mt-4">
-      <label htmlFor={fieldId} className="block font-extrabold">
-        Challenge link
-      </label>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <input
-          ref={fieldRef}
-          id={fieldId}
-          readOnly
-          value={link}
-          className="min-h-11 min-w-0 flex-1 basis-56 rounded-control border border-line-strong bg-sunken px-3 text-ink"
-        />
-        <Button variant="secondary" data-testid="challenge-copy" onClick={() => void copy()}>
-          Copy link
-        </Button>
-      </div>
-      {/* Always here, so that what appears in it is read out. */}
-      <p role="status" className="mt-1 text-sm text-ink-muted">
-        {message}
-      </p>
-    </div>
-  );
-}
-
 function heading({ dailyDate, creatorNickname, isCreator }: ChallengeInfo): ReactNode {
   if (dailyDate) {
     return (
@@ -263,7 +220,14 @@ function Intro({ challenge }: { challenge: ChallengeInfo }) {
     <>
       <h2>{heading(challenge)}</h2>
       <p className="mt-1 text-ink-muted">{playerCount(challenge.players)}</p>
-      {challenge.isCreator && <ShareLink slug={challenge.slug} />}
+      {challenge.isCreator && (
+        <CopyLinkField
+          label="Challenge link"
+          link={shareLink(challenge.slug)}
+          buttonText="Copy link"
+          testId="challenge-copy"
+        />
+      )}
     </>
   );
 }

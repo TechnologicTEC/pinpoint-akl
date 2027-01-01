@@ -83,3 +83,45 @@ describe('PlayerList', () => {
     expect(onTeam).toHaveBeenCalledWith(to);
   });
 });
+
+describe('PlayerList: telling a screen reader who comes and goes', () => {
+  const third = member(3, { nickname: 'Pīwakawaka' });
+
+  function renderChanging(first: Parameters<typeof PlayerList>[0]['members']) {
+    const list = (shown: typeof first) => (
+      <PlayerList members={shown} onlineIds={[]} teams={false} onTeam={vi.fn()} />
+    );
+    const { rerender } = render(list(first));
+    return { status: screen.getByRole('status'), show: (next: typeof first) => rerender(list(next)) };
+  }
+
+  it('has a status region from the start, with nothing to say', () => {
+    const { status } = renderChanging(members);
+
+    expect(status).toBeEmptyDOMElement();
+    expect(status).toHaveClass('sr-only');
+  });
+
+  it('names who joins and who leaves, ready or not', () => {
+    const { status, show } = renderChanging(members);
+
+    show([...members, third]);
+    expect(status).toHaveTextContent(/^Pīwakawaka joined\.$/);
+
+    // A new snapshot with the same people in it says nothing new.
+    show([members[0], { ...members[1], ready: true }, third]);
+    expect(status).toHaveTextContent(/^Pīwakawaka joined\.$/);
+
+    // Tūī was ready, so the note about who is not would not have changed.
+    show([members[1], third]);
+    expect(status).toHaveTextContent(/^Tūī left\.$/);
+  });
+
+  it('tells you when you become the host', () => {
+    const { status, show } = renderChanging(members);
+
+    show([{ ...members[1], isHost: true }, third]);
+
+    expect(status).toHaveTextContent(/^Pīwakawaka joined\. Tūī left\. You’re now the host\.$/);
+  });
+});

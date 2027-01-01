@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Member } from '../../lib/partyTypes';
 import { Button, cx } from '../../ui';
 
@@ -10,9 +11,38 @@ type PlayerListProps = {
   onTeam: (team: 1 | 2) => void;
 };
 
+/** What has changed about who is here, in words. Empty when nothing has. */
+function comingsAndGoings(before: Member[], after: Member[]): string {
+  const absentFrom = (others: Member[]) => (member: Member) =>
+    !others.some((other) => other.playerId === member.playerId);
+  const amHost = (members: Member[]) => members.some((member) => member.isMe && member.isHost);
+  return [
+    ...after.filter(absentFrom(before)).map((member) => `${member.nickname} joined.`),
+    ...before.filter(absentFrom(after)).map((member) => `${member.nickname} left.`),
+    ...(!amHost(before) && amHost(after) ? ['You’re now the host.'] : []),
+  ].join(' ');
+}
+
+/** Says who has come and gone, for a player who cannot see the list change. */
+function Announcer({ members }: { members: Member[] }) {
+  const [heard, setHeard] = useState({ members, news: '' });
+  if (members !== heard.members) {
+    // The last news stays put through other changes, so that it is not read out twice.
+    setHeard({ members, news: comingsAndGoings(heard.members, members) || heard.news });
+  }
+  // Always here, so that what appears in it is read out.
+  return (
+    <p role="status" className="sr-only">
+      {heard.news}
+    </p>
+  );
+}
+
 export function PlayerList({ members, onlineIds, teams, onTeam }: PlayerListProps) {
   return (
-    <ul role="list" className="mt-2 divide-y divide-line">
+    <>
+      <Announcer members={members} />
+      <ul role="list" className="mt-2 divide-y divide-line">
       {members.map(({ playerId, nickname, level, team, ready, isHost, isMe }) => {
         const online = onlineIds.includes(playerId);
         const otherTeam = team === 1 ? 2 : 1;
@@ -62,6 +92,7 @@ export function PlayerList({ members, onlineIds, teams, onTeam }: PlayerListProp
           </li>
         );
       })}
-    </ul>
+      </ul>
+    </>
   );
 }

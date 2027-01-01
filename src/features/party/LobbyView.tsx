@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import type { PartyState } from '../../lib/partyTypes';
 import type { GameErrorCode } from '../../lib/types';
 import type { useLobby } from '../../party/useLobby';
-import { Alert, Button, Card } from '../../ui';
+import { Alert, Button, Card, CopyLinkField } from '../../ui';
 import { LobbySettings } from './LobbySettings';
 import { actionErrorText, startBlocker } from './modeText';
 import { PlayerList } from './PlayerList';
@@ -22,24 +22,10 @@ type LobbyViewProps = {
   >;
 };
 
-/** The code to read out and the link to send, in a field for browsers that refuse the clipboard. */
+/** The code to read out and the link to send. */
 function Invitation({ code }: { code: string }) {
-  const fieldId = useId();
-  const fieldRef = useRef<HTMLInputElement>(null);
-  const [message, setMessage] = useState('');
   // On whichever copy of the site the player is using.
   const link = `${window.location.href.split('#')[0]}#/party/${code}`;
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(link);
-      setMessage('Link copied.');
-    } catch {
-      fieldRef.current?.focus();
-      fieldRef.current?.select();
-      setMessage('The link is selected. Copy it from the box.');
-    }
-  }
 
   return (
     <Card as="section">
@@ -47,25 +33,7 @@ function Invitation({ code }: { code: string }) {
       <p className="mt-1 text-5xl font-extrabold tracking-[0.15em] break-all tabular-nums sm:text-6xl">
         {code}
       </p>
-      <label htmlFor={fieldId} className="mt-4 block font-extrabold">
-        Invite link
-      </label>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <input
-          ref={fieldRef}
-          id={fieldId}
-          readOnly
-          value={link}
-          className="min-h-11 min-w-0 flex-1 basis-56 rounded-control border border-line-strong bg-sunken px-3 text-ink"
-        />
-        <Button variant="secondary" onClick={() => void copy()}>
-          Copy invite link
-        </Button>
-      </div>
-      {/* Always here, so that what appears in it is read out. */}
-      <p role="status" className="mt-1 text-sm text-ink-muted">
-        {message}
-      </p>
+      <CopyLinkField label="Invite link" link={link} buttonText="Copy invite link" />
     </Card>
   );
 }
