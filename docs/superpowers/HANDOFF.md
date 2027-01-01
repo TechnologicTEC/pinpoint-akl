@@ -17,6 +17,7 @@ Pinpoint AKL (working title): an original street-view guessing game set only in 
 | `docs/superpowers/plans/2027-01-01-phase-1-solo-core.md` | Phase 1 plan, 13 tasks. |
 | `docs/superpowers/research/2027-01-01-digest.md` | Verified research: suburb data, local test database, Supabase and Google facts, genre mechanics. Read the parts for the phase you are planning. |
 | `docs/superpowers/research/test-stack-demo/` | A working demo of the real Supabase CLI stack under a private Docker daemon, with a Node test that exercises sign-in, RPC, row-level security, PostGIS and Realtime. Start Phase 2's test harness from it. Keep the Docker exec root on a short path (containerd refuses socket paths over 104 characters). |
+| `docs/superpowers/plans/2027-01-01-phase-2-accounts-shared-play.md` | Phase 2 plan, 16 tasks, with the RPC contract. |
 | `docs/superpowers/tools/sdd-task-runner.js` | The Workflow script used to build every task (see "How the work is run"). |
 
 ## Where things stand
@@ -71,13 +72,100 @@ Practical notes:
 
 ## Status
 
-Updated: 2027-01-01, end of Phase 1.
+Updated: 2027-01-02, Phase 2 released.
 
-- **Phase 1 (solo core) is released.** All 14 tasks are merged to `main`; the whole-project review (three lenses, every finding independently verified) raised 19 findings, 18 were fixed in one fix wave and re-checked, and the rest are listed below as deferred. Gate at release: lint clean, 462 unit tests, build, 17 end-to-end tests on desktop and phone; CI and the Pages deploy are green.
-- Not yet checked by anyone: real Street View on the live site. The owner was asked to play a game and report; the README has the list of what to look for. Expect the first real defects to come from there (panorama lookup results, fixed-view and no-moving locks, map sizing).
-- **Phases 2 to 4: not started; no plans written yet.** Next step: write the Phase 2 plan from the spec's "Server design" and "Platform rules", the research digest, and the test-stack demo.
-- First items for Phase 2's plan, carried over from Phase 1: make the deploy job depend on passing tests; rename `VITE_SUPABASE_ANON_KEY` to `VITE_SUPABASE_PUBLISHABLE_KEY`; add the candidate pool and owner-only verification page; fall back to the in-browser backend when the server is unreachable.
-- The Google key's per-day cap, and whether it limits Street View at all, is untested: the owner's account is on the free trial.
+- **Phase 1 (solo core): released.** Still not confirmed by the owner with real Street View.
+- **Phase 2 (accounts and shared play): released.** Plan: `docs/superpowers/plans/2027-01-01-phase-2-accounts-shared-play.md` (16 tasks, its "RPC contract" is the server/client interface, its "Rulings made while planning" list the deviations from the spec). Whole-project review: 26 findings raised, 40 items fixed in one wave (with triaged minors), re-review clean. Gate at release: lint, 867 unit tests, build, 170 server tests, 17 + 28 end-to-end tests; CI green on `a7307a2`.
+- **Hosted server:** Supabase project `pinpoint-akl`, id `dxankznwlqezzfgdrrot`, Sydney, free plan. The owner's project `wardrobe` (`kfshdqiuwkjpeswvzrxy`) was paused with their consent to make room; only the owner decides when to restore it. The five migrations were applied on 2027-01-02 from commit `a7307a2`: each through `apply_migration` with a `do` block that fetched the file from raw.githubusercontent.com with the `http` extension, checked its md5 and executed it (the extension was dropped afterwards). So the hosted migration history holds the fetch blocks, not the SQL text. **From now on a migration file that has been applied is never edited: add a new file.** Security advisor: only the by-design "RLS enabled, no policy" notes. The performance advisor has not been run.
+- `deploy/site.env` points the live site at the server (public values). Deploy runs only after CI passes on `main`.
+- **Waiting on the owner:** (1) in the Supabase dashboard for `pinpoint-akl`, allow anonymous sign-ins and raise their hourly limit to 300: until then sign-in fails and the site runs in browser-only mode with the offline notice; (2) open `/#/admin/pool`, enter the one-time code given in chat on 2027-01-02 (valid 14 days; if lost, insert a new sha256 hash into `app.admin_claims`), Load suburbs, Start, leave the tab open about an hour; (3) play through the README's live checklist. Until the pool is filled no map is online and every game stays in the browser.
+- Unknown until the owner runs it: whether Google rate-limits 20,000 free panorama lookups four at a time (the run stops with a message and resumes from where it was).
+- **Phases 3 and 4: not started; no plans written.** Phase 3 (live multiplayer) is next: write its plan from the spec's "Live multiplayer" section and the digest's `supabase-facts` notes on Realtime. Phase 4 also carries "keep my progress" (Google sign-in link), moved from Phase 2.
+- How Phase 2 was run: three rounds of `sdd-task-runner.js`, then `docs/superpowers/tools/final-review-phase2.js` (args: repo, scratch, minorsFile, reviewModel, fixModel, fixDir, chromium). Local stack: `npm run stack:up` (private Docker under `$HOME/.pinpoint-stack`), `npm run test:server`, `npm run test:e2e:server` (needs `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium` on the build machine). Only one agent may use the stack at a time; the server tests reset its data.
+- One CI run of `npm test` failed on a docs-only commit (`6a0f062`) and never again: a unit test is flaky under load and has not been found. A flake now blocks a deploy; re-run the CI job.
+
+## Phase 2 close-out
+
+### Deferred findings
+
+Confirmed by the whole-project review and left for a later phase:
+
+- Starting games has no limit, so a script can fill the free plan's database (supabase/migrations/20270101000500_streak.sql:121): start_streak and start_game (20270101000400_shared.sql:204) insert rows without any limit, while create_challenge allows 30 a day. A ten-round game took about 800 bytes, so roughly 600,000 starts fill 500 MB. Unfinished games of a player who has finished one are never purged. Fix: fail with rate_limited after a few hundred games in 24 hours per player, and later purge old unfinished games.
+- An older commit can be deployed over a newer one (.github/workflows/deploy.yml:33): Found by reading. Each CI run on main triggers its own deploy of its own commit. CI runs are not ordered, and the server job's length varies. If two pushes come close together and the first one's CI finishes last, the live site goes back to the older commit until the next deploy. Fix: skip the deploy when head_sha is no longer the tip of main, or add a concurrency group to CI on main.
+- The same time limit is '60 s' on the picker and '1 min' on the challenge page (src/features/challenge/ChallengePage.tsx:19): Choosing '60 s' on /play (PlayPage.tsx:27) and pressing Challenge a friend opens a page that says 'Round timer 1 min'. timeLimitLabel and the picker's labels are separate copies. Share one formatter. Shot: /tmp/claude-0/s/312654809097/scratchpad/review/ux/shots/small-challenge-made.png
+- At 360 x 640 the XP and badges hide most of the final-score sign (src/game/Summary.tsx:88): Phase 2 put XP and a row for each new badge in the sticky footer. A strong first game earns three badges, leaving one of the five round rows visible above it. The sign does scroll (539 px of content in 384 px), but nothing shows that. Move the badges into the scrolling part, or join them on one line. Shot: /tmp/claude-0/s/312654809097/scratchpad/review/ux/shots/small-perfect-summary.png
+- Map list that fails while the site is still connecting is never refetched (src/features/play/useMaps.ts:22): Found by reading. If list_maps fails or times out during the first connect but get_profile then succeeds, the status goes from connecting to online, not offline to online. /play then keeps its all-offline list while the site is online: wrong card notes, no challenge button. The window is narrow (slow first load). Fix: also refetch on connecting to online when the list came from the fallback.
+- After a rejected session is replaced, the header keeps the old guest's nickname (src/online/client.ts:99): Found by reading. The new re-sign-in can create a new guest mid-visit, but OnlineProvider ignores report(true) while online, so the header shows the previous nickname until a page refreshes the profile or the site is reloaded, while leaderboards show the new one. Rare, and better than the old dead end. Fix: have the client signal a new sign-in and refetch the profile.
+- Fixer note: The stale limit is per guest. Someone who makes many guest accounts can still wear a map down, slowed only by Supabase's limit on anonymous sign-ins (the README suggests 300 an hour per address).
+- Fixer note: A classic, daily or challenge game that has used its three swaps and meets another dead panorama stops with the no-street message, and a reload does not get past it. For a daily, that is the player's one attempt. It should be rare.
+- Fixer note: When a rejected session is replaced mid-visit the player becomes a new guest, and the header can show the old nickname until the profile is next fetched. The daily and streak pages fetch it on opening.
+
+From the per-task reviews, triaged as fine to defer:
+
+- T1: stack:down hides a failed stop — Developer convenience only; no effect on the site.
+- T1 concern: blocked words match across spaces ("Its Hit" refused) — As specified; the player picks another name.
+- T2: admin_recheck does not validate its input — Admin only; bad input raises an error or matches no rows.
+- T2: locations saved before suburbs are loaded stay untagged — The pool page keeps Start disabled until all 284 suburbs are loaded.
+- T2: gridPoints can loop forever — Test fixture only, and current inputs finish.
+- T3: a bad location on a map under 150 cannot be swapped — Real maps hold far more than 150; rare once reports are capped.
+- T3 concern: haversine_m of nulls gives about 20,015 km — Every caller checks the pin before calling it.
+- T3 concern: report fails with no_locations under 150 — Same as the T3 minor on maps under 150.
+- T4: a challenge keeps dealing a rejected location — Each player's round is swapped automatically; only comparability suffers, and that was ruled acceptable.
+- T4: daily streak rule is narrowed for late or out-of-order finishes — Deliberate guard against farming daily_7; affects very few players.
+- T4 concern: challenge_results returns every finisher — 3,191 entries gave 700 KB in 62 ms; fine at hobby scale. Cap it in a later phase.
+- T5: a streak ends on a right answer when the map drops below 150 — Only happens if the pool is drained, which the report cap prevents.
+- T5: five large outlines simplified to about 30 m — Display only, and keeps responses small.
+- T5 concern: outlines over 500 points — Same as the T5 outline minor.
+- T6: a session lost later is never re-established — Reloading the page recovers, and it is rare.
+- T6: original error discarded when mapping to server_unavailable — Only makes diagnosis harder.
+- T6: getRound panoId test only exercises the test's camelize — Real client is covered by the server end-to-end tests.
+- T7: Try again drops keyboard focus — Small accessibility flaw; fits the Phase 4 accessibility pass.
+- T7: narrow-screen menu stays open after focus leaves — Cosmetic; the menu can still be closed.
+- T7: menu visibility has no committed test — Test gap only.
+- T7 concern: jsdom applies no CSS — Same as the menu test gap.
+- T7 concern: focus lost on Try again — Same as the T7 focus minor.
+- T16: Node type reference exposes Node globals to app code — Type-check looseness only.
+- T16: pool inherits the 60 m minimum segment length, undocumented — Documentation only.
+- T16 concern: node types reference in the test — Same as the T16 type minor.
+- T8: game hook imports a regex from hybridApi — Code placement only.
+- T8 concern: exported UUID from hybridApi — Same as the T8 minor.
+- T9: movement and time labels duplicated and disagree — Movement wording matches; only the time format differs slightly.
+- T9: Auckland date tests cannot catch a lost timeZone — Test gap; the code sets the zone.
+- T9: results board is not refetched on reload of a challenge — Revisiting the page refreshes it.
+- T9: Daily page imports view code from the challenge page — Structure only.
+- T9: Summary link copies button styling — Structure only.
+- T9 concern: ChallengeView imported to avoid a new file — Same as the T9 structure minor.
+- T13: browser tab reads "Solo game" during a streak — Cosmetic.
+- T13: new-badges markup copied from Summary — Structure only.
+- T13: router error printed by an unrelated test — Not reproduced; no effect on players.
+- T13 concern: no verdict or outline after a reload — Only after reloading a finished streak; score and XP still show.
+- T13 concern: tab title fixed per route — Same as the T13 title minor.
+- T13 concern: one "No route matches" message in a test run — Same as the T13 router minor.
+- T13 concern: a tie and a new best read the same after a reload — Wording only, after a reload.
+- T10: load-with-retry logic written twice — Structure only.
+- T10: network failure marks the nickname field invalid — The message is right; only the field's state misleads.
+- T10: malformed player id shows "didn't load" — Only for hand-typed addresses.
+- T10: shared date component lives in BadgeGrid — Structure only.
+- T10 concern: non-UUID profile id message — Same as the T10 minor.
+- T10 concern: badges for features that do not exist yet — The contract lists all seven; they arrive in Phases 3 and 4.
+- T11: server lost during map load says boards open later, with no retry — Misleading but brief; the request timeout and a reload cover it.
+- T11: MOVEMENT_OPTIONS duplicated from PlayPage — Structure only; the labels match.
+- T11 concern: movement options duplicated — Same as above.
+- T11 concern: unreachable listMaps reads as no open boards — Same as the first T11 minor.
+- T12: a lookup that never settles stalls the run — Owner only; reloading carries on from the last save.
+- T12: leaving and returning allows two runs at once — Saves are upserts, so the only cost is repeated free lookups.
+- T12 concern: verifier tested only against a fake service — The build machine cannot reach Google; the owner checks it live.
+- T14: owner test cannot be retried — Retries are off; each run resets the database.
+- T14: e2e files are in no tsconfig — Running the tests still catches most mistakes.
+- T14: helpers duplicate the Phase 1 spec's — Test structure only.
+- T14: no-Start-button assertion can pass before render — The server refuses non-admins, and server tests pin that.
+- T14 concern: daily test fails across Auckland midnight — A three-second window each day.
+- T14 concern: e2e-server files not type-checked — Same as the T14 minor.
+- T15: rebuild section omits that newer data will not reach a filled server — Documentation for a rare task.
+- T15: "150 checked places" should say 150 with Street View — Wording; the pool page shows the true count.
+- T15: "CI" used without explanation — Wording only.
+- T15 concern: candidates are identified by file position — Matters only if the file is rebuilt after the pool is filled.
+- CI: one unflagged flaky unit test run blocked nothing but could block deploys — Not reproduced; re-running the job clears it. Record the test name next time.
 
 ## Phase 1 close-out
 
