@@ -11,7 +11,7 @@ import { LoadingCover } from './LoadingCover';
 import { RoundResult } from './RoundResult';
 import type { SoloState } from './soloMachine';
 import { Summary } from './Summary';
-import { describeResult } from './text';
+import { describeFinalScore, describeResult, FINDING_STREET } from './text';
 import { useGameKeys } from './useGameKeys';
 import { useSoloGame } from './useSoloGame';
 import { useStreetView } from './useStreetView';
@@ -31,6 +31,15 @@ function roundsToShow(state: SoloState): ResultMapProps['rounds'] {
     guess,
     label: String(roundNo),
   }));
+}
+
+/** What a screen reader is told as the game moves on. */
+function announcementFor(state: SoloState, timedOut: boolean): string | null {
+  // The wait is announced with its round, not in the loading phase before it. The status element
+  // is new then, and only a change to one that is already there is read out.
+  if (state.phase === 'guessing') return state.panoReady ? null : FINDING_STREET;
+  if (state.phase === 'result') return describeResult(state.result, timedOut);
+  return state.phase === 'summary' ? describeFinalScore(state.summary) : null;
 }
 
 /**
@@ -102,7 +111,7 @@ export function GameScreen() {
     <main className="relative isolate h-dvh overflow-hidden bg-page">
       <h1 className="sr-only">{game ? `Solo game, ${game.map.name}` : 'Solo game'}</h1>
       <p role="status" className="sr-only">
-        {state.phase === 'result' && describeResult(state.result, timedOut)}
+        {announcementFor(state, timedOut)}
       </p>
 
       {game && street.round && (

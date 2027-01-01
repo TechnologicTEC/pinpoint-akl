@@ -81,7 +81,6 @@ export function GuessPanel(props: GuessPanelProps) {
     >
       <div id={sheetId} className={cx(SHEET, !open && SHEET_CLOSED)}>
         <div
-          data-own-keys
           className="relative min-h-0 flex-1 overflow-hidden rounded-[0.75rem] border-2 border-sand-50 md:col-span-2 md:h-full"
           onPointerDownCapture={(event) => {
             if (event.pointerType !== 'mouse') setOpen(true);
@@ -94,7 +93,11 @@ export function GuessPanel(props: GuessPanelProps) {
             disabled={hidden || submitting}
           />
         </div>
-        <p id={hintId} className="px-2 py-1 text-sm leading-snug font-bold">
+        <p
+          id={hintId}
+          aria-live="polite"
+          className="px-2 py-1 text-sm leading-snug font-bold"
+        >
           {guess ? 'Pin placed. You can still move it.' : 'Pin where you think you’re standing.'}
         </p>
       </div>

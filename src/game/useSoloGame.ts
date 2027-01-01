@@ -5,7 +5,10 @@ import { soloReducer, type SoloEvent, type SoloState } from './soloMachine';
 
 const MAX_REPLACEMENTS = 3; // how many dead locations one round may swap out
 
-const LIMIT_MESSAGE = 'Street View is at its limit right now. Try again tomorrow.';
+// A lost connection, a blocked script, a used-up quota and a rejected key all look alike from here.
+const PROVIDER_DOWN_MESSAGE =
+  'Street View isn’t available right now. Your game is saved: check your connection and reload ' +
+  'the page to carry on. If that doesn’t help, try again tomorrow.';
 const UNKNOWN_GAME_MESSAGE =
   'This browser has no game at that address. A game stays in the browser it was started in.';
 const NO_STREET_MESSAGE =
@@ -16,7 +19,11 @@ const UNEXPECTED_MESSAGE =
 type Failure = Extract<SoloEvent, { type: 'FAILED' }>;
 
 const NO_STREET: Failure = { type: 'FAILED', code: 'no_locations', message: NO_STREET_MESSAGE };
-const PROVIDER_DOWN: Failure = { type: 'FAILED', code: 'unexpected', message: LIMIT_MESSAGE };
+const PROVIDER_DOWN: Failure = {
+  type: 'FAILED',
+  code: 'unexpected',
+  message: PROVIDER_DOWN_MESSAGE,
+};
 
 function failureFor(error: unknown): Failure {
   const code = error instanceof GameError ? error.code : 'unexpected';
