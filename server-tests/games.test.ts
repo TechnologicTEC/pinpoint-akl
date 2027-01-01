@@ -638,7 +638,7 @@ test('finishing a game updates when the player was last seen', async () => {
   expect(await lastSeen()).toBe(true);
 });
 
-test('players can execute only the rule functions that have a wrapper in public', async () => {
+test('players can execute only the rule functions that have a wrapper in public or that a policy calls', async () => {
   const { rows } = await admin.query<{ name: string }>(
     `select p.proname as name from pg_proc p
      where p.pronamespace = 'app'::regnamespace
@@ -646,5 +646,5 @@ test('players can execute only the rule functions that have a wrapper in public'
        and not exists (select from pg_proc w
                        where w.pronamespace = 'public'::regnamespace and w.proname = p.proname)`,
   );
-  expect(rows).toEqual([]);
+  expect(rows).toEqual([{ name: 'can_use_topic' }]); // Realtime's policies run as the player
 });
