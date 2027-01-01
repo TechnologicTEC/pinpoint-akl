@@ -8,3 +8,6 @@ e2e/screenshots
 test-results
 playwright-report
 .superpowers/
+.env.stack
+supabase/.temp
+supabase/.branches
