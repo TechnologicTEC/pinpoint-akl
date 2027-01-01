@@ -1,13 +1,18 @@
-import { useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import type { GameErrorCode } from '../../lib/types';
 import { useOnline } from '../../online/OnlineProvider';
 import { RequireOnline } from '../../online/RequireOnline';
-import { MatchScreen } from '../../party/MatchScreen';
 import { useLobby } from '../../party/useLobby';
 import { Alert, Button, Wordmark } from '../../ui';
 import { LobbyView } from './LobbyView';
 import { actionErrorText } from './modeText';
+
+// Only a party needs it, so the rest of the site does not wait for it to download.
+const loadMatchScreen = () => import('../../party/MatchScreen');
+const MatchScreen = lazy(() =>
+  loadMatchScreen().then((module) => ({ default: module.MatchScreen })),
+);
 
 /** The page around the lobby. It is outside the site's layout, so it has a header of its own. */
 function Frame({ children }: { children: ReactNode }) {
@@ -66,31 +71,57 @@ function JoinFailure({
 /** Joins the party and shows its lobby, or its match once there is one. */
 function Party({ code, onRetry }: { code: string; onRetry: () => void }) {
   const { view, busy, actionError, actions } = useLobby(code);
+  // Fetched on the way into the lobby, to be there when the match starts.
+  useEffect(() => {
+    loadMatchScreen().catch(() => {}); // it is asked for again when it is needed
+  }, []);
 
-  if (view.status === 'ready') {
-    const { lobby, match } = view.state;
-    if (match !== null || lobby.status !== 'open') return <MatchScreen />;
-  }
+  const ready = view.status === 'ready' ? view : null;
+  const inMatch =
+    ready !== null && (ready.state.match !== null || ready.state.lobby.status !== 'open');
+
+  // The match screen is made for the first match. After that it stays behind the lobby, with the
+  // panorama and the maps in it, which Google would bill again for the next match.
+  const [hasPlayed, setHasPlayed] = useState(false);
+  if (inMatch && !hasPlayed) setHasPlayed(true);
 
   return (
-    <Frame>
-      {view.status === 'joining' && (
-        <p role="status" className="text-ink-muted">
-          Joining the party…
-        </p>
+    <>
+      {!inMatch && (
+        <Frame>
+          {view.status === 'joining' && (
+            <p role="status" className="text-ink-muted">
+              Joining the party…
+            </p>
+          )}
+          {view.status === 'failed' && <JoinFailure code={view.code} onRetry={onRetry} />}
+          {ready && (
+            <LobbyView
+              state={ready.state}
+              onlineIds={ready.onlineIds}
+              connected={ready.connected}
+              busy={busy}
+              actionError={actionError}
+              actions={actions}
+            />
+          )}
+        </Frame>
       )}
-      {view.status === 'failed' && <JoinFailure code={view.code} onRetry={onRetry} />}
-      {view.status === 'ready' && (
-        <LobbyView
-          state={view.state}
-          onlineIds={view.onlineIds}
-          connected={view.connected}
-          busy={busy}
-          actionError={actionError}
-          actions={actions}
-        />
+      {ready && hasPlayed && (
+        <Suspense>
+          <MatchScreen
+            state={ready.state}
+            offsetMs={ready.offsetMs}
+            onlineIds={ready.onlineIds}
+            reactions={ready.reactions}
+            busy={busy}
+            actionError={actionError}
+            actions={actions}
+            hidden={!inMatch}
+          />
+        </Suspense>
       )}
-    </Frame>
+    </>
   );
 }
 

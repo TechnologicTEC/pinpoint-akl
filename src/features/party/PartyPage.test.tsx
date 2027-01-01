@@ -4,11 +4,12 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../../api/context';
 import type { OnlineApi, Profile } from '../../lib/onlineTypes';
-import type { MatchState, PartyApi, PartyState } from '../../lib/partyTypes';
+import type { PartyApi, PartyState } from '../../lib/partyTypes';
 import { GameError } from '../../lib/types';
 import { OnlineProvider } from '../../online/OnlineProvider';
 import { createServerLink, type ServerLink } from '../../online/serverLink';
 import { PartyProvider } from '../../party/context';
+import { matchState, overState } from '../../party/match/testMatch';
 import { fakeApi, fakeOnline, fakeParty, TEST_MAPS } from '../../test/helpers';
 import { PartyPage } from './PartyPage';
 import { partyState } from './testState';
@@ -44,9 +45,6 @@ function renderParty(
   );
   return { ...api, router, user: userEvent.setup() };
 }
-
-// Only whether there is one matters here.
-const MATCH = { status: 'active', phase: 'guessing', matchId: 'm1', roundNo: 1 } as MatchState;
 
 describe('PartyPage', () => {
   it('joins the party of the address on arrival and shows its lobby', async () => {
@@ -110,16 +108,45 @@ describe('PartyPage', () => {
   });
 
   it.each([
-    ['there is a match', partyState({ lobby: { status: 'in_match' }, match: MATCH })],
-    ['a finished match is still there', partyState({ match: MATCH })],
+    ['there is a match', partyState({ lobby: { status: 'in_match' }, match: matchState() })],
+    ['a finished match is still there', partyState({ match: overState() })],
     ['the lobby is not open', partyState({ lobby: { status: 'in_match' } })],
   ])('shows the match screen in place of the lobby when %s', async (_, state) => {
     renderParty({ joinLobby: async () => state });
 
-    expect(await screen.findByTestId('match-screen')).toHaveTextContent('Match in progress');
+    expect(await screen.findByTestId('match-screen')).not.toHaveAttribute('inert');
     expect(screen.queryByTestId('lobby-ready')).not.toBeInTheDocument();
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  it('makes the panorama once for a party, whatever is played after it', async () => {
+    const { user } = renderParty({
+      joinLobby: async () => partyState({ match: matchState() }),
+      getState: async () => partyState({ lobby: { version: 2 }, match: overState() }),
+      subscribe: (_, { onChanged }) => {
+        setTimeout(() => onChanged(2));
+        return () => {};
+      },
+      rematch: async () => partyState({ lobby: { version: 3 } }),
+      startMatch: async () =>
+        partyState({ lobby: { version: 4 }, match: matchState({ matchId: 'm2' }) }),
+    });
+    const panorama = await screen.findByTestId('mock-pano');
+
+    await user.click(await screen.findByTestId('match-rematch'));
+    await user.click(await screen.findByTestId('lobby-start'));
+
+    await waitFor(() => expect(screen.getByTestId('match-screen')).not.toHaveAttribute('inert'));
+    expect(screen.queryByTestId('lobby-start')).not.toBeInTheDocument();
+    expect(screen.getByTestId('mock-pano')).toBe(panorama);
+    expect(panorama.dataset.target).toBe('{"panoId":"m2-pano1"}');
+  });
+
+  it('makes no panorama for a party that is waiting in its lobby', async () => {
+    renderParty();
+    await screen.findByTestId('lobby-ready');
+    expect(screen.queryByTestId('match-screen')).not.toBeInTheDocument();
   });
 
   it('leaves the party and goes back to the party page', async () => {

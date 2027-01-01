@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import { describeMatch, finalHeadline, initialOf, ranked, roundText } from './matchText';
+import { guessOf, matchState, overState, player, resultsState, roundResult } from './testMatch';
+
+describe('the words of a match', () => {
+  it('numbers the round, out of the total when there is one', () => {
+    expect(roundText(matchState({ roundNo: 2 }))).toBe('Round 2 of 5');
+    expect(roundText(matchState({ roundNo: 7, totalRounds: null }))).toBe('Round 7');
+  });
+
+  it('takes the first letter of a name, macron and all', () => {
+    expect(initialOf('ōtara')).toBe('Ō');
+    expect(initialOf(' 9lives')).toBe('9');
+    expect(initialOf('')).toBe('?');
+  });
+
+  it('ranks guesses by score, then by distance, with no guess last', () => {
+    const guesses = [
+      guessOf(1, 0, null),
+      guessOf(2, 0, 90_000),
+      guessOf(3, 5_000, 20),
+      guessOf(4, 5_000, 10),
+    ];
+    expect(ranked(guesses).map((guess) => guess.playerId)).toEqual(['p4', 'p3', 'p2', 'p1']);
+    expect(guesses[0].playerId).toBe('p1'); // the snapshot is left alone
+  });
+
+  it.each([
+    ['a round begins', matchState({ roundNo: 2 }), 'Round 2. 90 seconds.'],
+    [
+      'a round begins without the player',
+      matchState({ roundNo: 2, iAmIn: false }),
+      'Round 2. 90 seconds. You’re watching this round.',
+    ],
+    [
+      'the player has guessed',
+      matchState({ myGuess: { lat: -36.85, lng: 174.76 } }),
+      'Waiting for the others…',
+    ],
+    ['the results are in', resultsState(), 'Results: you scored 4,200 points, second of four.'],
+    [
+      'the results are in for one who watched',
+      resultsState({
+        result: roundResult({ roundNo: 3, guesses: [guessOf(2, 1, 9_000), guessOf(3, 0, null)] }),
+      }),
+      'Results of round 3.',
+    ],
+    ['the match is over', overState(), 'Match over. Kererū won'],
+  ])('says so when %s', (_, match, words) => {
+    expect(describeMatch(match, 'p1')).toBe(words);
+  });
+
+  it('gives equal scores the same place', () => {
+    const result = roundResult({
+      guesses: [guessOf(1, 800, 3_000), guessOf(2, 800, 3_001), guessOf(3, 900, 2_000)],
+    });
+    const words = 'Results: you scored 800 points, second of three.';
+    expect(describeMatch(resultsState({ result }), 'p1')).toBe(words);
+    expect(describeMatch(resultsState({ result }), 'p2')).toBe(words);
+  });
+
+  it.each([
+    ['the player', overState({ winners: ['p1'] }), 'You won!'],
+    ['somebody else', overState(), 'Kererū won'],
+    ['two others', overState({ winners: ['p2', 'p4'] }), 'Kererū and Weka won'],
+    ['the player among others', overState({ winners: ['p1', 'p4'] }), 'You won!'],
+    [
+      'nobody',
+      overState({ status: 'abandoned', winners: null, players: [player(1), player(2)] }),
+      'Nobody guessed for two rounds, so the match was called off.',
+    ],
+  ])('says who won: %s', (_, match, words) => {
+    expect(finalHeadline(match, 'p1')).toBe(words);
+  });
+});

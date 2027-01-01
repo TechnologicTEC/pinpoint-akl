@@ -62,7 +62,8 @@ function notReadyNote(unready: number, mayStart: boolean): string {
   return `${note} ready yet.${mayStart ? ' You can start anyway.' : ''}`;
 }
 
-function LeaveButton({ leave }: { leave: () => Promise<void> }) {
+/** Leaves the party, then goes to the party page. The end of a match has one too. */
+export function LeaveButton({ leave }: { leave: () => Promise<void> }) {
   const navigate = useNavigate();
   const [leaving, setLeaving] = useState(false);
 

@@ -1,0 +1,83 @@
+import type { Ref } from 'react';
+import { LeaveButton } from '../../features/party/LobbyView';
+import { Roadside } from '../../game/Roadside';
+import { Sign } from '../../game/Sign';
+import { formatScore } from '../../lib/format';
+import type { MatchPlayer, MatchState } from '../../lib/partyTypes';
+import { Alert, Button } from '../../ui';
+import { finalHeadline } from './matchText';
+import { PlayerBadge } from './Scoreboard';
+
+type FinalStandingsProps = {
+  match: MatchState;
+  me: string;
+  isHost: boolean;
+  hostName: string;
+  /** The host has asked for the lobby and it is on its way. */
+  returning: boolean;
+  /** Why going back to the lobby did not work. */
+  error: string | null;
+  headingRef: Ref<HTMLHeadingElement>;
+  onRematch: () => void;
+  onLeave: () => Promise<void>;
+};
+
+const placeOf = ({ place }: MatchPlayer) => place ?? Number.MAX_VALUE;
+
+/** How the match ended, and the way on from it. */
+export function FinalStandings(props: FinalStandingsProps) {
+  const { match, me, isHost, hostName, returning, error, headingRef, onRematch, onLeave } = props;
+  const { players, winners, xpGained } = match;
+
+  return (
+    <Roadside
+      aria-label="Final standings"
+      heading={
+        <h2 ref={headingRef} tabIndex={-1} className="shadow-none outline-none md:text-3xl">
+          {finalHeadline(match, me)}
+        </h2>
+      }
+      sign={
+        <Sign className="px-3 py-1 md:px-4">
+          <ol role="list" data-testid="match-final" className="divide-y-2 divide-sand-50/25">
+            {players
+              .toSorted((a, b) => placeOf(a) - placeOf(b))
+              .map(({ playerId, nickname, place, totalScore }) => (
+                <li
+                  key={playerId}
+                  className="flex items-center gap-3 py-2 text-lg leading-tight font-extrabold tabular-nums"
+                >
+                  {place !== null && <span className="w-6 text-right">{place}</span>}
+                  <PlayerBadge match={match} playerId={playerId} />
+                  <p className="min-w-0 flex-1 break-words">
+                    {nickname} {playerId === me && <span className="font-bold">(you)</span>}
+                  </p>
+                  {winners?.includes(playerId) && (
+                    <span className="rounded-md bg-sand-50 px-2 pt-0.5 text-base text-harbour-950">
+                      Winner
+                    </span>
+                  )}
+                  <span>{formatScore(totalScore)}</span>
+                </li>
+              ))}
+          </ol>
+        </Sign>
+      }
+    >
+      {xpGained !== null && (
+        <p className="mb-3 text-xl font-bold tabular-nums">+{formatScore(xpGained)} XP</p>
+      )}
+      {error && <Alert className="mb-3">{error}</Alert>}
+      <div className="flex flex-wrap items-center gap-3">
+        {isHost ? (
+          <Button data-testid="match-rematch" busy={returning} onClick={onRematch}>
+            Back to lobby
+          </Button>
+        ) : (
+          <p className="mr-2 text-lg font-bold">Waiting for {hostName}…</p>
+        )}
+        <LeaveButton leave={onLeave} />
+      </div>
+    </Roadside>
+  );
+}
