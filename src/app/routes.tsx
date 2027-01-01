@@ -5,6 +5,8 @@ import { ChallengePage } from '../features/challenge/ChallengePage';
 import { DailyPage } from '../features/daily/DailyPage';
 import { HomePage } from '../features/home/HomePage';
 import { LeaderboardsPage } from '../features/leaderboards/LeaderboardsPage';
+import { PartyHomePage } from '../features/party/PartyHomePage';
+import { PartyPage } from '../features/party/PartyPage';
 import { PlayPage } from '../features/play/PlayPage';
 import { ProfilePage } from '../features/profile/ProfilePage';
 import { StreakPage } from '../features/streak/StreakPage';
@@ -25,6 +27,7 @@ const pages: RouteObject[] = [
       { path: '/daily', element: <DailyPage />, handle: titled('Daily challenge') },
       { path: '/c/:slug', element: <ChallengePage />, handle: titled('Challenge') },
       { path: '/streak', element: <StreakPage />, handle: titled('Suburb Streak') },
+      { path: '/party', element: <PartyHomePage />, handle: titled('Party') },
       { path: '/leaderboards', element: <LeaderboardsPage />, handle: titled('Leaderboards') },
       { path: '/profile/:id?', element: <ProfilePage />, handle: titled('Profile') },
       { path: '/admin/pool', element: <PoolPage />, handle: titled('Location pool') },
@@ -35,6 +38,8 @@ const pages: RouteObject[] = [
   // Outside the layout: the game screen is full-bleed and draws its own controls.
   // It gives its own title once it knows what kind of game it is.
   { path: '/game/:gameId', element: <GameScreen />, handle: titled('Game') },
+  // Outside it too: a party's match is full-bleed, so the lobby draws its own header.
+  { path: '/party/:code', element: <PartyPage />, handle: titled('Party') },
 ];
 
 export const routes: RouteObject[] = [

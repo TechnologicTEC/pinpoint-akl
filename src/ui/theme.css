@@ -42,6 +42,17 @@
   /* Afterglow: the last light on the horizon. Illustration only. */
   --color-afterglow: #f2a86b;
 
+  /* Players in a live match: their pins on the map and their badges. Each has sand-50 or white
+     lettering on it, which meets WCAG AA (4.5:1), and stands out on a pale road map. */
+  --color-player-1: var(--color-pohutukawa-500);
+  --color-player-2: #0b7a75;
+  --color-player-3: #7a3fb0;
+  --color-player-4: #b1560a;
+  --color-player-5: #2563c9;
+  --color-player-6: #b8257c;
+  --color-player-7: #3f7a1f;
+  --color-player-8: #52606d;
+
   /*
    * Roles. Components reach for these, so a palette change lands in one place.
    * ink, ink-muted, link and danger meet WCAG AA for text (4.5:1) on page, surface,

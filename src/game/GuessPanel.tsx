@@ -9,6 +9,9 @@ type GuessPanelProps = {
   submitting: boolean;
   /** True outside the guessing phase. The map inside stays mounted and keeps its size. */
   hidden: boolean;
+  /** In a live match, once the guess is in: what it is waiting for. The pin then stays put. */
+  waitingFor?: string;
+  buttonTestId?: string;
   buttonRef: Ref<HTMLButtonElement>;
   onGuessChange: (guess: LatLng) => void;
   onSubmit: () => void;
@@ -41,6 +44,8 @@ const SHEET_CLOSED = 'max-md:invisible max-md:translate-y-6 max-md:opacity-0';
 /** The map to guess on and the button that makes the guess. */
 export function GuessPanel(props: GuessPanelProps) {
   const { bounds, guess, submitting, hidden, buttonRef, onGuessChange, onSubmit } = props;
+  const { waitingFor, buttonTestId = 'guess-button' } = props;
+  const waiting = waitingFor !== undefined;
   const sheetId = useId();
   const hintId = useId();
   const panelRef = useRef<HTMLElement>(null);
@@ -90,15 +95,20 @@ export function GuessPanel(props: GuessPanelProps) {
             bounds={bounds}
             guess={guess}
             onGuessChange={onGuessChange}
-            disabled={hidden || submitting}
+            disabled={hidden || submitting || waiting}
           />
         </div>
         <p
           id={hintId}
           aria-live="polite"
-          className="px-2 py-1 text-sm leading-snug font-bold"
+          // The button needs the whole row to say what it waits for.
+          className={cx('px-2 py-1 text-sm leading-snug font-bold', waiting && 'md:sr-only')}
         >
-          {guess ? 'Pin placed. You can still move it.' : 'Pin where you think you’re standing.'}
+          {waiting
+            ? 'Your pin is locked in.'
+            : guess
+              ? 'Pin placed. You can still move it.'
+              : 'Pin where you think you’re standing.'}
         </p>
       </div>
       <div className="flex gap-1.5 md:contents">
@@ -114,14 +124,17 @@ export function GuessPanel(props: GuessPanelProps) {
         </Button>
         <Button
           ref={buttonRef}
-          data-testid="guess-button"
+          data-testid={buttonTestId}
           aria-describedby={hintId}
-          disabled={!guess}
-          busy={submitting}
+          disabled={!guess && !waiting}
+          busy={submitting || waiting}
           onClick={onSubmit}
-          className="flex-1 disabled:bg-sunken disabled:text-ink-muted disabled:opacity-100!"
+          className={cx(
+            'flex-1 disabled:bg-sunken disabled:text-ink-muted disabled:opacity-100!',
+            waiting && 'md:col-span-2',
+          )}
         >
-          Guess
+          {waitingFor ?? 'Guess'}
         </Button>
       </div>
     </section>

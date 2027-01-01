@@ -1,7 +1,10 @@
 import { config } from '../app/config';
 import type { OnlineApi } from '../lib/onlineTypes';
+import type { PartyApi } from '../lib/partyTypes';
 import type { GameApi } from '../lib/types';
 import { createRpcClient, createSupabase } from '../online/client';
+import { createPartyApi } from '../online/partyApi';
+import { createLobbyChannels } from '../online/realtime';
 import { createServerLink } from '../online/serverLink';
 import { createSupabaseApi } from '../online/supabaseApi';
 import { createHybridApi } from './hybridApi';
@@ -40,16 +43,19 @@ const local = createLocalApi({
 export const serverLink = createServerLink();
 
 // The config says 'supabase' only when it has both the address and the key.
-const server =
+const supabase =
   config.backend === 'supabase'
-    ? createSupabaseApi(
-        createRpcClient(createSupabase(config.supabaseUrl!, config.supabasePublishableKey!), () =>
-          serverLink.report(true),
-        ),
-      )
+    ? createSupabase(config.supabaseUrl!, config.supabasePublishableKey!)
     : null;
+// One for everything, so that only one guest is signed in.
+const client = supabase && createRpcClient(supabase, () => serverLink.report(true));
+const server = client && createSupabaseApi(client);
 
 export const api: GameApi = server ? createHybridApi({ server, local, link: serverLink }) : local;
 
 /** The features that need the server, or null when none is configured. */
 export const online: OnlineApi | null = server;
+
+/** Live multiplayer, or null when no server is configured. */
+export const party: PartyApi | null =
+  supabase && client && createPartyApi(client, createLobbyChannels(supabase.load));

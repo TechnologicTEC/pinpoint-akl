@@ -1,0 +1,59 @@
+// The words of live multiplayer: what the modes are called and how they go, why a match cannot
+// start and what went wrong.
+import { MODE_LIMITS, type PartyMode, type PartyState } from '../../lib/partyTypes';
+import type { GameErrorCode } from '../../lib/types';
+
+export const MODE_NAMES: Record<PartyMode, string> = {
+  classic: 'Live Classic',
+  duel: 'Duel',
+  team_duel: 'Team Duel',
+  last_standing: 'Last One Standing',
+  survival: 'Suburb Survival',
+};
+
+export const MODE_RULES: Record<PartyMode, string> = {
+  classic: 'Everyone plays the same streets, round by round. The highest total wins.',
+  duel:
+    'Two players start with 6,000 health each, and the lower score in a round costs health. ' +
+    'The first guess puts the other player on a short countdown, and later rounds hit harder.',
+  team_duel:
+    'Two teams start with 6,000 health each, and a team scores as well as its best guess. ' +
+    'The lower score in a round costs that team health, and later rounds hit harder.',
+  last_standing:
+    'Each round the lowest scorer is out, or the lowest two while more than six remain. ' +
+    'The last player in wins.',
+  survival:
+    'You have three lives, and a pin outside the right suburb costs one. ' +
+    'From round 6 the farthest pin costs a life too, and the last player in wins.',
+};
+
+/** Why the host cannot start a match with the players there are, or null when they can. */
+export function startBlocker({ lobby, members }: PartyState): string | null {
+  const { min, max } = MODE_LIMITS[lobby.mode];
+  const name = MODE_NAMES[lobby.mode];
+  const count = members.length;
+
+  if (count < min || count > max) {
+    if (min === max) return `${name} needs exactly ${min} players.`;
+    return count < min
+      ? `${name} needs at least ${min} players.`
+      : `${name} takes at most ${max} players.`;
+  }
+  if (lobby.mode === 'team_duel' && ![1, 2].every((team) => members.some((m) => m.team === team))) {
+    return 'Each team needs a player.';
+  }
+  return null;
+}
+
+const ERRORS: Partial<Record<GameErrorCode | 'unexpected', string>> = {
+  not_host: 'Only the host can do that.',
+  match_running: 'A match is already running.',
+  no_locations: 'That map isn’t ready for online play yet.',
+  rate_limited: 'Slow down a moment.',
+  server_unavailable: 'The game server can’t be reached. Check your connection.',
+};
+
+/** What to tell the player when the server would not do something. */
+export function actionErrorText(code: GameErrorCode | 'unexpected'): string {
+  return ERRORS[code] ?? 'That didn’t work. Try again.';
+}

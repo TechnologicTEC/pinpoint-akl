@@ -2,6 +2,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { GameError, type GameErrorCode } from '../lib/types';
 import { camelize } from './camelize';
+import type { SupabaseLike } from './realtime';
 
 export type RpcClient = { rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> };
 
@@ -47,6 +48,18 @@ const SERVER_CODES: Record<Exclude<GameErrorCode, 'server_unavailable'>, true> =
   invalid_nickname: true,
   nickname_taken: true,
   rate_limited: true,
+  unknown_lobby: true,
+  lobby_full: true,
+  not_host: true,
+  not_in_lobby: true,
+  match_running: true,
+  not_enough_players: true,
+  too_many_players: true,
+  bad_teams: true,
+  unknown_match: true,
+  not_in_match: true,
+  already_guessed: true,
+  round_over: true,
 };
 
 function isServerCode(message: string): message is keyof typeof SERVER_CODES {
@@ -129,9 +142,13 @@ const fetchWithin: typeof fetch = (input, init) => {
 
 /**
  * The real client. supabase-js is about a third of the site's script, so it is fetched on first
- * use: a site with no server never downloads it.
+ * use: a site with no server never downloads it. `load` gives the client itself, for the lobby
+ * channels.
  */
-export function createSupabase(url: string, publishableKey: string): AuthLike {
+export function createSupabase(
+  url: string,
+  publishableKey: string,
+): AuthLike & { load(): Promise<SupabaseLike> } {
   let loading: Promise<SupabaseClient> | null = null;
 
   function load(): Promise<SupabaseClient> {
@@ -156,5 +173,6 @@ export function createSupabase(url: string, publishableKey: string): AuthLike {
       signInAnonymously: async () => (await load()).auth.signInAnonymously(),
     },
     rpc: async (fn, args) => (await load()).rpc(fn, args),
+    load,
   };
 }
