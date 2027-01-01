@@ -2,6 +2,7 @@ import { config } from '../app/config';
 import type { OnlineApi } from '../lib/onlineTypes';
 import type { GameApi } from '../lib/types';
 import { createRpcClient, createSupabase } from '../online/client';
+import { createServerLink } from '../online/serverLink';
 import { createSupabaseApi } from '../online/supabaseApi';
 import { createHybridApi } from './hybridApi';
 import { createLocalApi, type LocalApiDeps } from './localApi';
@@ -35,15 +36,20 @@ const local = createLocalApi({
   random: Math.random,
 });
 
+/** What finds the server out of reach, or answering, says so here. */
+export const serverLink = createServerLink();
+
 // The config says 'supabase' only when it has both the address and the key.
 const server =
   config.backend === 'supabase'
     ? createSupabaseApi(
-        createRpcClient(createSupabase(config.supabaseUrl!, config.supabasePublishableKey!)),
+        createRpcClient(createSupabase(config.supabaseUrl!, config.supabasePublishableKey!), () =>
+          serverLink.report(true),
+        ),
       )
     : null;
 
-export const api: GameApi = server ? createHybridApi({ server, local }) : local;
+export const api: GameApi = server ? createHybridApi({ server, local, link: serverLink }) : local;
 
 /** The features that need the server, or null when none is configured. */
 export const online: OnlineApi | null = server;

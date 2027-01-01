@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { api, online } from './api';
+import { api, online, serverLink } from './api';
 import { ApiProvider } from './api/context';
 import { App } from './app/App';
 import './index.css';
@@ -9,7 +9,7 @@ import { OnlineProvider } from './online/OnlineProvider';
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ApiProvider api={api}>
-      <OnlineProvider api={online}>
+      <OnlineProvider api={online} link={serverLink}>
         <App />
       </OnlineProvider>
     </ApiProvider>

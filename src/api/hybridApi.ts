@@ -1,3 +1,4 @@
+import { createServerLink, type ServerLink } from '../online/serverLink';
 import { GameError, type GameApi, type GameErrorCode, type MapInfo } from '../lib/types';
 
 // Server game ids are UUIDs; the local backend's are 10 letters and digits.
@@ -10,7 +11,8 @@ const FALLBACK_CODES: readonly GameErrorCode[] = [
   'unknown_map',
 ];
 
-// How long new games go straight to the local backend after the server could not be reached.
+// How long new games and the list of maps come straight from the local backend after the server could
+// not be reached, unless it answers something first.
 const RETRY_AFTER_MS = 60_000;
 
 const offline = (map: MapInfo): MapInfo => ({ ...map, online: false });
@@ -23,18 +25,24 @@ export function createHybridApi({
   server,
   local,
   now = Date.now,
+  link = createServerLink(),
 }: {
   server: GameApi;
   local: GameApi;
   now?: () => number; // epoch ms
+  link?: ServerLink; // told when the server is lost, so that the site can say so
 }): GameApi {
   let serverDownUntil = 0;
+  link.subscribe((answering) => {
+    serverDownUntil = answering ? 0 : now() + RETRY_AFTER_MS;
+  });
 
   const ownerOf = (gameId: string) => (UUID.test(gameId) ? server : local);
 
   return {
     async listMaps() {
       const localMaps = await local.listMaps();
+      if (now() < serverDownUntil) return localMaps.map(offline);
       try {
         const serverMaps = await server.listMaps();
         return localMaps.map(
@@ -44,6 +52,7 @@ export function createHybridApi({
         );
       } catch (error) {
         if (!(error instanceof GameError) || error.code !== 'server_unavailable') throw error;
+        link.report(false);
         return localMaps.map(offline);
       }
     },
@@ -55,7 +64,7 @@ export function createHybridApi({
         return await server.startGame(mapSlug, settings);
       } catch (error) {
         if (!(error instanceof GameError) || !FALLBACK_CODES.includes(error.code)) throw error;
-        if (error.code === 'server_unavailable') serverDownUntil = now() + RETRY_AFTER_MS;
+        if (error.code === 'server_unavailable') link.report(false);
         return local.startGame(mapSlug, settings);
       }
     },

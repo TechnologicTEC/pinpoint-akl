@@ -5,21 +5,27 @@ import type { OnlineApi, Profile } from '../lib/onlineTypes';
 import { GameError } from '../lib/types';
 import { deferred, fakeOnline } from '../test/helpers';
 import { OnlineProvider, useOnline } from './OnlineProvider';
+import { createServerLink } from './serverLink';
 
 // Only the nickname is read here.
 const tui = { nickname: 'Tūī' } as Profile;
 const weka = { nickname: 'Weka' } as Profile;
 
-function renderOnline(api: OnlineApi | null) {
+function renderOnline(api: OnlineApi | null, link = createServerLink()) {
   return renderHook(useOnline, {
     wrapper: ({ children }: { children: ReactNode }) => (
-      <OnlineProvider api={api}>{children}</OnlineProvider>
+      <OnlineProvider api={api} link={link}>
+        {children}
+      </OnlineProvider>
     ),
   });
 }
 
-async function renderConnected(getProfile: OnlineApi['getProfile']) {
-  const rendered = renderOnline(fakeOnline({ getProfile }));
+async function renderConnected(
+  getProfile: OnlineApi['getProfile'],
+  link?: ReturnType<typeof createServerLink>,
+) {
+  const rendered = renderOnline(fakeOnline({ getProfile }), link);
   await waitFor(() => expect(rendered.result.current.status).toBe('online'));
   return rendered;
 }
@@ -61,13 +67,58 @@ describe('OnlineProvider', () => {
       .mockRejectedValueOnce(failure)
       .mockReturnValueOnce(second.promise);
     const { result } = renderOnline(fakeOnline({ getProfile }));
-    await waitFor(() => expect(result.current.status).toBe('offline'));
+    await waitFor(() =>
+      expect(result.current).toMatchObject({ status: 'offline', retrying: false }),
+    );
 
     act(() => result.current.retry());
-    expect(result.current.status).toBe('connecting');
+    expect(result.current).toMatchObject({ status: 'offline', retrying: true });
 
     await act(async () => second.resolve(tui));
     expect(result.current).toMatchObject({ status: 'online', profile: tui });
+  });
+
+  it('a retry that fails leaves it offline, to be tried again', async () => {
+    const getProfile = vi
+      .fn<OnlineApi['getProfile']>()
+      .mockRejectedValue(new GameError('server_unavailable'));
+    const { result } = renderOnline(fakeOnline({ getProfile }));
+    await waitFor(() => expect(result.current.status).toBe('offline'));
+
+    await act(async () => result.current.retry());
+
+    expect(result.current).toMatchObject({ status: 'offline', retrying: false });
+    expect(getProfile).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes offline when another call finds the server lost, and back online when one is answered', async () => {
+    const link = createServerLink();
+    const getProfile = vi.fn<OnlineApi['getProfile']>().mockResolvedValue(tui);
+    const { result } = await renderConnected(getProfile, link);
+
+    act(() => link.report(false));
+    expect(result.current).toMatchObject({ status: 'offline', retrying: false });
+    expect(getProfile).toHaveBeenCalledTimes(1);
+
+    await act(async () => link.report(true));
+    expect(result.current).toMatchObject({ status: 'online', profile: tui });
+    expect(getProfile).toHaveBeenCalledTimes(2);
+
+    await act(async () => link.report(true)); // nothing to do
+    expect(getProfile).toHaveBeenCalledTimes(2);
+  });
+
+  it('says so when it cannot connect', async () => {
+    const link = createServerLink();
+    const heard = vi.fn();
+    link.subscribe(heard);
+    const { result } = renderOnline(
+      fakeOnline({ getProfile: () => Promise.reject(new GameError('server_unavailable')) }),
+      link,
+    );
+    await waitFor(() => expect(result.current.status).toBe('offline'));
+
+    expect(heard.mock.calls).toEqual([[false]]);
   });
 
   it('setProfile() replaces the profile without asking the server', async () => {
