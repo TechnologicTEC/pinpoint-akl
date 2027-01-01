@@ -907,7 +907,8 @@ describe('GameScreen: after the game', () => {
     await openSummary({ mode, challengeSlug: 'abcd2345' });
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(`${name}, Central Isthmus`);
-    expect(document.title).toBe(`${name} | Pinpoint AKL`);
+    // The title is set by an effect, which can run after the heading is there.
+    await waitFor(() => expect(document.title).toBe(`${name} | Pinpoint AKL`));
   });
 
   it('a game kept in the browser says so, where there is a server that it is missing from', async () => {

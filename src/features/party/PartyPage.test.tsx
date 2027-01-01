@@ -60,13 +60,15 @@ describe('PartyPage', () => {
   });
 
   it('says that it is joining, under the same heading as the lobby', async () => {
-    let answer: (state: PartyState) => void = () => {};
+    let answer: ((state: PartyState) => void) | null = null;
     renderParty({ joinLobby: () => new Promise((resolve) => (answer = resolve)) });
 
     expect(await screen.findByText('Joining the party…')).toHaveAttribute('role', 'status');
     const heading = screen.getByRole('heading', { level: 1, name: 'Party' });
+    // The page says it is joining while it signs in, before it has asked to join.
+    await waitFor(() => expect(answer).not.toBeNull());
 
-    await act(async () => answer(partyState()));
+    await act(async () => answer?.(partyState()));
 
     // The same element, so that the focus it was given stays.
     expect(screen.getByRole('heading', { level: 1 })).toBe(heading);
@@ -121,11 +123,12 @@ describe('PartyPage', () => {
   });
 
   it('makes the panorama once for a party, whatever is played after it', async () => {
+    let changed: (version: number) => void = () => {};
     const { user } = renderParty({
       joinLobby: async () => partyState({ match: matchState() }),
       getState: async () => partyState({ lobby: { version: 2 }, match: overState() }),
       subscribe: (_, { onChanged }) => {
-        setTimeout(() => onChanged(2));
+        changed = onChanged;
         return () => {};
       },
       rematch: async () => partyState({ lobby: { version: 3 } }),
@@ -134,6 +137,8 @@ describe('PartyPage', () => {
     });
     const panorama = await screen.findByTestId('mock-pano');
 
+    // The match ends only once its screen is there: the screen is loaded lazily.
+    act(() => changed(2));
     await user.click(await screen.findByTestId('match-rematch'));
     await user.click(await screen.findByTestId('lobby-start'));
 
