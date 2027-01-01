@@ -1,0 +1,15 @@
+{
+  "name": "supabase-test-stack-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "stack:up": "bash ./setup.sh",
+    "stack:down": "bash ./teardown.sh",
+    "demo": "node --env-file=.env.stack demo.mjs"
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "^2",
+    "pg": "^8",
+    "supabase": "^3"
+  }
+}
