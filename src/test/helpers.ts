@@ -1,3 +1,4 @@
+import type { OnlineApi } from '../lib/onlineTypes';
 import type { GameApi, MapInfo } from '../lib/types';
 
 const unexpected = (method: string) => (): Promise<never> =>
@@ -13,6 +14,28 @@ export function fakeApi(overrides: Partial<GameApi> = {}): GameApi {
     submitGuess: unexpected('submitGuess'),
     reportBadLocation: unexpected('reportBadLocation'),
     getSummary: unexpected('getSummary'),
+    ...overrides,
+  };
+}
+
+/** An OnlineApi for tests: every method rejects unless the test supplies it. */
+export function fakeOnline(overrides: Partial<OnlineApi> = {}): OnlineApi {
+  return {
+    getProfile: unexpected('getProfile'),
+    setNickname: unexpected('setNickname'),
+    myGames: unexpected('myGames'),
+    leaderboard: unexpected('leaderboard'),
+    getDaily: unexpected('getDaily'),
+    createChallenge: unexpected('createChallenge'),
+    getChallenge: unexpected('getChallenge'),
+    challengeResults: unexpected('challengeResults'),
+    startStreak: unexpected('startStreak'),
+    submitStreakGuess: unexpected('submitStreakGuess'),
+    claimAdmin: unexpected('claimAdmin'),
+    adminStatus: unexpected('adminStatus'),
+    adminLoadSuburbs: unexpected('adminLoadSuburbs'),
+    adminSaveChecked: unexpected('adminSaveChecked'),
+    adminRecheck: unexpected('adminRecheck'),
     ...overrides,
   };
 }

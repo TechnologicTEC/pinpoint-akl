@@ -1,0 +1,69 @@
+import { GameError, type GameApi, type GameErrorCode, type MapInfo } from '../lib/types';
+
+// Server game ids are UUIDs; the local backend's are 10 letters and digits.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Why the server may fail to start a game that the local backend can still deal.
+const FALLBACK_CODES: readonly GameErrorCode[] = [
+  'server_unavailable',
+  'no_locations',
+  'unknown_map',
+];
+
+// How long new games go straight to the local backend after the server could not be reached.
+const RETRY_AFTER_MS = 60_000;
+
+const offline = (map: MapInfo): MapInfo => ({ ...map, online: false });
+
+/**
+ * The server's games where it can deal them and the local backend's where it cannot, so that
+ * a solo game can always be played. A challenge is only ever the server's.
+ */
+export function createHybridApi({
+  server,
+  local,
+  now = Date.now,
+}: {
+  server: GameApi;
+  local: GameApi;
+  now?: () => number; // epoch ms
+}): GameApi {
+  let serverDownUntil = 0;
+
+  const ownerOf = (gameId: string) => (UUID.test(gameId) ? server : local);
+
+  return {
+    async listMaps() {
+      const localMaps = await local.listMaps();
+      try {
+        const serverMaps = await server.listMaps();
+        return localMaps.map(
+          (map) =>
+            serverMaps.find((candidate) => candidate.slug === map.slug && candidate.online) ??
+            offline(map),
+        );
+      } catch (error) {
+        if (!(error instanceof GameError) || error.code !== 'server_unavailable') throw error;
+        return localMaps.map(offline);
+      }
+    },
+
+    async startGame(mapSlug, settings, challengeSlug) {
+      if (challengeSlug !== undefined) return server.startGame(mapSlug, settings, challengeSlug);
+      if (now() < serverDownUntil) return local.startGame(mapSlug, settings);
+      try {
+        return await server.startGame(mapSlug, settings);
+      } catch (error) {
+        if (!(error instanceof GameError) || !FALLBACK_CODES.includes(error.code)) throw error;
+        if (error.code === 'server_unavailable') serverDownUntil = now() + RETRY_AFTER_MS;
+        return local.startGame(mapSlug, settings);
+      }
+    },
+
+    getGame: (gameId) => ownerOf(gameId).getGame(gameId),
+    getRound: (gameId) => ownerOf(gameId).getRound(gameId),
+    submitGuess: (gameId, roundNo, guess) => ownerOf(gameId).submitGuess(gameId, roundNo, guess),
+    reportBadLocation: (gameId, roundNo) => ownerOf(gameId).reportBadLocation(gameId, roundNo),
+    getSummary: (gameId) => ownerOf(gameId).getSummary(gameId),
+  };
+}
