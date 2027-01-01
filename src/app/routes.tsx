@@ -1,4 +1,5 @@
 import type { RouteObject } from 'react-router';
+import { AboutPage } from '../features/about/AboutPage';
 import { HomePage } from '../features/home/HomePage';
 import { PlayPage } from '../features/play/PlayPage';
 import { GameScreen } from '../game/GameScreen';
@@ -11,6 +12,7 @@ export const routes: RouteObject[] = [
     children: [
       { path: '/', element: <HomePage /> },
       { path: '/play', element: <PlayPage /> },
+      { path: '/about', element: <AboutPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
