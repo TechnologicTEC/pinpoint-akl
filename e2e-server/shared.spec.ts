@@ -77,12 +77,17 @@ test('allows one go at the daily', async ({ page }) => {
 
   const expectPlayed = async () => {
     await expect(page.getByText('You scored 25,000 out of 25,000.')).toBeVisible();
-    await expect(page.getByText('Your daily streak: 1 day', { exact: true })).toBeVisible();
     await expect(resultRows(page).filter({ hasText: me })).toContainText('25,000');
     await expect(page.getByTestId('daily-play')).toHaveCount(0);
   };
-  await expect(page).toHaveURL(/#\/daily$/);
+  // The page of the day it was for, not of whatever day it is by now.
+  await expect(page).toHaveURL(/#\/c\/\w{8}$/);
+  await expect(page.getByRole('heading', { name: /^The daily challenge for / })).toBeVisible();
   await expectPlayed();
+
+  await page.goto('/#/daily');
+  await expectPlayed();
+  await expect(page.getByText('Your daily streak: 1 day', { exact: true })).toBeVisible();
   await page.reload();
   await expectPlayed();
   await screenshot(page, 'daily-played');

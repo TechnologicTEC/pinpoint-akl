@@ -10,6 +10,8 @@ type HudProps = {
   heading: number;
   /** In Suburb Streak, how many right answers in a row: shown instead of the round and the score. */
   streak?: number;
+  /** The game is not on the server, though there is one. */
+  browserOnly: boolean;
   /** The round number or the streak, which takes the focus as a round begins. */
   roundRef: Ref<HTMLHeadingElement>;
   /** Left out when the player cannot do it. */
@@ -87,7 +89,8 @@ function LeaveQuestion({ onLeave, onStay }: LeaveQuestionProps) {
  * view is mostly sky, so it hides the least there.
  */
 export function Hud(props: HudProps) {
-  const { round, heading, streak, roundRef, onFaceNorth, onReturnToStart, onLeave } = props;
+  const { round, heading, streak, browserOnly, roundRef } = props;
+  const { onFaceNorth, onReturnToStart, onLeave } = props;
   const [asking, setAsking] = useState(false);
   const [refocusLeave, setRefocusLeave] = useState(false);
 
@@ -155,6 +158,14 @@ export function Hud(props: HudProps) {
             </div>
           )}
         </Sign>
+        {browserOnly && (
+          <p
+            data-testid="hud-local"
+            className="mx-auto mt-1.5 w-fit rounded-control bg-tide-700 px-3 py-0.5 text-sm font-bold text-sand-50"
+          >
+            Saved in this browser only
+          </p>
+        )}
       </div>
     </div>
   );

@@ -33,7 +33,8 @@ const pages: RouteObject[] = [
     ],
   },
   // Outside the layout: the game screen is full-bleed and draws its own controls.
-  { path: '/game/:gameId', element: <GameScreen />, handle: titled('Solo game') },
+  // It gives its own title once it knows what kind of game it is.
+  { path: '/game/:gameId', element: <GameScreen />, handle: titled('Game') },
 ];
 
 export const routes: RouteObject[] = [

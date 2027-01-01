@@ -2,7 +2,9 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import type { StreakResult as StreakAnswer } from '../lib/onlineTypes';
 import type { GameHandle, ResultMapProps, RoundInfo } from '../lib/types';
+import { pageTitle } from '../lib/pageTitle';
 import { ResultMap } from '../map';
+import { useOnline } from '../online/OnlineProvider';
 import { PanoView } from '../pano';
 import { cx } from '../ui';
 import { ElsewhereNotice, GameErrorNotice } from './GameErrorNotice';
@@ -17,7 +19,13 @@ import { StreakSummary } from './streak/StreakSummary';
 import { describeAnswer, describeEnding, NO_STREET } from './streak/streakText';
 import { useStreakGame } from './streak/useStreakGame';
 import { Summary } from './Summary';
-import { ANSWERED_ELSEWHERE, describeFinalScore, describeResult, FINDING_STREET } from './text';
+import {
+  ANSWERED_ELSEWHERE,
+  describeFinalScore,
+  describeResult,
+  FINDING_STREET,
+  gameName,
+} from './text';
 import { useGameKeys } from './useGameKeys';
 import { useSoloGame } from './useSoloGame';
 import { useStreetView } from './useStreetView';
@@ -125,6 +133,15 @@ export function GameScreen() {
   if (currentGame && currentGame !== lastGame) setLastGame(currentGame);
   const game = currentGame ?? lastGame;
 
+  const name = gameName(game);
+  useEffect(() => {
+    document.title = pageTitle(name);
+  }, [name]);
+
+  // Only the server gives a game a mode. Without a server there is nowhere else to save one.
+  const hasServer = useOnline().status !== 'off';
+  const browserOnly = hasServer && game !== null && game.mode === undefined;
+
   const noStreet = hasNoStreet(state);
   const looking = guessing !== null && !noStreet;
   const movement = game?.settings.movement;
@@ -149,7 +166,7 @@ export function GameScreen() {
 
   const roundRef = useRef<HTMLHeadingElement>(null);
   const guessRef = useRef<HTMLButtonElement>(null);
-  const onwardRef = useRef<HTMLButtonElement>(null); // next round, continue or play again
+  const onwardRef = useRef<HTMLButtonElement>(null); // next round, continue, play again or results
   const homeRef = useRef<HTMLAnchorElement>(null);
 
   useGameKeys({
@@ -169,7 +186,7 @@ export function GameScreen() {
   return (
     <main className="relative isolate h-dvh overflow-hidden bg-page">
       <h1 className="sr-only">
-        {game?.mode === 'streak' ? 'Suburb Streak' : 'Solo game'}
+        {name}
         {game && `, ${game.map.name}`}
       </h1>
       <p role="status" className="sr-only">
@@ -212,6 +229,7 @@ export function GameScreen() {
           heading={street.heading}
           // Every round before this one was answered right.
           streak={streak ? guessing.round.roundNo - 1 : undefined}
+          browserOnly={browserOnly}
           roundRef={roundRef}
           onFaceNorth={faceNorth}
           onReturnToStart={returnToStart}
@@ -250,7 +268,11 @@ export function GameScreen() {
               />
             )}
             {state.phase === 'summary' && (
-              <Summary summary={state.summary} playAgainRef={onwardRef} />
+              <Summary
+                summary={state.summary}
+                browserOnly={browserOnly}
+                playAgainRef={onwardRef}
+              />
             )}
             {state.phase === 'answered' && (
               <StreakResult result={state.result} nextRef={onwardRef} onNext={next} />
