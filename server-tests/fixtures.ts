@@ -51,23 +51,23 @@ function gridPoints(bounds: Bounds, avoid: Bounds[], count: number): LatLng[] {
 }
 
 /**
- * Save `perMap` verified locations for each official map, with `ext_id` from 1. A map's points
- * avoid every other map except those that enclose it. So on an empty pool each map ends up with
- * exactly `perMap`, apart from `central` (which also holds `city-centre`) and `auckland` (which
- * holds them all).
+ * Save `perMap` verified locations for each official map, or the number `bySlug` gives for it,
+ * with `ext_id` from 1. A map's points avoid every other map except those that enclose it. So on
+ * an empty pool each map ends up with exactly that many, apart from `central` (which also holds
+ * `city-centre`) and `auckland` (which holds them all).
  */
 export async function seedPool(
   adminUid: string,
-  { perMap = 160 }: { perMap?: number } = {},
+  { perMap = 160, bySlug = {} }: { perMap?: number; bySlug?: Record<string, number> } = {},
 ): Promise<void> {
-  const maps = await rpc<{ bounds: Bounds }[]>(adminUid, 'list_maps');
+  const maps = await rpc<{ slug: string; bounds: Bounds }[]>(adminUid, 'list_maps');
   const areas = maps.map((map) => map.bounds);
-  const rows = areas
-    .flatMap((area) =>
+  const rows = maps
+    .flatMap(({ slug, bounds }) =>
       gridPoints(
-        area,
-        areas.filter((other) => !enclosesBounds(other, area)),
-        perMap,
+        bounds,
+        areas.filter((other) => !enclosesBounds(other, bounds)),
+        bySlug[slug] ?? perMap,
       ),
     )
     .map((point, i) => ({ ext_id: i + 1, ...point, pano_id: mockPanoId(point) }));

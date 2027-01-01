@@ -9,7 +9,8 @@ Makaurau, you pin where you think you are on a map, and the closer your pin the 
 
 The site is for a general audience and is not directed at children.
 
-There is no server yet. Games are saved only in the player's browser.
+Anyone can play without signing up. [The server](#the-server) adds leaderboards, a daily challenge,
+challenge links and Suburb Streak.
 
 ## Run it on your computer
 
@@ -21,6 +22,9 @@ npm run dev
 ```
 
 Then open the address it prints, usually <http://localhost:5173/>.
+
+Run this way, the site has no server unless you add its settings (listed in `.env.example`). Solo
+games work, and the pages that need the server say so.
 
 ## Sample views or Google Street View
 
@@ -60,8 +64,8 @@ Do this once, in the [Google Cloud console](https://console.cloud.google.com/).
 5. Under **API restrictions**, choose **Restrict key** and tick **Maps JavaScript API** only.
 6. In the GitHub repository, go to **Settings > Secrets and variables > Actions**, choose **New
    repository secret**, name it `VITE_GOOGLE_MAPS_API_KEY` and paste the key as its value.
-7. Publish the site again: under **Actions > Deploy**, open the latest run and choose **Re-run all
-   jobs**.
+7. Publish the site again: under **Actions > Deploy**, open the latest run with a green tick and
+   choose **Re-run all jobs**.
 
 The key ends up inside the published site, where anyone can read it. The two restrictions are what
 stop other people using it.
@@ -90,16 +94,78 @@ own**. Do all three of these straight away:
 If Street View use nears 5,000 in a month, or an alert arrives, disable the Maps JavaScript API in
 the console. That stops the charges, and the game, until you enable it again.
 
+## The server
+
+The published site uses a [Supabase](https://supabase.com/dashboard) project on the free plan, in
+Sydney. It adds:
+
+- a guest account for every visitor, made automatically, with no sign-up or email. Each guest gets
+  a nickname they can change, and a profile with XP, levels and badges
+- leaderboards for each map and movement setting
+- a daily challenge: the same streets for everyone, with one go each
+- challenge links, to send someone the same streets
+- Suburb Streak: pick the right suburb as many times in a row as you can
+
+A map goes online once it has 150 checked places. Until then, its games stay in the player's
+browser.
+
+### Turn on guest accounts
+
+Do this once, in the Supabase dashboard:
+
+1. Under **Authentication > Sign In / Providers**, allow anonymous sign-ins. Without this nobody
+   gets a guest account, and the site says online features are unavailable.
+2. Under **Authentication > Rate Limits**, set anonymous sign-ins per hour to 300. The limit is
+   counted for each network address, so everyone on one school or office network shares it.
+
+### Fill the location pool
+
+The server deals games from a pool of places that have been checked for Street View. You fill it
+from your own browser. It takes about an hour and is free: it only looks places up, which Google
+does not charge for.
+
+First [set up the Google key](#set-up-the-google-key) and check that the live game shows real
+streets. Without a key, the pool fills with made-up places.
+
+1. Open <https://technologictec.github.io/pinpoint-akl/#/admin/pool>.
+2. Type the one-time code you were given into **Owner's code** and choose **Claim**. The code works
+   once and expires after 14 days.
+3. Choose **Load suburbs** and wait for **Suburbs loaded** to reach 284 of 284.
+4. Choose **Start**. Leave the tab open, and don't let the computer sleep, until the page says
+   **Finished**.
+
+The **Maps** table shows how each map is going, and says **online** once a map is ready. **Pause**
+stops the run and **Start** carries on from what has been saved. If something goes wrong, the page
+says so, and you can choose **Start** again.
+
+Your owner access belongs to the guest account in that browser, so use the same browser next time.
+If you clear its data, you need a new code.
+
+Open the page again now and then. **Stale locations waiting** counts places that players have
+reported as broken, and **Start** checks them again.
+
+### If the server goes to sleep
+
+A free Supabase project is paused after a week without requests. The **Keep alive** workflow
+(`.github/workflows/keepalive.yml`) pings the server every day to stop that. GitHub can switch off
+scheduled workflows in a repository with no changes for 60 days, so after a quiet spell, check under
+**Actions** that it is still running.
+
+If the server is paused anyway, or cannot be reached, people can still play solo games. The site
+shows a notice, and those games stay in their browser. Leaderboards, the daily, challenge links,
+Suburb Streak and profiles wait until the server is back. To wake it, open the project in the
+Supabase dashboard and choose **Restore**.
+
 ## How publishing works
 
-Every push to the `main` branch runs the **Deploy** workflow (`.github/workflows/deploy.yml`). It
-builds the site, adds the key from the repository secret and publishes to GitHub Pages. In the
-repository's **Settings > Pages**, the source must be **GitHub Actions**.
+Every push to the `main` branch runs the **CI** workflow (`.github/workflows/ci.yml`), which also
+checks pull requests. The site is published only after CI passes on `main`: the **Deploy** workflow
+(`.github/workflows/deploy.yml`) then builds it and publishes it to GitHub Pages. If CI fails, the
+live site stays as it was. Starting **Deploy** by hand does not wait for CI.
 
-Without the secret, the published site shows the sample views.
-
-The **CI** workflow (`.github/workflows/ci.yml`) checks every push and pull request. Publishing does
-not wait for it, so look for a green tick on a change before you merge it into `main`.
+The build takes the server's address and publishable key from `deploy/site.env` (both are public
+values) and the Google key from the repository secret. Without the secret, the published site shows
+the sample views. In the repository's **Settings > Pages**, the source must be **GitHub Actions**.
 
 ## Check a change
 
@@ -115,6 +181,19 @@ run builds the site with sample views, so it never uses your Google key's allowa
 4173 to be free, and saves pictures of the screens in `e2e/screenshots/`.
 
 If you already have a Chromium you want to use instead, set `PW_CHROMIUM_PATH` to its program file.
+
+The server has its own checks. They need [Docker](https://www.docker.com/) and run against a copy of
+the server on your computer, never the real one:
+
+```sh
+npm run stack:up         # start the local server (the first run downloads about 4 GB)
+npm run test:server      # the server's rules
+npm run test:e2e:server  # plays the game in a real browser, against the local server
+npm run stack:down       # stop the local server and discard its data
+```
+
+The browser test needs the same Chromium and port 4173, and empties the local database. CI runs
+these checks too, so you only need them to test a change before you push it.
 
 ## What to check on the live site
 
@@ -135,12 +214,25 @@ key is added, and after any change to the game screen:
   **No moving**).
 - The links on the **About and credits** page open.
 
+Once the server is set up and the pool is filled, also check:
+
+- A normal visit never shows the "Online features are unavailable" notice.
+- **Leaderboards:** finish a five-round solo game on a map that is online. Open **Leaderboards**,
+  choose the same map and movement, and your nickname is there with your best score.
+- **Daily:** play it to the end (it needs the **All Auckland** map online). Open **Daily** again: it
+  shows your score and offers no second go.
+- **Challenge link:** under **Choose a map and settings**, pick a map that is online, choose
+  **Challenge a friend**, then **Copy link**. Open the link in another browser: it offers the same
+  challenge.
+- **Suburb Streak:** the suburb named after each guess is the one the street is really in.
+
 ## Rebuild the location and suburb data
 
-The places in the game (`src/data/seedLocations.ts`) and the suburb outlines
-(`data/geo/suburbs.geojson`) are built by the Python scripts in `scripts/data` from open data. Both
-files are committed, so you only rebuild them to get newer data. You need Python 3.12 or newer,
-Node.js and about 1 GB of disk. Follow [`scripts/data/README.md`](scripts/data/README.md).
+The places in browser-only games (`src/data/seedLocations.ts`), the places the pool page checks
+(`public/data/candidates.json`) and the suburb outlines (`data/geo/suburbs.geojson`) are built by
+the Python scripts in `scripts/data` from open data. All three are committed, so you only rebuild
+them to get newer data. You need Python 3.12 or newer, Node.js and about 1 GB of disk. Follow
+[`scripts/data/README.md`](scripts/data/README.md).
 
 ## Data credits
 
