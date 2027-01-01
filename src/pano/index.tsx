@@ -11,7 +11,7 @@ const GooglePano = lazy(() =>
 export function PanoView(props: PanoViewProps) {
   if (config.mapsProvider !== 'google') return <MockPano {...props} />;
   return (
-    <Suspense fallback={<div className="absolute inset-0 bg-neutral-900" />}>
+    <Suspense fallback={<div className="absolute inset-0 bg-page" />}>
       <GooglePano {...props} />
     </Suspense>
   );

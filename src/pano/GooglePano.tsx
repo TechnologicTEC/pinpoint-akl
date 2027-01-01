@@ -151,7 +151,7 @@ export function GooglePano({
 
   const locked = movement === 'nmpz';
   return (
-    <div data-testid="google-pano" className="absolute inset-0 bg-neutral-900">
+    <div data-testid="google-pano" className="absolute inset-0 bg-page">
       {/* Google owns this element's children, so nothing else renders inside it. */}
       <div ref={containerRef} className="h-full w-full" inert={locked} />
       {locked && (

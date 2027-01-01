@@ -170,3 +170,51 @@ test('shows Start game without any scrolling', { tag: '@phone' }, async ({ page 
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await screenshot(page, 'play-picker-top');
 });
+
+test('opens a page from a link at its top, and goes back to where it was', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('about-link').scrollIntoViewIfNeeded();
+  const left = await page.evaluate(() => window.scrollY);
+  expect(left).toBeGreaterThan(0);
+
+  await page.getByTestId('about-link').click();
+  const heading = page.getByRole('heading', { level: 1, name: 'About and credits' });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  await page.goBack();
+  await expect(page.getByTestId('play-now')).toBeAttached();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(left);
+});
+
+test('makes every control at least 44 px high', { tag: '@phone' }, async ({ page }) => {
+  /** The controls on screen that are shorter than that. Links inside a sentence may be. */
+  const short = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('button, a[href], select')]
+        .filter((element) => element.checkVisibility({ visibilityProperty: true }))
+        .filter((element) => !element.closest('[data-testid="about-page"]'))
+        .map((element) => ({
+          name: element.textContent,
+          height: element.getBoundingClientRect().height,
+        }))
+        .filter(({ height }) => height < 44),
+    );
+
+  const pages = [
+    ['/#/', 'play-now'],
+    ['/#/play', 'start-game'],
+    ['/#/about', 'about-page'],
+    ['/#/nope', 'about-link'],
+    ['/#/game/missing', 'game-error'],
+  ];
+  for (const [address, landmark] of pages) {
+    await page.goto(address);
+    await expect(page.getByTestId(landmark)).toBeVisible();
+    expect(await short(), address).toEqual([]);
+  }
+
+  await playNow(page);
+  expect(await short(), 'the game').toEqual([]);
+});

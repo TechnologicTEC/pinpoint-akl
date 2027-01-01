@@ -83,7 +83,7 @@ function AnswerDisc(props: { place: Fraction; label?: string }) {
 
 function SampleTag() {
   return (
-    <p className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/40 px-1.5 py-0.5 font-mono text-[10px] text-white/80">
+    <p className="pointer-events-none absolute bottom-2 left-2 rounded bg-sunken/80 px-1.5 py-0.5 font-mono text-[10px] text-ink">
       Sample map
     </p>
   );
@@ -119,7 +119,7 @@ export function MockGuessMap({ bounds, guess, onGuessChange, disabled = false }:
       tabIndex={0}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
-      className={`absolute inset-0 overflow-hidden select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white ${
+      className={`absolute inset-0 overflow-hidden select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus ${
         disabled ? 'cursor-default' : 'cursor-crosshair'
       }`}
       style={SURFACE}

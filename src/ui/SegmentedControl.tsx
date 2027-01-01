@@ -46,7 +46,7 @@ export function SegmentedControl<T extends string>({
             data-testid={`${name}-${option.value}`}
             onClick={() => onChange(option.value)}
             className={cx(
-              'min-h-10 rounded-md px-2 text-sm font-bold transition-colors duration-150',
+              'min-h-11 rounded-md px-2 text-sm font-bold transition-colors duration-150',
               selected
                 ? 'bg-selected text-on-selected'
                 : 'text-ink-muted hover:bg-surface-raised hover:text-ink',

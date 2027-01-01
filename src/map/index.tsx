@@ -11,7 +11,7 @@ const GoogleResultMap = lazy(() =>
   import('./GoogleMap').then((module) => ({ default: module.GoogleResultMap })),
 );
 
-const loading = <div className="absolute inset-0 bg-neutral-200" />;
+const loading = <div className="absolute inset-0 bg-surface" />;
 
 export function GuessMap(props: GuessMapProps) {
   if (config.mapsProvider !== 'google') return <MockGuessMap {...props} />;

@@ -5,7 +5,9 @@ export function NotFoundPage() {
     <div className="shell py-16">
       <h1>Page not found</h1>
       <p className="mt-6">
-        <Link to="/">Back to home</Link>
+        <Link to="/" className="inline-flex min-h-11 items-center">
+          Back to home
+        </Link>
       </p>
     </div>
   );
