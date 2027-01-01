@@ -48,10 +48,10 @@ afterAll(async () => {
 
 const startStreak = async (uid: string, slug = 'central') =>
   (await rpc<Handle>(uid, 'start_streak', { p_map_slug: slug })).game_id;
-const startClassic = async (uid: string) =>
+const startClassic = async (uid: string, slug = 'central') =>
   (
     await rpc<Handle>(uid, 'start_game', {
-      p_map_slug: 'central',
+      p_map_slug: slug,
       p_settings: { movement: 'move', time_limit_s: null, rounds: 1 },
     })
   ).game_id;
@@ -376,6 +376,38 @@ test('a bad location in a streak is swapped for another one in a suburb', async 
     const at = await answerOf(u, gameId);
     expect(at).not.toEqual(bad);
     expect(await guess(u, gameId, at)).toMatchObject({ round_no: 1, correct: true, actual: at });
+  });
+});
+
+test('the fourth bad location in a streak fails with rate_limited and changes nothing', async () => {
+  await withWaihekeSuburbs(10, async () => {
+    const gameId = await startStreak(u, 'waiheke');
+    const report = (p_round_no: number) => ({ p_game_id: gameId, p_round_no });
+    await rpc(u, 'report_bad_location', report(1));
+    await rpc(u, 'report_bad_location', report(1));
+    await guess(u, gameId, await answerOf(u, gameId));
+    await rpc(u, 'report_bad_location', report(2)); // the limit is for the game, not the round
+
+    const round = await getRound(u, gameId);
+    expect(await rpcError(u, 'report_bad_location', report(2))).toBe('rate_limited');
+    expect(await getRound(u, gameId)).toEqual(round);
+    const { rows } = await admin.query<{ status: string }>(
+      'select status from app.locations where pano_id = $1',
+      [round.target.pano_id],
+    );
+    expect(rows).toEqual([{ status: 'verified' }]);
+
+    // The streak can still be played.
+    const at = positionOf(round.target.pano_id);
+    expect(await guess(u, gameId, at)).toMatchObject({ round_no: 2, correct: true, streak: 2 });
+  });
+});
+
+test('the limit on bad locations is only for streaks', async () => {
+  await withWaihekeSuburbs(10, async () => {
+    const gameId = await startClassic(u, 'waiheke');
+    for (let n = 1; n <= 4; n += 1)
+      await rpc(u, 'report_bad_location', { p_game_id: gameId, p_round_no: 1 });
   });
 });
 

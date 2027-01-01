@@ -3,6 +3,9 @@
 -- A streak is a game with no set number of rounds. Each round is answered by naming the suburb: the
 -- pin may be anywhere in it. A right answer deals another round, and the first wrong one ends the game.
 
+-- How many of a game's locations its player has reported as bad.
+alter table app.games add column if not exists bad_reports int not null default 0;
+
 -- Helpers ---------------------------------------------------------------------------------------
 
 -- Whether a pin is within 1 degree of the All Auckland map. Half a position is not within it.
@@ -290,7 +293,8 @@ grant execute on function app.submit_guess(uuid, int, float8, float8) to authent
 
 -- Swap the location of the round being played for another and restart its clock, when its panorama
 -- does not load. The bad location goes stale: no game draws it until an admin checks it again. In a
--- Suburb Streak the new location is in a suburb too.
+-- Suburb Streak the new location is in a suburb too, and a game allows only three reports: a player
+-- could otherwise swap every place they do not know and never lose.
 create or replace function app.report_bad_location(p_game_id uuid, p_round_no int)
 returns jsonb
 language plpgsql
@@ -302,6 +306,11 @@ declare
   v_used bigint[];
   v_bad bigint;
 begin
+  if g.mode = 'streak' and g.bad_reports >= 3 then
+    perform app.fail('rate_limited');
+  end if;
+  update app.games set bad_reports = bad_reports + 1 where id = g.id;
+
   select array_agg(r.location_id), max(r.location_id) filter (where r.round_no = g.current_round)
   into v_used, v_bad
   from app.game_rounds r
