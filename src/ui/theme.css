@@ -1,0 +1,205 @@
+/*
+ * Pinpoint AKL visual identity: the Waitematā at dusk.
+ *
+ * The product's colours, typeface, display sizes, corner radii and motion are
+ * tokens in this file. Components use the Tailwind utilities generated from them
+ * (bg-surface, text-ink-muted, rounded-card ...) or var(--token) directly, and
+ * never carry a colour value of their own.
+ */
+
+/* Overpass is drawn from Highway Gothic road-sign lettering, which suits a game about
+   reading streets, and it has the macrons te reo Māori place names need.
+   It ships in the bundle: nothing is fetched from a font host. */
+@import '@fontsource-variable/overpass/wght.css';
+
+@theme static {
+  /* The palette below is the whole palette: Tailwind's default colours are off. */
+  --color-*: initial;
+
+  /* Harbour: navy water and sky after sunset. Pages and surfaces. */
+  --color-harbour-950: #06121d;
+  --color-harbour-900: #0a1c2b;
+  --color-harbour-800: #102a3f;
+  --color-harbour-700: #183b55;
+  --color-harbour-600: #27526f;
+  --color-harbour-500: #5687a6;
+
+  /* Tide: teal shallows. Selection and links. */
+  --color-tide-300: #6fdccd;
+  --color-tide-700: #0e5a5c;
+
+  /* Pōhutukawa: crimson blossom. The primary action, the pin, and errors. */
+  --color-pohutukawa-300: #ff8b98;
+  --color-pohutukawa-500: #d7263d;
+  --color-pohutukawa-600: #b91c32;
+  --color-pohutukawa-700: #961428;
+
+  /* Sand: warm neutrals. Text and keylines. */
+  --color-sand-50: #fdf9f0;
+  --color-sand-100: #f4ead9;
+  --color-sand-300: #c6b89f;
+
+  /* Afterglow: the last light on the horizon. Illustration only. */
+  --color-afterglow: #f2a86b;
+
+  /*
+   * Roles. Components reach for these, so a palette change lands in one place.
+   * ink, ink-muted, link and danger meet WCAG AA for text (4.5:1) on page, surface,
+   * surface-raised, surface-selected and sunken, as do on-accent on the accent colours
+   * and on-selected on selected. line-strong meets 3:1 for control outlines on page,
+   * surface, surface-raised and sunken.
+   */
+  --color-page: var(--color-harbour-900);
+  --color-surface: var(--color-harbour-800);
+  --color-surface-raised: var(--color-harbour-700);
+  --color-surface-selected: color-mix(in srgb, var(--color-tide-300) 14%, var(--color-harbour-800));
+  --color-sunken: var(--color-harbour-950);
+  --color-line: var(--color-harbour-600);
+  --color-line-strong: var(--color-harbour-500);
+  --color-ink: var(--color-sand-100);
+  --color-ink-muted: var(--color-sand-300);
+  --color-link: var(--color-tide-300);
+  --color-accent: var(--color-pohutukawa-500);
+  --color-accent-hover: var(--color-pohutukawa-600);
+  --color-accent-pressed: var(--color-pohutukawa-700);
+  --color-on-accent: var(--color-sand-50);
+  --color-selected: var(--color-tide-300);
+  --color-on-selected: var(--color-harbour-950);
+  --color-danger: var(--color-pohutukawa-300);
+  --color-focus: var(--color-sand-50);
+
+  /* Type: one family throughout. */
+  --font-sans:
+    'Overpass Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+
+  /* The name on the home page, and page titles. Everything else uses the default scale. */
+  --text-display: clamp(3.25rem, 1.6rem + 8.2vw, 8rem);
+  --text-display--line-height: 0.95;
+  --text-display--letter-spacing: -0.035em;
+  --text-display--font-weight: 850;
+  --text-title: clamp(2rem, 1.55rem + 2.2vw, 3rem);
+  --text-title--line-height: 1.05;
+  --text-title--letter-spacing: -0.02em;
+  --text-title--font-weight: 800;
+
+  /* Shape: controls are tighter than the panels that hold them. */
+  --radius-control: 0.625rem;
+  --radius-card: 1.125rem;
+
+  /* Depth, for panels laid over a photograph. */
+  --shadow-raised: 0 18px 40px -18px color-mix(in srgb, var(--color-harbour-950) 85%, transparent);
+
+  /* Motion. Both animations play once; see the reduced-motion rule below. */
+  --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-pin-drop: pin-drop 650ms cubic-bezier(0.34, 1.4, 0.64, 1) 250ms both;
+  --animate-ripple: ripple 1200ms var(--ease-settle) 800ms both;
+
+  @keyframes pin-drop {
+    from {
+      opacity: 0;
+      transform: translateY(-56px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes ripple {
+    from {
+      opacity: 0;
+      transform: scale(0.15);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: var(--color-page);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    min-height: 100dvh;
+    line-height: 1.55;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+
+  h1 {
+    font-size: var(--text-title);
+    line-height: var(--text-title--line-height);
+    letter-spacing: var(--text-title--letter-spacing);
+  }
+
+  h2 {
+    font-size: 1.5rem;
+  }
+
+  h3 {
+    font-size: 1.125rem;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  a {
+    color: var(--color-link);
+    text-decoration-line: underline;
+    text-decoration-thickness: 0.08em;
+    text-underline-offset: 0.22em;
+  }
+
+  a:hover {
+    text-decoration-thickness: 0.14em;
+  }
+
+  /* One focus ring everywhere: light ring, dark halo, so it also reads over a photograph. */
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 6px var(--color-sunken);
+  }
+
+  ::selection {
+    background-color: var(--color-selected);
+    color: var(--color-on-selected);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-delay: 0s !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      transition-delay: 0s !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* The page column: header and pages share it so their edges line up. */
+@utility shell {
+  width: 100%;
+  max-width: 72rem;
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 4vw, 2rem);
+}

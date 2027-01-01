@@ -2,11 +2,18 @@ import type { RouteObject } from 'react-router';
 import { HomePage } from '../features/home/HomePage';
 import { PlayPage } from '../features/play/PlayPage';
 import { GameScreen } from '../game/GameScreen';
+import { AppLayout } from './AppLayout';
 import { NotFoundPage } from './NotFoundPage';
 
 export const routes: RouteObject[] = [
-  { path: '/', element: <HomePage /> },
-  { path: '/play', element: <PlayPage /> },
+  {
+    element: <AppLayout />,
+    children: [
+      { path: '/', element: <HomePage /> },
+      { path: '/play', element: <PlayPage /> },
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  },
+  // Outside the layout: the game screen is full-bleed and draws its own controls.
   { path: '/game/:gameId', element: <GameScreen /> },
-  { path: '*', element: <NotFoundPage /> },
 ];

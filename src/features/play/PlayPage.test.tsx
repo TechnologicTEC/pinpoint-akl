@@ -1,0 +1,298 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
+import { ApiProvider } from '../../api/context';
+import {
+  DEFAULT_SETTINGS,
+  GameError,
+  type GameApi,
+  type GameHandle,
+  type MapInfo,
+} from '../../lib/types';
+import { deferred, fakeApi, TEST_MAPS } from '../../test/helpers';
+import PlayPage from './PlayPage';
+
+const started: GameHandle = { gameId: 'g-7', map: TEST_MAPS[0], settings: DEFAULT_SETTINGS };
+
+function renderPlay(overrides: Partial<GameApi> = {}) {
+  const api = fakeApi({
+    listMaps: vi.fn<GameApi['listMaps']>().mockResolvedValue(TEST_MAPS),
+    startGame: vi.fn<GameApi['startGame']>().mockResolvedValue(started),
+    ...overrides,
+  });
+  const router = createMemoryRouter(
+    [
+      { path: '/play', element: <PlayPage /> },
+      { path: '/game/:gameId', element: <h1>Game screen</h1> },
+    ],
+    { initialEntries: ['/play'] },
+  );
+  render(
+    <ApiProvider api={api}>
+      <RouterProvider router={router} />
+    </ApiProvider>,
+  );
+  return { api, router, user: userEvent.setup() };
+}
+
+const card = (slug: string) => screen.getByTestId(`map-card-${slug}`);
+const movement = (value: string) => screen.getByTestId(`movement-${value}`);
+
+describe('PlayPage', () => {
+  it('shows a loading state, then a card for each map with its name, description and count', async () => {
+    const maps = deferred<MapInfo[]>();
+    renderPlay({ listMaps: () => maps.promise });
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading maps');
+    expect(screen.queryByTestId('map-card-auckland')).not.toBeInTheDocument();
+    expect(screen.getByTestId('start-game')).toBeDisabled();
+
+    maps.resolve(TEST_MAPS);
+    await screen.findByTestId('map-card-auckland');
+
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getAllByTestId(/^map-card-/)).toHaveLength(8);
+    for (const map of TEST_MAPS) {
+      const mapCard = within(card(map.slug));
+      expect(mapCard.getByText(map.name)).toBeInTheDocument();
+      expect(mapCard.getByText(map.description)).toBeInTheDocument();
+      expect(mapCard.getByText(`${map.locationCount} locations`)).toBeInTheDocument();
+    }
+  });
+
+  it('writes a count of one in the singular', async () => {
+    renderPlay({ listMaps: async () => [{ ...TEST_MAPS[0], locationCount: 1 }] });
+
+    expect(
+      within(await screen.findByTestId('map-card-auckland')).getByText('1 location'),
+    ).toBeInTheDocument();
+  });
+
+  it('says so when there are no maps, and keeps the start button disabled', async () => {
+    renderPlay({ listMaps: async () => [] });
+
+    expect(await screen.findByText('There are no maps to play yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByTestId('start-game')).toBeDisabled();
+  });
+
+  it('starts on All Auckland, moving, with the timer off, and says so to assistive technology', async () => {
+    renderPlay();
+    await screen.findByTestId('map-card-auckland');
+
+    expect(card('auckland')).toHaveAttribute('aria-pressed', 'true');
+    for (const map of TEST_MAPS.slice(1)) {
+      expect(card(map.slug)).toHaveAttribute('aria-pressed', 'false');
+    }
+    expect(movement('move')).toHaveAttribute('aria-pressed', 'true');
+    expect(movement('nomove')).toHaveAttribute('aria-pressed', 'false');
+    expect(movement('nmpz')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('timer-select')).toHaveDisplayValue('Off');
+    expect(screen.getByRole('group', { name: 'Map' })).toContainElement(card('auckland'));
+    expect(screen.getByRole('group', { name: 'Movement' })).toContainElement(movement('move'));
+    expect(screen.getByLabelText('Round timer')).toBe(screen.getByTestId('timer-select'));
+  });
+
+  it('falls back to the first map when the list has no All Auckland', async () => {
+    const { api, user } = renderPlay({ listMaps: async () => TEST_MAPS.slice(4) });
+    await screen.findByTestId('map-card-west');
+
+    expect(card('west')).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByTestId('start-game'));
+    expect(api.startGame).toHaveBeenCalledWith('west', DEFAULT_SETTINGS);
+  });
+
+  it('starts a default game when nothing is changed', async () => {
+    const { api, router, user } = renderPlay();
+    await screen.findByTestId('map-card-auckland');
+
+    await user.click(screen.getByTestId('start-game'));
+
+    expect(api.startGame).toHaveBeenCalledWith('auckland', DEFAULT_SETTINGS);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/game/g-7'));
+  });
+
+  it('starts the chosen map with the chosen movement and timer, then opens the game', async () => {
+    const { api, router, user } = renderPlay();
+    await screen.findByTestId('map-card-auckland');
+
+    await user.click(card('west'));
+    await user.click(movement('nomove'));
+    await user.selectOptions(screen.getByTestId('timer-select'), '60');
+
+    expect(card('west')).toHaveAttribute('aria-pressed', 'true');
+    expect(card('auckland')).toHaveAttribute('aria-pressed', 'false');
+    expect(movement('nomove')).toHaveAttribute('aria-pressed', 'true');
+    expect(movement('move')).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(screen.getByTestId('start-game'));
+
+    expect(api.startGame).toHaveBeenCalledTimes(1);
+    expect(api.startGame).toHaveBeenCalledWith('west', {
+      movement: 'nomove',
+      timeLimitS: 60,
+      rounds: 5,
+    });
+    expect(await screen.findByRole('heading', { name: 'Game screen' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/game/g-7');
+  });
+
+  it('offers the timer choices Off, 30 s, 60 s, 2 min and 5 min', async () => {
+    const { api, user } = renderPlay();
+    await screen.findByTestId('map-card-auckland');
+    const timer = screen.getByTestId('timer-select');
+
+    const options = within(timer).getAllByRole('option') as HTMLOptionElement[];
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Off',
+      '30 s',
+      '60 s',
+      '2 min',
+      '5 min',
+    ]);
+    expect(options.map((option) => option.value)).toEqual(['off', '30', '60', '120', '300']);
+
+    await user.selectOptions(timer, '300');
+    await user.selectOptions(timer, 'off');
+    await user.click(screen.getByTestId('start-game'));
+    expect(api.startGame).toHaveBeenCalledWith('auckland', DEFAULT_SETTINGS);
+  });
+
+  it('explains the selected movement option in one line', async () => {
+    const { user } = renderPlay();
+    await screen.findByTestId('map-card-auckland');
+    const explanation = screen.getByTestId('movement-explanation');
+
+    expect(movement('move')).toHaveTextContent('Moving');
+    expect(movement('nomove')).toHaveTextContent('No moving');
+    expect(movement('nmpz')).toHaveTextContent('Fixed view');
+
+    const whenMoving = explanation.textContent;
+    await user.click(movement('nomove'));
+    const whenNotMoving = explanation.textContent;
+    await user.click(movement('nmpz'));
+    const whenFixed = explanation.textContent;
+
+    expect(new Set([whenMoving, whenNotMoving, whenFixed]).size).toBe(3);
+    for (const line of [whenMoving, whenNotMoving, whenFixed]) {
+      expect(line).toMatch(/\S/);
+    }
+  });
+
+  it('shows a busy button while the game is being created and ignores a second press', async () => {
+    const pending = deferred<GameHandle>();
+    const { api, router, user } = renderPlay({
+      startGame: vi.fn<GameApi['startGame']>().mockReturnValue(pending.promise),
+    });
+    await screen.findByTestId('map-card-auckland');
+    const start = screen.getByTestId('start-game');
+
+    await user.click(start);
+    expect(start).toHaveAttribute('aria-busy', 'true');
+    await user.click(start);
+    expect(api.startGame).toHaveBeenCalledTimes(1);
+
+    pending.resolve(started);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/game/g-7'));
+  });
+
+  it('shows an alert when the game cannot be created and leaves the button usable', async () => {
+    const startGame = vi
+      .fn<GameApi['startGame']>()
+      .mockRejectedValueOnce(new Error('no locations'))
+      .mockResolvedValue(started);
+    const { router, user } = renderPlay({ startGame });
+    await screen.findByTestId('map-card-auckland');
+    const start = screen.getByTestId('start-game');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await user.click(start);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/didn’t start/i);
+    expect(start).not.toHaveAttribute('aria-busy', 'true');
+    expect(start).toBeEnabled();
+    expect(router.state.location.pathname).toBe('/play');
+
+    await user.click(start);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/game/g-7'));
+    expect(startGame).toHaveBeenCalledTimes(2);
+  });
+
+  it('says to choose another map when the chosen one has no locations', async () => {
+    const { user } = renderPlay({
+      startGame: vi.fn<GameApi['startGame']>().mockRejectedValue(new GameError('no_locations')),
+    });
+    await screen.findByTestId('map-card-auckland');
+
+    await user.click(screen.getByTestId('start-game'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /no locations yet. Choose another map/,
+    );
+  });
+
+  it('shows an alert when the maps cannot be loaded, and loads them on a retry', async () => {
+    const listMaps = vi
+      .fn<GameApi['listMaps']>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(TEST_MAPS);
+    const { user } = renderPlay({ listMaps });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/maps didn’t load/i);
+    expect(screen.queryByTestId('map-card-auckland')).not.toBeInTheDocument();
+    expect(screen.getByTestId('start-game')).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByTestId('map-card-auckland')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(listMaps).toHaveBeenCalledTimes(2);
+  });
+
+  it('reaches every control with Tab, in reading order', async () => {
+    const { user } = renderPlay();
+    await screen.findByTestId('map-card-auckland');
+
+    const order = [
+      ...TEST_MAPS.map((map) => `map-card-${map.slug}`),
+      'movement-move',
+      'movement-nomove',
+      'movement-nmpz',
+      'timer-select',
+      'start-game',
+    ];
+    for (const testId of order) {
+      await user.tab();
+      expect(screen.getByTestId(testId)).toHaveFocus();
+    }
+  });
+
+  it('activates cards, movement options and the start button with Enter or Space', async () => {
+    const { api, user } = renderPlay();
+    await screen.findByTestId('map-card-auckland');
+
+    card('west').focus();
+    await user.keyboard('{Enter}');
+    expect(card('west')).toHaveAttribute('aria-pressed', 'true');
+
+    card('south').focus();
+    await user.keyboard(' ');
+    expect(card('south')).toHaveAttribute('aria-pressed', 'true');
+
+    movement('nomove').focus();
+    await user.keyboard('{Enter}');
+    expect(movement('nomove')).toHaveAttribute('aria-pressed', 'true');
+
+    movement('nmpz').focus();
+    await user.keyboard(' ');
+    expect(movement('nmpz')).toHaveAttribute('aria-pressed', 'true');
+
+    screen.getByTestId('start-game').focus();
+    await user.keyboard('{Enter}');
+    expect(api.startGame).toHaveBeenCalledWith('south', {
+      movement: 'nmpz',
+      timeLimitS: null,
+      rounds: 5,
+    });
+  });
+});
