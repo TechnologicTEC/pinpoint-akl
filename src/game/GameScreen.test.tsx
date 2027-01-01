@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { StrictMode, useEffect } from 'react';
+import { StrictMode, useLayoutEffect } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../api/context';
@@ -35,7 +35,8 @@ vi.mock('../pano', async (importOriginal) => {
   const { PanoView } = await importOriginal<typeof import('../pano')>();
   return {
     PanoView: (props: PanoViewProps) => {
-      useEffect(() => {
+      // In the layout phase, so that it is never a render behind what the test can see.
+      useLayoutEffect(() => {
         panorama.fail = (error) => props.onError?.(error);
       });
       return <PanoView {...props} />;
@@ -43,7 +44,9 @@ vi.mock('../pano', async (importOriginal) => {
   };
 });
 
-const LIMIT_MESSAGE = 'Street View is at its limit right now. Try again tomorrow.';
+const DOWN_MESSAGE =
+  'Street View isn’t available right now. Your game is saved: check your connection and reload ' +
+  'the page to carry on. If that doesn’t help, try again tomorrow.';
 const LOADING = 'Finding your street…';
 const NO_GUESS = null;
 
@@ -179,7 +182,7 @@ describe('GameScreen: playing', () => {
     const result = await vi.mocked(api.submitGuess).mock.results[0].value;
     expect(panel.getByTestId('result-score')).toHaveTextContent(formatScore(result.score));
     expect(panel.getByTestId('result-distance')).toHaveTextContent(/^\d+(\.\d)? k?m$/);
-    expect(panel.queryByText("Time's up")).not.toBeInTheDocument();
+    expect(panel.queryByText('Time’s up')).not.toBeInTheDocument();
     expect(screen.getAllByTestId('result-round')).toHaveLength(1);
   });
 
@@ -338,7 +341,7 @@ describe('GameScreen: clock', () => {
     await advance(100);
 
     const panel = within(screen.getByTestId('round-result'));
-    expect(panel.getByText("Time's up")).toBeInTheDocument();
+    expect(panel.getByText('Time’s up')).toBeInTheDocument();
     expect(panel.getByTestId('result-score')).toHaveTextContent(/^0 points$/);
     expect(api.submitGuess).toHaveBeenCalledExactlyOnceWith(gameId, 1, NO_GUESS);
   });
@@ -349,7 +352,7 @@ describe('GameScreen: clock', () => {
     await advance(10_000);
 
     const panel = within(screen.getByTestId('round-result'));
-    expect(panel.getByText("Time's up")).toBeInTheDocument();
+    expect(panel.getByText('Time’s up')).toBeInTheDocument();
     expect(panel.getByTestId('result-distance')).toHaveTextContent(/km?$/);
     expect(api.submitGuess).toHaveBeenCalledExactlyOnceWith(gameId, 1, expect.any(Object));
   });
@@ -361,7 +364,7 @@ describe('GameScreen: clock', () => {
     await advance(20_000);
 
     expect(screen.getByTestId('round-result')).toBeInTheDocument();
-    expect(screen.queryByText("Time's up")).not.toBeInTheDocument();
+    expect(screen.queryByText('Time’s up')).not.toBeInTheDocument();
     expect(api.submitGuess).toHaveBeenCalledTimes(1);
   });
 
@@ -376,7 +379,7 @@ describe('GameScreen: clock', () => {
     placePin();
     fireEvent.click(guessButton());
     await advance(0);
-    expect(screen.queryByText("Time's up")).not.toBeInTheDocument();
+    expect(screen.queryByText('Time’s up')).not.toBeInTheDocument();
     expect(api.submitGuess).toHaveBeenCalledTimes(2);
   });
 
@@ -385,7 +388,7 @@ describe('GameScreen: clock', () => {
     await advance(0);
 
     const panel = within(screen.getByTestId('round-result'));
-    expect(panel.getByText("Time's up")).toBeInTheDocument();
+    expect(panel.getByText('Time’s up')).toBeInTheDocument();
     expect(api.submitGuess).toHaveBeenCalledExactlyOnceWith(gameId, 1, NO_GUESS);
   });
 });
@@ -439,15 +442,15 @@ describe('GameScreen: panorama failures', () => {
     renderAt(api, `/game/${gameId}`);
 
     const error = await screen.findByTestId('game-error');
-    expect(within(error).getByText(LIMIT_MESSAGE)).toBeInTheDocument();
+    expect(within(error).getByText(DOWN_MESSAGE)).toBeInTheDocument();
     expect(api.reportBadLocation).not.toHaveBeenCalled();
   });
 
   const providerDown = () => act(() => panorama.fail(new PanoError('provider_down')));
 
-  async function expectLimitNotice(api: GameApi) {
+  async function expectDownNotice(api: GameApi) {
     const error = await screen.findByTestId('game-error');
-    expect(within(error).getByText(LIMIT_MESSAGE)).toBeInTheDocument();
+    expect(within(error).getByText(DOWN_MESSAGE)).toBeInTheDocument();
     expect(api.reportBadLocation).not.toHaveBeenCalled();
   }
 
@@ -459,7 +462,7 @@ describe('GameScreen: panorama failures', () => {
     expect(screen.queryByTestId('game-error')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('next-button'));
-    await expectLimitNotice(api);
+    await expectDownNotice(api);
   });
 
   it('remembers a failure while the guess is being submitted', async () => {
@@ -473,7 +476,7 @@ describe('GameScreen: panorama failures', () => {
     expect(screen.getByTestId('round-result')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('next-button'));
-    await expectLimitNotice(api);
+    await expectDownNotice(api);
   });
 
   it('still shows the summary after a failure, and stops at the next game', async () => {
@@ -489,7 +492,7 @@ describe('GameScreen: panorama failures', () => {
     expect(screen.getByTestId('summary')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('play-again'));
-    await expectLimitNotice(api);
+    await expectDownNotice(api);
   });
 
   it('forgets a missing panorama that is reported during the result', async () => {
@@ -886,12 +889,47 @@ describe('GameScreen: main button', () => {
   it('announces the result politely', async () => {
     await play();
     const announcer = screen.getByRole('status');
-    expect(announcer).toBeEmptyDOMElement();
+    await waitFor(() => expect(announcer).toBeEmptyDOMElement());
 
     await answerRound();
     const score = screen.getByTestId('result-score').textContent ?? '';
     expect(screen.getByRole('status')).toBe(announcer);
     expect(announcer).toHaveTextContent(screen.getByTestId('result-distance').textContent ?? '');
     expect(announcer).toHaveTextContent(score);
+  });
+
+  it('announces the final score', async () => {
+    const { api, gameId } = await play();
+    await playToSummary();
+    const { totalScore } = await api.getSummary(gameId);
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      `Final score: ${formatScore(totalScore)} out of 25,000.`,
+    );
+  });
+
+  it('announces the wait for a street until it shows', async () => {
+    const api = createApi();
+    const replacement = deferred<RoundInfo>();
+    const waiting = {
+      ...withTargets(api, () => ({ panoId: 'bad-1' })),
+      reportBadLocation: () => replacement.promise,
+    };
+    const { gameId } = await play({}, waiting);
+    const announcer = screen.getByRole('status');
+    expect(announcer).toHaveTextContent(LOADING);
+
+    await act(async () => replacement.resolve(await api.getRound(gameId)));
+    expect(screen.getByRole('status')).toBe(announcer);
+    expect(announcer).toBeEmptyDOMElement();
+  });
+
+  it('announces that the pin is placed', async () => {
+    await play();
+    const hint = screen.getByText('Pin where you think you’re standing.');
+    expect(hint).toHaveAttribute('aria-live', 'polite');
+
+    placePin();
+    expect(hint).toHaveTextContent('Pin placed. You can still move it.');
   });
 });

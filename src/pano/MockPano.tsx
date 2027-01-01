@@ -53,7 +53,7 @@ export function MockPano({
       </svg>
       <div className="absolute inset-x-0 bottom-[22%] h-[16%]" style={{ background: WATER }} />
       <div className="absolute inset-x-0 bottom-0 h-[22%]" style={{ background: LAND }} />
-      <p className="absolute bottom-3 left-3 rounded bg-black/50 px-2 py-1 font-mono text-xs text-white/90">
+      <p className="absolute bottom-3 left-3 rounded bg-sunken/80 px-2 py-1 font-mono text-xs text-ink">
         Sample view · {panoId ?? `${lat}, ${lng}`}
       </p>
     </div>

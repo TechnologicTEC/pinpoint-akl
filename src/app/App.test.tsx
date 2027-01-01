@@ -1,5 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../api/context';
 import { fakeApi } from '../test/helpers';
 import { App } from './App';
@@ -51,5 +52,54 @@ describe('App chrome', () => {
     expect(container).not.toBeEmptyDOMElement();
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Pinpoint AKL' })).not.toBeInTheDocument();
+  });
+});
+
+describe('App navigation', () => {
+  afterEach(() => {
+    window.location.hash = '';
+  });
+
+  it.each([
+    ['#/', 'Pinpoint AKL'],
+    ['#/play', 'Choose a map | Pinpoint AKL'],
+    ['#/about', 'About and credits | Pinpoint AKL'],
+    ['#/nope', 'Page not found | Pinpoint AKL'],
+    ['#/game/abc', 'Solo game | Pinpoint AKL'],
+  ])('gives %s the title "%s"', (hash, title) => {
+    renderAt(hash);
+    expect(document.title).toBe(title);
+  });
+
+  it('leaves the focus alone on the first page', () => {
+    renderAt('#/');
+    expect(document.body).toHaveFocus();
+  });
+
+  it('moves the title and the focus to each page that is opened', async () => {
+    const user = userEvent.setup();
+    renderAt('#/');
+
+    await user.click(screen.getByRole('link', { name: 'About and credits' }));
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'About and credits' })).toHaveFocus(),
+    );
+    expect(document.title).toBe('About and credits | Pinpoint AKL');
+
+    await user.click(screen.getByRole('link', { name: 'Pinpoint AKL' }));
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Pinpoint AKL' })).toHaveFocus(),
+    );
+    expect(document.title).toBe('Pinpoint AKL');
+  });
+
+  it('opens each page at the top', async () => {
+    const user = userEvent.setup();
+    renderAt('#/');
+    vi.mocked(window.scrollTo).mockClear();
+
+    await user.click(screen.getByRole('link', { name: 'About and credits' }));
+
+    await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 0));
   });
 });

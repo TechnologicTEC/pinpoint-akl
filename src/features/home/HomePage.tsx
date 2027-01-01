@@ -42,7 +42,7 @@ export function HomePage() {
             >
               {starting ? 'Starting…' : 'Play now'}
             </Button>
-            <Link to="/play" className="font-bold">
+            <Link to="/play" className="inline-flex min-h-11 items-center font-bold">
               Choose a map and settings
             </Link>
           </div>

@@ -1,7 +1,9 @@
 import { formatDistance, formatScore } from '../lib/format';
-import { PERFECT_RADIUS_M } from '../lib/scoring';
-import type { GuessResult } from '../lib/types';
+import { MAX_ROUND_SCORE, PERFECT_RADIUS_M } from '../lib/scoring';
+import type { GameSummary, GuessResult } from '../lib/types';
 import { bearingDeg, compassPoint } from './bearing';
+
+export const FINDING_STREET = 'Finding your street…';
 
 /** '3,412 points'. */
 export function formatPoints(score: number): string {
@@ -30,4 +32,10 @@ function describePlace(result: GuessResult): string {
 export function describeResult(result: GuessResult, timedOut: boolean): string {
   const clock = timedOut ? 'The clock ran out. ' : '';
   return `${clock}${describePlace(result)}. ${formatPoints(result.score)}.`;
+}
+
+/** The end of the game, for a screen reader: 'Final score: 5,903 out of 25,000.' */
+export function describeFinalScore({ rounds, totalScore }: GameSummary): string {
+  const most = rounds.length * MAX_ROUND_SCORE;
+  return `Final score: ${formatScore(totalScore)} out of ${formatScore(most)}.`;
 }

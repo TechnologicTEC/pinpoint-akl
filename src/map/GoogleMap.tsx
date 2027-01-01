@@ -10,6 +10,7 @@ import {
 import { config } from '../app/config';
 import type { Bounds, GuessMapProps, ResultMapProps } from '../lib/types';
 import { loadGoogleMaps } from '../pano/googleLoader';
+import { isKeyRejected } from '../pano/lookup';
 
 const GUESS_COLOUR = '#d6453d';
 const ANSWER_COLOUR = '#0b1f3a';
@@ -142,7 +143,8 @@ function useGoogleMap(options: google.maps.MapOptions) {
     let cancelled = false;
     loadGoogleMaps(config.googleMapsApiKey ?? '').then(
       () => {
-        if (!cancelled) setStatus('ready');
+        // With a rejected key the API's methods do nothing, so there is no map to build.
+        if (!cancelled) setStatus(isKeyRejected() ? 'failed' : 'ready');
       },
       () => {
         if (!cancelled) setStatus('failed');
@@ -208,7 +210,7 @@ function MapFrame({
   children?: ReactNode;
 }) {
   return (
-    <div data-testid={testId} className="absolute inset-0 bg-neutral-200">
+    <div data-testid={testId} className="absolute inset-0 bg-surface">
       {children}
       {/* Google owns this element's children, so nothing else renders inside it. It is its
           own stacking context, so nothing Google draws can cover a control of ours. */}
@@ -216,7 +218,7 @@ function MapFrame({
       {failed && (
         <p
           role="status"
-          className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-neutral-700"
+          className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-ink"
         >
           The map could not load.
         </p>
@@ -242,16 +244,18 @@ export function GoogleGuessMap({ bounds, guess, onGuessChange, disabled = false 
   useEffect(() => {
     const map = mapRef.current;
     if (status !== 'ready' || !map) return;
-    const listener = map.addListener('click', (event: google.maps.MapMouseEvent) => {
+    const onClick = (event: google.maps.MapMouseEvent) => {
       if (latest.current.disabled || !event.latLng) return;
       latest.current.onGuessChange({ lat: event.latLng.lat(), lng: event.latLng.lng() });
-    });
+    };
+    // Undefined when Google rejects the key at the wrong moment: its methods then return nothing.
+    const listener = map.addListener('click', onClick) as google.maps.MapsEventListener | undefined;
     // One marker, moved as the guess moves. Clicks pass through it, so the pin can be
     // nudged a little.
     const marker = new google.maps.Marker({ icon: pinIcon(GUESS_COLOUR), clickable: false });
     markerRef.current = marker;
     return () => {
-      listener.remove();
+      listener?.remove();
       marker.setMap(null);
       markerRef.current = null;
     };
@@ -300,7 +304,7 @@ export function GoogleGuessMap({ bounds, guess, onGuessChange, disabled = false 
           type="button"
           aria-disabled={disabled}
           onClick={placeAtCentre}
-          className="absolute top-2 left-2 z-10 rounded bg-white px-3 py-2 text-sm font-medium text-neutral-900 shadow-md not-focus:sr-only focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 aria-disabled:cursor-default aria-disabled:text-neutral-500"
+          className="absolute top-2 left-2 z-10 rounded-control bg-surface px-4 text-sm font-bold text-ink not-focus:sr-only focus:min-h-11 aria-disabled:cursor-default aria-disabled:text-ink-muted"
         >
           Place pin at map centre
         </button>

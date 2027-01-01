@@ -25,7 +25,11 @@ export function GameErrorNotice({ error, homeRef }: GameErrorNoticeProps) {
         <div className="mx-auto min-h-[34dvh] max-w-md pt-2 text-center">
           <p className="text-lg">{error.message}</p>
           <p className="mt-5">
-            <Link ref={homeRef} to="/" className="inline-block rounded-sm px-1 py-2 font-bold">
+            <Link
+              ref={homeRef}
+              to="/"
+              className="inline-flex min-h-11 items-center rounded-sm px-1 font-bold"
+            >
               Back to home
             </Link>
           </p>

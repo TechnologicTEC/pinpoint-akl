@@ -45,7 +45,7 @@ export function RoundResult({ result, totalRounds, timedOut, nextRef, onNext }: 
           </h2>
           {timedOut && (
             <p className="rounded-control border-4 border-accent bg-sand-50 px-3 pt-1 pb-0.5 text-lg leading-tight font-extrabold text-harbour-950">
-              Time's up
+              Time’s up
             </p>
           )}
         </div>
