@@ -43,7 +43,10 @@ export function PlayPage() {
         rounds.
       </p>
 
-      <div className="mt-9 grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-10">
+      {/* On a wide screen the settings and the start button share a card. On a narrow one only the
+          settings have it, and the button is part of this column, so that it can stick to the
+          bottom of the screen all the way down. Whatever takes the focus scrolls clear of it. */}
+      <div className="mt-9 flex flex-col gap-8 max-lg:[&_:is(button,select)]:scroll-mb-28 lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-10">
         <div>
           {loading && (
             <p role="status" className="text-ink-muted">
@@ -79,64 +82,72 @@ export function PlayPage() {
           )}
         </div>
 
-        <Card as="section" aria-labelledby="settings-heading" className="lg:sticky lg:top-6">
-          <h2 id="settings-heading">Settings</h2>
+        <Card
+          as="section"
+          aria-labelledby="settings-heading"
+          className="max-lg:contents lg:sticky lg:top-6"
+        >
+          <Card className="lg:contents">
+            <h2 id="settings-heading">Settings</h2>
 
-          <h3 id="movement-label" className="mt-5 text-base">
-            Movement
-          </h3>
-          <SegmentedControl
-            name="movement"
-            options={MOVEMENT_OPTIONS}
-            value={movement}
-            onChange={setMovement}
-            aria-labelledby="movement-label"
-            aria-describedby="movement-explanation"
-            className="mt-2"
-          />
-          <p
-            id="movement-explanation"
-            data-testid="movement-explanation"
-            aria-live="polite"
-            className="mt-2 text-sm text-ink-muted"
-          >
-            {MOVEMENT_EXPLANATIONS[movement]}
-          </p>
+            <h3 id="movement-label" className="mt-5 text-base">
+              Movement
+            </h3>
+            <SegmentedControl
+              name="movement"
+              options={MOVEMENT_OPTIONS}
+              value={movement}
+              onChange={setMovement}
+              aria-labelledby="movement-label"
+              aria-describedby="movement-explanation"
+              className="mt-2"
+            />
+            <p
+              id="movement-explanation"
+              data-testid="movement-explanation"
+              aria-live="polite"
+              className="mt-2 text-sm text-ink-muted"
+            >
+              {MOVEMENT_EXPLANATIONS[movement]}
+            </p>
 
-          <label htmlFor="round-timer" className="mt-6 block font-extrabold">
-            Round timer
-          </label>
-          <Select
-            id="round-timer"
-            data-testid="timer-select"
-            className="mt-2"
-            value={timeLimitS ?? TIMER_OFF}
-            onChange={(event) =>
-              setTimeLimitS(event.target.value === TIMER_OFF ? null : Number(event.target.value))
-            }
-          >
-            {TIMER_OPTIONS.map(({ seconds, label }) => (
-              <option key={label} value={seconds ?? TIMER_OFF}>
-                {label}
-              </option>
-            ))}
-          </Select>
-
-          <Button
-            size="lg"
-            data-testid="start-game"
-            className="mt-7 w-full"
-            disabled={!selected}
-            busy={starting}
-            onClick={() => {
-              if (selected) {
-                start(selected.slug, { movement, timeLimitS, rounds: DEFAULT_SETTINGS.rounds });
+            <label htmlFor="round-timer" className="mt-6 block font-extrabold">
+              Round timer
+            </label>
+            <Select
+              id="round-timer"
+              data-testid="timer-select"
+              className="mt-2"
+              value={timeLimitS ?? TIMER_OFF}
+              onChange={(event) =>
+                setTimeLimitS(event.target.value === TIMER_OFF ? null : Number(event.target.value))
               }
-            }}
-          >
-            {starting ? 'Starting…' : 'Start game'}
-          </Button>
-          {error && <Alert className="mt-4">{error}</Alert>}
+            >
+              {TIMER_OPTIONS.map(({ seconds, label }) => (
+                <option key={label} value={seconds ?? TIMER_OFF}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </Card>
+
+          <div className="max-lg:sticky max-lg:bottom-0 max-lg:border-t max-lg:border-line max-lg:bg-page max-lg:py-3 lg:mt-7">
+            <Button
+              size="lg"
+              data-testid="start-game"
+              className="w-full"
+              disabled={!selected}
+              busy={starting}
+              onClick={() => {
+                if (selected) {
+                  start(selected.slug, { movement, timeLimitS, rounds: DEFAULT_SETTINGS.rounds });
+                }
+              }}
+            >
+              {starting ? 'Starting…' : 'Start game'}
+            </Button>
+            {error && <Alert className="mt-4">{error}</Alert>}
+          </div>
         </Card>
       </div>
     </div>

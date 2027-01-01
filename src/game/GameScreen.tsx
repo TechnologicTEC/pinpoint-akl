@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import type { GameHandle, ResultMapProps, RoundInfo } from '../lib/types';
 import { ResultMap } from '../map';
 import { PanoView } from '../pano';
@@ -43,6 +43,7 @@ function roundsToShow(state: SoloState): ResultMapProps['rounds'] {
  */
 export function GameScreen() {
   const { gameId = '' } = useParams();
+  const navigate = useNavigate();
   const { state, moveGuess, submit, next, panoReady, panoFailed } = useSoloGame(gameId);
   const guessing = state.phase === 'guessing' ? state : null;
   const reviewing = state.phase === 'result' || state.phase === 'summary';
@@ -106,10 +107,10 @@ export function GameScreen() {
 
       {game && street.round && (
         <div
-          data-own-keys
           aria-hidden={!guessing || undefined}
           inert={!guessing}
-          className={cx('absolute inset-0', !guessing && 'invisible')}
+          // Isolated, so that nothing Google draws can rise above the signs and panels.
+          className={cx('absolute inset-0 isolate', !guessing && 'invisible')}
         >
           <PanoView
             target={street.round.target}
@@ -132,6 +133,7 @@ export function GameScreen() {
           roundRef={roundRef}
           onFaceNorth={faceNorth}
           onReturnToStart={returnToStart}
+          onLeave={() => void navigate('/')}
         />
       )}
       {game && street.round && (
@@ -169,7 +171,7 @@ export function GameScreen() {
               <Summary summary={state.summary} playAgainRef={onwardRef} />
             )}
           </div>
-          <div data-own-keys className="relative max-md:row-start-1">
+          <div className="relative max-md:row-start-1">
             <ResultMap bounds={game.map.bounds} rounds={roundsToShow(state)} />
           </div>
         </div>

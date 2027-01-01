@@ -16,6 +16,7 @@ const UNEXPECTED_MESSAGE =
 type Failure = Extract<SoloEvent, { type: 'FAILED' }>;
 
 const NO_STREET: Failure = { type: 'FAILED', code: 'no_locations', message: NO_STREET_MESSAGE };
+const PROVIDER_DOWN: Failure = { type: 'FAILED', code: 'unexpected', message: LIMIT_MESSAGE };
 
 function failureFor(error: unknown): Failure {
   const code = error instanceof GameError ? error.code : 'unexpected';
@@ -67,6 +68,10 @@ export function useSoloGame(gameId: string) {
   // One request at a time. A ref rather than state, because two presses can come before a render.
   const inFlight = useRef<object | null>(null);
 
+  // The panorama reports that its provider is down once, whatever the screen is showing by then.
+  // No later round can be seen either, so it is remembered for as long as the screen is open.
+  const providerDown = useRef(false);
+
   const request = useCallback(
     (ask: () => Promise<SoloEvent>) => {
       const ticket = {};
@@ -76,7 +81,8 @@ export function useSoloGame(gameId: string) {
         .then((event) => {
           if (inFlight.current !== ticket) return;
           inFlight.current = null;
-          dispatch({ gameId, event });
+          const unseen = event.type === 'ROUND_LOADED' && providerDown.current;
+          dispatch({ gameId, event: unseen ? PROVIDER_DOWN : event });
         });
     },
     [gameId],
@@ -126,13 +132,15 @@ export function useSoloGame(gameId: string) {
   const replacements = useRef({ round: '', count: 0 });
 
   function panoFailed(error: Error) {
+    const locationAtFault = error instanceof PanoError && error.kind === 'not_found';
+    if (!locationAtFault) providerDown.current = true;
+
     // A round that is being answered no longer needs its panorama.
     if (state.phase !== 'guessing' || inFlight.current) return;
     const { game, round } = state;
 
-    if (!(error instanceof PanoError && error.kind === 'not_found')) {
-      // The location is not at fault, so it is not reported.
-      dispatch({ gameId, event: { type: 'FAILED', code: 'unexpected', message: LIMIT_MESSAGE } });
+    if (!locationAtFault) {
+      dispatch({ gameId, event: PROVIDER_DOWN });
       return;
     }
 
