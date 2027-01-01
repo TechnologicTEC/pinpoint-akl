@@ -28,7 +28,6 @@ COLUMNS = [
     "road_flags",
     "road_surface",
     "access_restrictions",
-    "subclass_rules",
 ]
 
 

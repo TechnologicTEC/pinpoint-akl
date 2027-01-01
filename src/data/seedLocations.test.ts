@@ -7,8 +7,8 @@ import { SEED_LOCATIONS } from './seedLocations';
 const MIN_SPACING_M = 150;
 
 describe('SEED_LOCATIONS', () => {
-  it('holds at least 400 seeds', () => {
-    expect(SEED_LOCATIONS.length).toBeGreaterThanOrEqual(400);
+  it('holds at least 430 seeds', () => {
+    expect(SEED_LOCATIONS.length).toBeGreaterThanOrEqual(430);
   });
 
   it('gives every seed a unique id of the form seed-000', () => {
@@ -42,14 +42,20 @@ describe('SEED_LOCATIONS', () => {
 
   it.each([
     ['city-centre', 30],
-    ['central', 80],
-    ['north-shore', 60],
-    ['west', 60],
-    ['south', 70],
-    ['east', 40],
-    ['waiheke', 20],
+    ['central', 95],
+    ['north-shore', 70],
+    ['west', 70],
+    ['south', 80],
+    ['east', 45],
+    ['waiheke', 22],
   ])('has enough seeds for a varied game on %s (at least %i)', (slug, minimum) => {
     expect(seedsForMap(slug).length).toBeGreaterThanOrEqual(minimum);
+  });
+
+  it('has at least 60 seeds in the central suburbs outside the city centre', () => {
+    const cityCentre = new Set(seedsForMap('city-centre'));
+    const outside = seedsForMap('central').filter((seed) => !cityCentre.has(seed));
+    expect(outside.length).toBeGreaterThanOrEqual(60);
   });
 
   it('keeps every pair of seeds more than 150 m apart', () => {

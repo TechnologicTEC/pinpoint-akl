@@ -18,16 +18,15 @@ import pyarrow.parquet as pq
 import pyproj
 import shapely
 
-# Picked, not arbitrary: a location counts towards every map it is in, so the quotas below give 374 to
-# 401 locations depending on this number, and the tests ask for 400. Of 0 to 199, only this one gets
-# there with Overture release 2026-12-16.0.
-RANDOM_SEED = 5
+RANDOM_SEED = 5  # Not a lucky pick: 0 to 19 all give enough locations. See README.md.
 EARTH_RADIUS_M = 6371008.8  # Same as src/lib/geo.ts.
 
 ROAD_CLASSES = {
     "residential", "living_street", "unclassified", "tertiary", "secondary", "primary",
 }  # fmt: skip
 UNPAVED_SURFACES = {"unpaved", "gravel", "dirt"}
+# The travel modes in an access restriction that cover an ordinary car.
+GENERAL_TRAFFIC = {"vehicle", "motor_vehicle", "car"}
 
 MIN_SEGMENT_M = 60
 SEGMENT_SPAN = (0.2, 0.8)
@@ -50,14 +49,14 @@ MAP_BOUNDS = {
 # Filled in this order, so that the small maps are not starved of space by the large ones.
 QUOTAS = {
     "city-centre": 40,
-    "waiheke": 25,
-    "east": 50,
-    "north-shore": 70,
-    "west": 70,
-    "south": 80,
-    "central": 90,
+    "waiheke": 30,
+    "east": 60,
+    "north-shore": 85,
+    "west": 85,
+    "south": 95,
+    "central": 110,
 }
-ELSEWHERE_QUOTA = 40
+ELSEWHERE_QUOTA = 60
 
 TO_NZTM = pyproj.Transformer.from_crs(4326, 2193, always_xy=True)
 FROM_NZTM = pyproj.Transformer.from_crs(2193, 4326, always_xy=True)
@@ -96,6 +95,19 @@ def haversine_m(a: Seed, lat: float, lng: float) -> float:
     return 2 * EARTH_RADIUS_M * math.asin(min(1, math.sqrt(h)))
 
 
+def closes_to_public(restriction: dict) -> bool:
+    """Whether an Overture access restriction keeps the public from driving the road at all."""
+    when = restriction["when"] or {}
+    if when.get("heading"):  # One direction only, which is how a one-way street is recorded.
+        return False
+    if when.get("mode") and not GENERAL_TRAFFIC & set(when["mode"]):
+        return False
+    if restriction["access_type"] == "denied":
+        return not when.get("vehicle")  # A size or weight limit still lets cars through.
+    # Allowed, but only for a purpose (customers, destination...) or for some people (private...).
+    return bool(when.get("using") or when.get("recognized"))
+
+
 def is_public_street(row: dict) -> bool:
     flags = {value for rule in row["road_flags"] or [] for value in rule["values"]}
     surfaces = {rule["value"] for rule in row["road_surface"] or []}
@@ -104,9 +116,9 @@ def is_public_street(row: dict) -> bool:
         and row["class"] in ROAD_CLASSES
         and bool(row["names"] and row["names"]["primary"])
         and row["subclass"] != "link"
-        and not flags & {"is_tunnel", "is_link"}
+        and not flags & {"is_tunnel", "is_link", "is_under_construction"}
         and not surfaces & UNPAVED_SURFACES
-        and not row["access_restrictions"]
+        and not any(map(closes_to_public, row["access_restrictions"] or []))
     )
 
 
