@@ -28,6 +28,18 @@ const TIMER_OPTIONS = [
   { seconds: 300, label: '5 min' },
 ];
 
+/**
+ * The choices above, plus the time limit the page was sent with when it is not one of them (the
+ * daily's is 180 s). A select with no option for its value shows the first one instead.
+ */
+function timerOptionsWith(sent: number | null) {
+  if (sent === null || TIMER_OPTIONS.some(({ seconds }) => seconds === sent)) return TIMER_OPTIONS;
+  const label = sent % 60 === 0 ? `${sent / 60} min` : `${sent} s`;
+  return [...TIMER_OPTIONS, { seconds: sent, label }].sort(
+    (a, b) => (a.seconds ?? 0) - (b.seconds ?? 0),
+  );
+}
+
 /** What a link to this page may say to have chosen already, in the router's state. */
 type Preset = { mapSlug?: string; settings?: GameSettings } | null;
 
@@ -39,6 +51,8 @@ export function PlayPage() {
   const [chosenSlug, setChosenSlug] = useState(preset?.mapSlug ?? DEFAULT_MAP_SLUG);
   const [movement, setMovement] = useState<Movement>(settings.movement);
   const [timeLimitS, setTimeLimitS] = useState<number | null>(settings.timeLimitS);
+  // Settled on arrival, like the choice itself.
+  const [timerOptions] = useState(() => timerOptionsWith(settings.timeLimitS));
   // Only with a server are there leaderboards for a map to be missing from.
   const online = useOnline().status === 'online';
 
@@ -133,7 +147,7 @@ export function PlayPage() {
                 setTimeLimitS(event.target.value === TIMER_OFF ? null : Number(event.target.value))
               }
             >
-              {TIMER_OPTIONS.map(({ seconds, label }) => (
+              {timerOptions.map(({ seconds, label }) => (
                 <option key={label} value={seconds ?? TIMER_OFF}>
                   {label}
                 </option>

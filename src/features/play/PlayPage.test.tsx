@@ -349,6 +349,29 @@ describe('PlayPage', () => {
     expect(api.startGame).toHaveBeenCalledWith('east', settings, undefined);
   });
 
+  // The daily's limit is 180 s, and the server allows any from 10 to 600.
+  it.each([
+    [180, '3 min', ['Off', '30 s', '60 s', '2 min', '3 min', '5 min']],
+    [45, '45 s', ['Off', '30 s', '45 s', '60 s', '2 min', '5 min']],
+  ])('shows and keeps a sent time limit of %i s as "%s"', async (timeLimitS, label, labels) => {
+    const { api, router, user } = renderPlay();
+    const settings = { movement: 'move', timeLimitS, rounds: 5 } as const;
+    await act(() => router.navigate('/'));
+    await act(() => router.navigate('/play', { state: { mapSlug: 'east', settings } }));
+    await screen.findByTestId('map-card-east');
+    const timer = screen.getByTestId('timer-select');
+
+    // Coming to the page again, now with nothing sent, leaves the choice as it was.
+    await act(() => router.navigate('/play'));
+
+    expect(timer).toHaveDisplayValue(label);
+    const options = within(timer).getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual(labels);
+
+    await user.click(screen.getByTestId('start-game'));
+    expect(api.startGame).toHaveBeenCalledWith('east', settings, undefined);
+  });
+
   it('a start that resolves after the player has left the page does not navigate', async () => {
     const pending = deferred<GameHandle>();
     const { router, user } = renderPlay({
