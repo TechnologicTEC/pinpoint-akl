@@ -71,10 +71,24 @@ stop other people using it.
 Each month Google gives 5,000 Street View panoramas and 10,000 maps free. A visit to the game screen
 uses one panorama and up to two maps, however far you walk.
 
-A free-trial billing account cannot be charged, and cannot change quotas. **When you upgrade to a
-paid account, set a per-day cap on the Maps JavaScript API quota straight away** (in the console, the
-API's **Quotas** page). Without a cap, heavy traffic can cost money. With one, Street View stops for
-the rest of the day when the cap is reached.
+A free-trial billing account cannot be charged, and cannot change quotas. Once you upgrade to a paid
+account, heavy traffic can cost money, and **no setting is known to stop Street View charges on its
+own**. Do all three of these straight away:
+
+1. **Set a low per-day cap.** In the console, open the Maps JavaScript API's **Quotas** page and set
+   its per-day limit to 150. (5,000 free panoramas over 31 days is 161 a day.) Google counts this
+   quota in map loads and says a panorama is not one, so the cap limits maps but may not limit Street
+   View. When the cap is reached, maps or Street View may look dark and marked "For development
+   purposes only" until the next day.
+2. **Set a budget alert.** Under **Billing > Budgets & alerts**, create a small monthly budget, such
+   as $1, with email alerts. An alert only tells you about a charge, sometimes hours later. It does
+   not stop anything.
+3. **Check the real use.** Every week at first, and after any busy day, open **Billing > Reports**,
+   group by SKU and look at **Dynamic Street View**. This is what Google bills from. The Quotas page
+   is not.
+
+If Street View use nears 5,000 in a month, or an alert arrives, disable the Maps JavaScript API in
+the console. That stops the charges, and the game, until you enable it again.
 
 ## How publishing works
 
