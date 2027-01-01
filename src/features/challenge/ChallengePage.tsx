@@ -1,25 +1,14 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { formatScore } from '../../lib/format';
+import { formatScore, formatTimeLimit, MOVEMENT_LABELS } from '../../lib/format';
 import type { ChallengeInfo, OnlineApi } from '../../lib/onlineTypes';
 import { MAX_ROUND_SCORE } from '../../lib/scoring';
-import { GameError, type GameSettings, type Movement } from '../../lib/types';
+import { GameError, type GameSettings } from '../../lib/types';
 import { RequireOnline } from '../../online/RequireOnline';
 import { Alert, Button, Card, MapLocator } from '../../ui';
 import { useStartGame } from '../play/useStartGame';
 import { ResultsBoard } from './ResultsBoard';
 import { shareLink } from './shareLink';
-
-const MOVEMENT_LABELS: Record<Movement, string> = {
-  move: 'Moving',
-  nomove: 'No moving',
-  nmpz: 'Fixed view',
-};
-
-function timeLimitLabel(seconds: number | null): string {
-  if (seconds === null) return 'Off';
-  return seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`;
-}
 
 const dateParts = new Intl.DateTimeFormat('en-NZ', {
   weekday: 'long',
@@ -41,7 +30,7 @@ function Terms({ map, settings }: { map: ChallengeInfo['map']; settings: GameSet
   const terms = [
     ['Map', map.name],
     ['Movement', MOVEMENT_LABELS[settings.movement]],
-    ['Round timer', timeLimitLabel(settings.timeLimitS)],
+    ['Round timer', formatTimeLimit(settings.timeLimitS)],
     ['Rounds', settings.rounds],
   ];
   return (

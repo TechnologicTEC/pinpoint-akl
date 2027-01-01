@@ -1,3 +1,5 @@
+import type { Movement } from './types';
+
 const scoreFormat = new Intl.NumberFormat('en-NZ', { maximumFractionDigits: 0 });
 
 /**
@@ -17,4 +19,16 @@ export function formatDistance(m: number): string {
 /** A score with its thousands grouped by a comma: '4,493'. */
 export function formatScore(n: number): string {
   return scoreFormat.format(n);
+}
+
+export const MOVEMENT_LABELS: Record<Movement, string> = {
+  move: 'Moving',
+  nomove: 'No moving',
+  nmpz: 'Fixed view',
+};
+
+/** A round's time limit: '45 s', '2 min', or 'Off' when there is none. */
+export function formatTimeLimit(seconds: number | null): string {
+  if (seconds === null) return 'Off';
+  return seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`;
 }

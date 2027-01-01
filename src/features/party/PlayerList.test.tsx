@@ -1,0 +1,85 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { PlayerList } from './PlayerList';
+import { member } from './testState';
+
+const members = [
+  member(1, { nickname: 'Tūī', level: 4, isHost: true }),
+  member(2, { nickname: 'Kererū', level: 12, isMe: true, ready: false }),
+];
+
+function renderList(overrides: Partial<Parameters<typeof PlayerList>[0]> = {}) {
+  const onTeam = vi.fn();
+  render(
+    <PlayerList
+      members={members}
+      onlineIds={['p1']}
+      teams={false}
+      onTeam={onTeam}
+      {...overrides}
+    />,
+  );
+  const rows = screen.getAllByTestId('lobby-player').map((row) => within(row));
+  return { rows, onTeam, user: userEvent.setup() };
+}
+
+describe('PlayerList', () => {
+  it('shows each player with their level, and marks the host and yourself', () => {
+    const { rows } = renderList();
+
+    expect(rows).toHaveLength(2);
+    expect(rows[0].getByText('Tūī')).toBeInTheDocument();
+    expect(rows[0].getByText('Level 4')).toBeInTheDocument();
+    expect(rows[0].getByText('Host')).toBeInTheDocument();
+    expect(rows[0].queryByText('(you)')).not.toBeInTheDocument();
+    expect(rows[1].getByText('Kererū')).toBeInTheDocument();
+    expect(rows[1].getByText('Level 12')).toBeInTheDocument();
+    expect(rows[1].queryByText('Host')).not.toBeInTheDocument();
+    expect(rows[1].getByText('(you)')).toBeInTheDocument();
+  });
+
+  it('says who is online and who is away, not by colour alone', () => {
+    const { rows } = renderList();
+
+    expect(rows[0].getByText('online')).toBeInTheDocument();
+    expect(rows[0].queryByText('away')).not.toBeInTheDocument();
+    expect(rows[1].getByText('away')).toBeInTheDocument();
+    expect(rows[1].queryByText('online')).not.toBeInTheDocument();
+  });
+
+  it('marks who is ready', () => {
+    const { rows } = renderList();
+
+    expect(rows[0].getByText('Ready')).toBeInTheDocument();
+    expect(rows[1].getByText('Not ready')).toBeInTheDocument();
+  });
+
+  it('shows no teams outside Team Duel', () => {
+    renderList();
+
+    expect(screen.queryByText(/team/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [1, 2],
+    [2, 1],
+  ] as const)('in Team Duel, shows the teams and moves you from %i to %i', async (from, to) => {
+    const { rows, onTeam, user } = renderList({
+      teams: true,
+      members: [
+        { ...members[0], team: 2 },
+        { ...members[1], team: from },
+      ],
+    });
+    expect(rows[0].getByText('Team 2')).toBeInTheDocument();
+    expect(rows[1].getByText(`Team ${from}`)).toBeInTheDocument();
+    // Only your own team is yours to change.
+    expect(rows[0].queryByRole('button')).not.toBeInTheDocument();
+
+    await user.click(rows[1].getByRole('button', { name: `Switch to team ${to}` }));
+
+    expect(onTeam).toHaveBeenCalledWith(to);
+  });
+});

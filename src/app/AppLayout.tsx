@@ -8,6 +8,7 @@ const PAGES = [
   { to: '/play', label: 'Play' },
   { to: '/daily', label: 'Daily' },
   { to: '/streak', label: 'Streak' },
+  { to: '/party', label: 'Party' },
   { to: '/leaderboards', label: 'Leaderboards' },
 ];
 
@@ -56,7 +57,7 @@ function MainNav() {
         id={linksId}
         role="list"
         className={cx(
-          'flex sm:items-center sm:gap-3 md:gap-5',
+          'flex sm:items-center sm:gap-2 md:gap-5',
           'max-sm:absolute max-sm:inset-x-0 max-sm:top-full max-sm:z-30 max-sm:flex-col',
           'max-sm:border-y max-sm:border-line max-sm:bg-surface max-sm:px-4 max-sm:py-2 max-sm:shadow-raised',
           !open && 'max-sm:hidden',
@@ -78,7 +79,9 @@ function MainNav() {
               data-testid="nav-profile"
               className={cx(NAV_LINK, 'max-sm:flex')}
             >
-              <span className="truncate sm:max-w-28 lg:max-w-none">{online.profile.nickname}</span>
+              <span className="truncate sm:max-w-16 md:max-w-28 lg:max-w-none">
+                {online.profile.nickname}
+              </span>
             </NavLink>
           </li>
         )}
@@ -87,7 +90,7 @@ function MainNav() {
   );
 }
 
-/** The chrome around every page except the game screen, which is full-bleed. */
+/** The chrome around every page except the game screen and a party's pages, which are full-bleed. */
 export function AppLayout() {
   return (
     <div className="flex min-h-dvh flex-col">

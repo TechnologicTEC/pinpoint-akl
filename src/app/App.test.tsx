@@ -5,6 +5,7 @@ import { ApiProvider } from '../api/context';
 import type { OnlineApi, Profile } from '../lib/onlineTypes';
 import { GameError } from '../lib/types';
 import { OnlineProvider } from '../online/OnlineProvider';
+import { PartyProvider } from '../party/context';
 import { fakeApi, fakeOnline } from '../test/helpers';
 import { App } from './App';
 
@@ -13,7 +14,9 @@ function renderAt(hash: string, online: OnlineApi | null = null) {
   return render(
     <ApiProvider api={fakeApi()}>
       <OnlineProvider api={online}>
-        <App />
+        <PartyProvider api={null}>
+          <App />
+        </PartyProvider>
       </OnlineProvider>
     </ApiProvider>,
   );
@@ -63,6 +66,16 @@ describe('App chrome', () => {
     expect(container).not.toBeEmptyDOMElement();
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Pinpoint AKL' })).not.toBeInTheDocument();
+  });
+
+  it('gives a party lobby a header of its own, outside the layout', () => {
+    renderAt('#/party/ABC234');
+    const header = within(screen.getByRole('banner'));
+    expect(header.getByRole('link', { name: 'Pinpoint AKL' })).toHaveAttribute('href', '#/');
+    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('about-link')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Party' })).toBeInTheDocument();
+    expect(document.title).toBe('Party | Pinpoint AKL');
   });
 });
 
@@ -120,13 +133,14 @@ describe('App features', () => {
     window.location.hash = '';
   });
 
-  it('links to Play, Daily, Streak and Leaderboards, in that order', () => {
+  it('links to Play, Daily, Streak, Party and Leaderboards, in that order', () => {
     renderAt('#/');
     const links = within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link');
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
       ['Play', '#/play'],
       ['Daily', '#/daily'],
       ['Streak', '#/streak'],
+      ['Party', '#/party'],
       ['Leaderboards', '#/leaderboards'],
     ]);
   });
@@ -166,6 +180,7 @@ describe('App features', () => {
     ['/daily', 'Daily challenge'],
     ['/c/abcd2345', 'Challenge'],
     ['/streak', 'Suburb Streak'],
+    ['/party', 'Party'],
     ['/leaderboards', 'Leaderboards'],
     ['/profile', 'Profile'],
     ['/profile/some-id', 'Profile'],
