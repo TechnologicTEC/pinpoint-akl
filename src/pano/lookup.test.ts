@@ -74,6 +74,13 @@ describe('lookupPanorama', () => {
     expect(lookup.SEED_RESOLVE_RADIUS_M).toBe(50);
   });
 
+  it('lookupPanorama passes radiusM to the request', async () => {
+    await lookup.lookupPanorama(service, seed, { radiusM: 25 });
+    expect(getPanorama.mock.calls).toEqual([
+      [{ location: seed, radius: 25, sources: ['google', 'outdoor'], preference: 'nearest' }],
+    ]);
+  });
+
   it('looks a panorama ID up by that ID alone', async () => {
     getPanorama.mockResolvedValue(found({ pano: 'abc' }));
     expect(await outcomeOf({ panoId: 'abc' })).toBe('abc');

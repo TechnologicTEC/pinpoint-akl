@@ -3,6 +3,9 @@ import { config } from '../app/config';
 import type { PanoViewProps } from '../lib/types';
 import { MockPano } from './MockPano';
 
+// eslint-disable-next-line react-refresh/only-export-components -- this is the module's front door
+export { createVerifier } from './verify';
+
 // Loaded on demand so a build without a Google key never fetches the Google loader.
 const GooglePano = lazy(() =>
   import('./GooglePano').then((module) => ({ default: module.GooglePano })),
