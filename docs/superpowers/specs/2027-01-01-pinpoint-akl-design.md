@@ -1,6 +1,6 @@
 # Pinpoint AKL: design
 
-Date: 2027-01-01. Status: awaiting owner review.
+Date: 2027-01-01. Status: approved by the owner; amended the same day after the research in "Platform rules" below.
 
 ## Intent
 
@@ -35,7 +35,7 @@ Paid subscriptions, native mobile apps, geography quizzes, tournament tooling, s
 - **Secrets.** The Google key lives only in GitHub Actions secrets and the built site. It is never pasted into chat or committed.
 - **Supabase dashboard settings the build cannot change:** anonymous sign-ins must be enabled and the Site URL set. The owner does both.
 - **Address.** The site lives at `https://<owner>.github.io/<repo>/` with no custom domain. The app uses relative asset paths, so only share links depend on the repo name; renaming the repo later breaks old links.
-- **Traffic assumption (builder's call).** Hobby scale, inside the free allowances. The panorama component creates one Street View object per page and reuses it across rounds to keep billable loads low. A Google key or quota failure is detected separately from a dead panorama: the player sees a "Street View is at its limit, back tomorrow" notice, no location is flagged stale, and a ranked match in which any player reports it is voided with no rating change.
+- **Traffic assumption (builder's call).** Hobby scale, inside the free allowances. Google bills one event for each Street View panorama object and each map object that shows imagery, and nothing more for walking, panning or changing panorama. So a game screen creates one panorama object, one guess map and one result map, keeps them mounted and hides rather than recreates them; the summary reuses the result map. Panoramas are created only on screens reached by a person's click. A key or billing failure (Google's `gm_authFailure` callback, or a lookup failing twice with an unknown error) is told apart from a dead panorama: the player sees a "Street View is at its limit right now" notice, no location is flagged stale, and a ranked match in which any player reports it is voided with no rating change. Running out of daily quota cannot be detected reliably (Google shows a degraded image without calling back), so the notice may not appear in that case.
 
 ## Approaches considered
 
@@ -63,7 +63,7 @@ Environment variables (all `VITE_`, all public by nature):
 | `VITE_MAPS_PROVIDER` | `google` or `mock` | `mock` when no Google key is set |
 | `VITE_GOOGLE_MAPS_API_KEY` | browser key, referrer-restricted | none |
 | `VITE_BACKEND` | `local` or `supabase` | `local` until Phase 2 ships |
-| `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | project address and publishable key | none |
+| `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | project address and publishable key (Phase 1 scaffolded the second as `VITE_SUPABASE_ANON_KEY`; Phase 2 renames it) | none |
 
 ## Core rules
 
@@ -92,10 +92,14 @@ A location belongs to every official map whose bounds contain it.
 
 ## Locations
 
-- **Seed set (Phase 1).** About 120 hand-picked street coordinates bundled with the client. With no panorama ID, the Google provider resolves each by position (nearest official outdoor panorama within 250 m, generous because the seeds are approximate) and reports the resolved position, which becomes the answer.
-- **Generated pool (Phase 2).** An owner-only page in the site (`/admin/pool`) samples random points inside the official map bounds, checks each with the Maps JavaScript API's Street View lookup (free, 50 m radius, outdoor, Google-owned imagery only) in the owner's browser, and saves verified `{lat, lng, pano_id}` rows to Supabase through an RPC that only a profile flagged `is_admin` may call. Target: at least 3,000 points, at least 150 per official map. The owner runs it once and again whenever the pool needs refreshing. The answers are never committed to the public repo, and no second secret is needed.
-- **Stale panoramas.** If a panorama fails to load, the client reports it; the server swaps in another location for that round and flags the bad one.
-- **Suburbs.** Polygons for Auckland suburbs, stored in PostGIS for lookups and shipped to the client as a simplified static GeoJSON for drawing. Data source is open: try openly licensed sources reachable from the build environment; otherwise ask the owner to allow one data host; otherwise fall back to Auckland's 21 local board areas.
+- **The game's locations are its own coordinates.** Every location is a point sampled along a public road centreline from open road data (Overture Maps transportation segments, derived from OpenStreetMap, ODbL), tagged with its road name, suburb and the official maps that contain it.
+- **Nothing Google returns is stored except panorama IDs.** Google's terms give no right to keep the coordinates the Street View service returns; its Street View policies do allow keeping panorama IDs. Positions returned by Google are used in memory only and never written to storage, the database or logs.
+- **Scoring uses the game's own coordinate.** Panoramas sit on the road a few metres from the centreline, so the 15 m perfect radius absorbs the difference. No backend ever accepts an answer position from the client.
+- **Seed set (Phase 1).** About 400 road-sampled points bundled with the client, built by a script in the repo from the road data and the suburb polygons. With no panorama ID, the Google provider looks up the nearest official panorama within 50 m of the seed and shows that panorama.
+- **Candidate pool (Phase 2).** About 20,000 road-sampled candidates loaded into Supabase. An owner-only page in the site (`/admin/pool`) checks candidates in the owner's browser with the Maps JavaScript API's free Street View lookup (official Google outdoor panorama within 25 m, Google copyright, at least one link to a neighbouring panorama) and saves each candidate's panorama ID and a verified flag through an RPC that only a profile flagged `is_admin` may call. Server games draw only verified locations; an official map becomes available on the server once it has at least 150 verified. The panorama IDs are never committed to the public repo.
+- **Stale panoramas.** If a panorama fails to load, the client reports it; the backend swaps in another location for that round and flags the bad one for re-checking.
+- **Suburbs.** LINZ "NZ Suburbs and Localities" (CC BY 4.0), taken from the current monthly mirror published as GitHub release assets by `jxeeno/anz-admin-pmtiles` (release tag pinned), clipped to the All Auckland bounds and simplified at 5 m: 284 features (202 suburbs, 33 localities, 49 islands) with official macronised names. Stored in PostGIS for lookups and shipped to the client as a static GeoJSON of about 1.3 MB for drawing. The layer's `additional_name` field supplies everyday aliases (Newton is Auckland Central, Balmoral is Mount Eden). A point in no polygon (bridges, foreshore) takes the nearest polygon within 150 m; beyond that it has no suburb and is not used for suburb modes.
+- **Credits shown in the site:** "Contains data sourced from the LINZ Data Service licensed for reuse under CC BY 4.0 (simplified)" and "Road data © OpenStreetMap contributors, via Overture Maps Foundation, ODbL".
 
 ## Client architecture
 
@@ -113,9 +117,10 @@ interface PanoViewProps {
   target: PanoTarget;
   heading?: number;
   movement: Movement;
-  onReady?: (resolved: LatLng | null) => void; // null when the provider hides the position
-  onError?: (error: Error) => void;
+  onReady?: () => void;                          // the panorama is showing
+  onError?: (error: Error) => void;              // a PanoError: 'not_found' or 'provider_down'
   resetSignal?: number;                          // a change returns the view to its start
+  northSignal?: number;                          // a change turns the view to face north
   onHeadingChange?: (heading: number) => void;   // for the compass
 }
 interface GuessMapProps {
@@ -130,7 +135,7 @@ interface ResultMapProps {
 }
 ```
 
-`PanoView`, `GuessMap` and `ResultMap` are exported from `src/pano` and `src/map` and pick the Google or mock implementation at runtime. Mock panorama: a generated placeholder that shows the target. Mock map: a plain rectangle where a click maps linearly to a position inside the bounds.
+`PanoView`, `GuessMap` and `ResultMap` are exported from `src/pano` and `src/map` and pick the Google or mock implementation at runtime. Mock panorama: a generated placeholder that shows the target. The Google panorama component never hands a position to the rest of the app. Mock map: a plain rectangle where a click maps linearly to a position inside the bounds.
 
 **Backend seam** (`VITE_BACKEND`):
 
@@ -150,8 +155,7 @@ interface GameApi {
   startGame(mapSlug: string, settings: GameSettings, challengeSlug?: string): Promise<GameHandle>;
   getGame(gameId: string): Promise<GameHandle & { status: 'active' | 'finished' }>;
   getRound(gameId: string): Promise<RoundInfo>;          // current unanswered round
-  submitGuess(gameId: string, roundNo: number, guess: LatLng | null,
-              resolvedActual?: LatLng): Promise<GuessResult>; // resolvedActual is honoured only by the local backend
+  submitGuess(gameId: string, roundNo: number, guess: LatLng | null): Promise<GuessResult>;
   reportBadLocation(gameId: string, roundNo: number): Promise<RoundInfo>; // swaps in another location
   getSummary(gameId: string): Promise<GameSummary>;
 }
@@ -161,15 +165,17 @@ Failures are a `GameError` with a `code`: `unknown_map`, `unknown_game`, `invali
 
 `localApi` runs entirely in the browser on the seed set and saves games to `localStorage` so a refresh resumes the game. `supabaseApi` (Phase 2) calls the RPCs below. Solo screens only ever talk to `GameApi`.
 
-**Routes:** `/` home, `/play` map and settings picker, `/game/:gameId`, `/daily`, `/c/:slug` challenge, `/streak`, `/leaderboards`, `/profile/:id?`, `/party` create or join, `/party/:code` lobby and match, `/ranked`, `/maps`, `/maps/new`, `/maps/:id/edit`, `/explore`.
+**Keys during a round:** Space or Enter presses the main button (guess, then next), R returns to the start, N faces north. Checkpoint and undo-move keys arrive in Phase 4.
+
+**Routes:** `/about` credits and terms, `/` home, `/play` map and settings picker, `/game/:gameId`, `/daily`, `/c/:slug` challenge, `/streak`, `/leaderboards`, `/profile/:id?`, `/party` create or join, `/party/:code` lobby and match, `/ranked`, `/maps`, `/maps/new`, `/maps/:id/edit`, `/explore`.
 
 **Visual identity.** Original, designed during Phase 1 with the frontend-design skill: a harbour-at-dusk palette (deep navy and teal, a pōhutukawa-red accent, warm sand neutrals), tokens in `src/ui/theme.css`, te reo place names used where they are the common name. The game screen is a full-bleed panorama with a small map that grows on hover or tap; the layout must be designed for this game rather than borrowed.
 
 ## Server design (Phase 2 onward)
 
-Supabase Postgres with PostGIS. Row-level security is on for every table. Clients read nothing directly except published `maps`, public `profiles` fields and suburb names. Every write and every game read goes through `SECURITY DEFINER` functions with `search_path = ''`, executable by `authenticated` only. Every visitor is signed in anonymously on first load; a trigger creates their `profiles` row with a generated nickname.
+Supabase Postgres with PostGIS (installed in the `extensions` schema). Tables and the functions holding the rules live in a private `app` schema that the Data API does not expose; row-level security is on for every table, with no policies. The API surface is a set of thin `SECURITY INVOKER` functions in `public` that call `SECURITY DEFINER` functions in `app` (each with `search_path = ''`, every PostGIS function and operator schema-qualified). Execute is revoked from `public` and `anon` and granted to `authenticated` explicitly, and functions are changed with `create or replace` so grants are never silently reset. Clients use only RPCs, sign-in and Realtime; they never read a table. Every visitor is signed in anonymously on first load; a trigger creates their `profiles` row with a generated nickname.
 
-**Accounts (builder's call, owner may override).** Guest accounts are the default and are enough for every feature; a guest's progress lives in that browser. Phase 2 adds an optional "keep my progress" upgrade that links the guest to Google sign-in, which the owner enables with an OAuth client in the Supabase dashboard. Email sign-in is not offered because Supabase's built-in mailer is too limited without a custom mail service. "Signed-in player" elsewhere in this document means any player, guest or linked.
+**Accounts (builder's call, owner may override).** Guest accounts are the default and are enough for every feature; a guest's progress lives in that browser. Phase 2 adds an optional "keep my progress" upgrade that links the guest to Google sign-in, which the owner enables with an OAuth client in the Supabase dashboard. Email sign-in is not offered because Supabase's built-in mailer is too limited without a custom mail service. "Signed-in player" elsewhere in this document means any player, guest or linked. If the Google identity already belongs to another account, the player is offered to switch to that account instead; accounts are not merged. A scheduled job deletes guest accounts that have been idle for 90 days and never finished a game.
 
 **Tables.** `profiles(id, nickname, avatar, xp, rating, best_streak, created_at)`; `maps(id, slug, name, description, kind official|community, owner, bounds, scale_m, published, location_count, plays, likes)`; `locations(id, lat, lng, pano_id, heading, suburb_id, source, stale)`; `map_locations(map_id, location_id)`; `suburbs(id, name, local_board, geom)`; `games(id, player_id, map_id, mode classic|daily|challenge|streak, settings, challenge_id, status, total_score, current_round, created_at, finished_at)`; `game_rounds(game_id, round_no, location_id, started_at, guess_lat, guess_lng, guess_suburb_id, distance_m, score, guessed_at)`; `challenges(id, slug, creator, map_id, settings, location_ids, daily_date)`; `lobbies`, `lobby_players`, `matches`, `match_rounds`, `match_guesses`; `ranked_queue`, `rating_history`; `badges`, `profile_badges`; `explorer_progress(player_id, suburb_id, best_score)`; `map_likes`; `friendships`.
 
@@ -185,7 +191,7 @@ Supabase Postgres with PostGIS. Row-level security is on for every table. Client
 
 **Live multiplayer.** A lobby has a 6-character join code (letters and digits without `0 O 1 I`), a host, a mode, a map and settings. RPCs: `create_lobby`, `join_lobby(code)`, `leave_lobby`, `update_lobby` (host), `set_ready`, `set_team`, `start_match` (host), `get_lobby_state`, `get_match_state`, `match_guess(match_id, lat, lng)`, `match_tick(match_id)`, `send_reaction`, `rematch`.
 
-- **Notify, then fetch.** Every state-changing RPC calls `realtime.send` on the topic `lobby:<lobby id>` with a version number. Clients then call `get_lobby_state` or `get_match_state`, which return a snapshot safe for that player: during guessing it shows who has guessed but not where; after the round it shows every pin and the answer. Clients also refetch every 5 seconds as a fallback, and use Realtime presence for online dots.
+- **Notify, then fetch.** Every state-changing RPC calls `realtime.send` (from inside its definer function, because a failed send only raises a warning) on the private topic `lobby:<lobby id>` with a version number. A select policy on `realtime.messages` admits only members of that lobby, through a definer helper in `app`; an insert policy limited to presence lets members track presence; clients cannot broadcast. Sends are transactional, so a failed RPC notifies nobody. Clients then call `get_lobby_state` or `get_match_state`, which return a snapshot safe for that player: during guessing it shows who has guessed but not where; after the round it shows every pin and the answer. Clients also refetch every 5 seconds as a fallback, and use Realtime presence for online dots.
 - **Ticks.** `match_tick` is idempotent and callable by any player in the match. If the guessing phase is over (everyone still in has guessed, or the deadline passed) it resolves the round and starts an 8-second results phase; if the results phase is over it starts the next round or finishes the match. Clients call it when their local timer hits a deadline.
 - **A player who disconnects** simply stops guessing and scores 0 for each round; the host role passes to the longest-present player if the host leaves the lobby.
 
@@ -205,12 +211,31 @@ Modes (names are ours):
 
 **Friends.** Request by nickname, accept or decline, list friends, invite a friend to a lobby.
 
+## Platform rules
+
+Verified on 2027-01-01 by research with an independent check of each claim. They bind every phase.
+
+**Google Maps Platform**
+- Load with `@googlemaps/js-api-loader` version 2 (`setOptions`, `importLibrary`; the old `Loader` class throws). Libraries: `maps`, `streetView`, `marker`. Markers are the classic `google.maps.Marker` (deprecated, no removal date), which needs no map ID.
+- Look up panoramas with `sources: ['google', 'outdoor']`, then accept a result only if its copyright is Google's and it has at least one link. `outdoor` alone lets through photo spheres and indoor imagery. Never give the viewer a bare position: look up, then show by panorama ID.
+- A lookup that returns an unknown error is retried twice (it is also what a network blip looks like) before it counts as the provider being down. After `gm_authFailure` the API's methods do nothing, so calls are guarded.
+- The guess map never offers Street View. Google's logo, copyright and terms links always stay visible; the address overlay and road labels are turned off, which the API allows.
+- The site carries an About page stating that it uses Google Maps Platform and that using it is subject to Google's Terms of Service and Privacy Policy, with links. The site is for a general audience and is not directed at children.
+- Billing: 5,000 panorama objects and 10,000 map objects are free each month; the key is restricted to the site's address and to the Maps JavaScript API. Usage caps are set per day on the Maps JavaScript API quota once the owner's billing account allows it (a free-trial account cannot change quotas and cannot be charged).
+
+**Supabase**
+- Use the publishable key. Sign every visitor in anonymously: anonymous users get the `authenticated` role with an `is_anonymous` claim, and unsigned Realtime connections are cut after 24 hours.
+- Anonymous sign-ins are limited to 30 an hour per address by default; the owner raises this in the dashboard. There is no automatic clean-up of guest accounts, hence the scheduled purge.
+- Realtime on the free plan: 200 connections, 100 messages a second and 2 million a month, counting one per receiving client. Messages stay in the database for 72 hours.
+- A free project pauses after about a week without activity. The site must keep working without the server (solo play falls back to the in-browser backend with a notice), and a daily scheduled health check calls a cheap RPC.
+- The built-in mailer sends two emails an hour to team members only, so the game has no email features.
+
 ## Phases
 
 Each phase ends with passing tests and a deploy to the live site.
 
-1. **Solo core.** Scaffold, CI and deploy; core rules; seed set; `localApi`; providers (Google and mock); game screen; home and play picker; visual identity.
-2. **Accounts and shared play.** Supabase project, schema, RPCs, `supabaseApi`; generated pool and suburbs; saved games, leaderboards, daily, challenge links, Suburb Streak, profiles, XP, badges.
+1. **Solo core.** Scaffold, CI and deploy; core rules; road-sampled seed set; `localApi`; providers (Google and mock); game screen; home and play picker; visual identity; about and credits page.
+2. **Accounts and shared play.** Supabase project, schema, RPCs, `supabaseApi`; candidate pool, owner-only verification page and suburbs; saved games, leaderboards, daily, challenge links, Suburb Streak, profiles, XP, badges.
 3. **Live multiplayer.** Lobbies and the five modes, reactions, reconnect.
 4. **Competitive and creation.** Ranked duels, map maker, explorer medals, friends, phone layout, accessibility and polish.
 
@@ -221,7 +246,7 @@ Component breakdown inside each feature, exact copy, badge art, animation, SQL i
 ## Verification
 
 - Unit tests for distance, scoring, seeded random, the game state machine and mode rules, with a fixture table that the TypeScript and SQL scoring functions must both reproduce.
-- Integration scripts that drive the RPCs with simulated anonymous players: a solo game, a challenge, a duel to completion, a four-player Last One Standing match, a ranked match with rating change. These run against a local Supabase stack (Supabase CLI and Docker) in the build container and in CI, never against the live project, so real leaderboards stay clean. The live project gets migrations and a read-only smoke check.
+- Integration scripts that drive the RPCs with simulated anonymous players: a solo game, a challenge, a duel to completion, a four-player Last One Standing match, a ranked match with rating change. These run against the real Supabase CLI local stack (in the build container through a private Docker daemon pulling from Docker Hub; in CI on the runner's Docker), never against the live project, so real leaderboards stay clean. Most tests drive Postgres directly as the `authenticator` role, setting the role and JWT claims per transaction; a few go through `supabase-js` end to end for sign-in, RPC and Realtime. Every broadcast has a test that asserts on `realtime.messages` or on a subscriber. The live project gets migrations and a read-only smoke check.
 - Supabase security and performance advisors clean after each migration.
 - Playwright on mock providers: a full solo game, a two-browser duel, a party lobby, at desktop and phone sizes.
 - The owner plays one real game with Street View on the live site after adding the Google key.
