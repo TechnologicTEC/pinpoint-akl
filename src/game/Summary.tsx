@@ -8,7 +8,17 @@ import { Alert, Button } from '../ui';
 import { Roadside } from './Roadside';
 import { Sign } from './Sign';
 
-type SummaryProps = { summary: GameSummary; playAgainRef: Ref<HTMLButtonElement> };
+type SummaryProps = {
+  summary: GameSummary;
+  /** For the main way on: Play again, or the link to how everyone did. */
+  playAgainRef: Ref<HTMLElement>;
+};
+
+/** Where everyone's results are. A daily or a challenge can only be played once. */
+function resultsPath({ mode, challengeSlug }: GameSummary): string | null {
+  if (mode === 'daily') return '/daily';
+  return mode === 'challenge' && challengeSlug ? `/c/${challengeSlug}` : null;
+}
 
 /**
  * The finished game, on a distance sign with a line for each round. It must unmount when the
@@ -17,6 +27,7 @@ type SummaryProps = { summary: GameSummary; playAgainRef: Ref<HTMLButtonElement>
 export function Summary({ summary, playAgainRef }: SummaryProps) {
   const { map, settings, rounds, totalScore, xpGained, newBadges = [] } = summary;
   const { start, starting, error } = useStartGame();
+  const results = resultsPath(summary);
 
   return (
     <Roadside
@@ -88,16 +99,27 @@ export function Summary({ summary, playAgainRef }: SummaryProps) {
       )}
       {error && <Alert className="mt-3">{error}</Alert>}
       <div className="mt-4 flex items-center gap-6">
-        <Button
-          ref={playAgainRef}
-          size="lg"
-          data-testid="play-again"
-          className="flex-1"
-          busy={starting}
-          onClick={() => start(map.slug, settings)}
-        >
-          {starting ? 'Starting…' : 'Play again'}
-        </Button>
+        {results ? (
+          <Link
+            ref={playAgainRef as Ref<HTMLAnchorElement>}
+            to={results}
+            data-testid="summary-results"
+            className="inline-flex min-h-14 flex-1 items-center justify-center rounded-control bg-accent px-5 text-center text-lg font-bold text-on-accent no-underline transition-colors duration-150 hover:bg-accent-hover active:bg-accent-pressed"
+          >
+            See how everyone did
+          </Link>
+        ) : (
+          <Button
+            ref={playAgainRef as Ref<HTMLButtonElement>}
+            size="lg"
+            data-testid="play-again"
+            className="flex-1"
+            busy={starting}
+            onClick={() => start(map.slug, settings)}
+          >
+            {starting ? 'Starting…' : 'Play again'}
+          </Button>
+        )}
         <Link
           to="/play"
           state={{ mapSlug: map.slug, settings }}

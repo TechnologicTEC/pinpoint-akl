@@ -334,6 +334,30 @@ describe('PlayPage', () => {
     expect(screen.queryByText(LOCAL_NOTE)).not.toBeInTheDocument();
   });
 
+  it('challenges a friend to the chosen map and settings, only where the map is online', async () => {
+    const getProfile = vi.fn().mockResolvedValue({ nickname: 'Tūī' } as Profile);
+    const createChallenge = vi.fn().mockResolvedValue({ slug: 'abcd2345' });
+    const { user } = renderPlay(
+      { listMaps: async () => mixedMaps },
+      fakeOnline({ getProfile, createChallenge }),
+    );
+    await screen.findByTestId('challenge-create');
+
+    await user.click(card('west'));
+    expect(screen.queryByTestId('challenge-create')).not.toBeInTheDocument();
+
+    await user.click(card('city-centre'));
+    await user.click(movement('nmpz'));
+    await user.selectOptions(screen.getByTestId('timer-select'), '30');
+    await user.click(screen.getByTestId('challenge-create'));
+
+    expect(createChallenge).toHaveBeenCalledWith('city-centre', {
+      movement: 'nmpz',
+      timeLimitS: 30,
+      rounds: 5,
+    });
+  });
+
   it('starts with the map and settings it was sent with', async () => {
     const { api, router, user } = renderPlay();
     const settings = { movement: 'nomove', timeLimitS: 120, rounds: 5 } as const;

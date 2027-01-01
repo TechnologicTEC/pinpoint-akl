@@ -862,6 +862,31 @@ describe('GameScreen: after the game', () => {
     expect(summary.queryByRole('list', { name: 'New badges' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['daily', 'dayy2345', '/daily'],
+    ['challenge', 'abcd2345', '/c/abcd2345'],
+  ] as const)(
+    'the summary of a %s game links to how everyone did, in place of Play again',
+    async (mode, challengeSlug, path) => {
+      const summary = await openSummary({ mode, challengeSlug });
+
+      const link = summary.getByTestId('summary-results');
+      expect(link).toHaveAccessibleName('See how everyone did');
+      expect(link).toHaveAttribute('href', path);
+      expect(summary.queryByTestId('play-again')).not.toBeInTheDocument();
+      expect(summary.getByTestId('change-map')).toBeInTheDocument();
+      // It takes the place of Play again for the keyboard too.
+      await waitFor(() => expect(link).toHaveFocus());
+    },
+  );
+
+  it('the summary of a classic server game still offers Play again', async () => {
+    const summary = await openSummary({ mode: 'classic', challengeSlug: null });
+
+    expect(summary.getByTestId('play-again')).toBeInTheDocument();
+    expect(summary.queryByTestId('summary-results')).not.toBeInTheDocument();
+  });
+
   it('the summary of a local game shows neither', async () => {
     const summary = await openSummary();
 

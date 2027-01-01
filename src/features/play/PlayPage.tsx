@@ -3,6 +3,7 @@ import { useLocation } from 'react-router';
 import { DEFAULT_SETTINGS, type GameSettings, type Movement } from '../../lib/types';
 import { useOnline } from '../../online/OnlineProvider';
 import { Alert, Button, Card, SegmentedControl, Select, type SegmentedOption } from '../../ui';
+import { ChallengeButton } from '../challenge/ChallengeButton';
 import { MapCard } from './MapCard';
 import { useMaps } from './useMaps';
 import { DEFAULT_MAP_SLUG, useStartGame } from './useStartGame';
@@ -57,6 +58,7 @@ export function PlayPage() {
   const online = useOnline().status === 'online';
 
   const selected = maps.find((map) => map.slug === chosenSlug) ?? maps[0];
+  const chosenSettings = { movement, timeLimitS, rounds: DEFAULT_SETTINGS.rounds };
 
   return (
     <div className="shell pt-8 pb-16 sm:pt-12">
@@ -163,15 +165,17 @@ export function PlayPage() {
               disabled={!selected}
               busy={starting}
               onClick={() => {
-                if (selected) {
-                  start(selected.slug, { movement, timeLimitS, rounds: DEFAULT_SETTINGS.rounds });
-                }
+                if (selected) start(selected.slug, chosenSettings);
               }}
             >
               {starting ? 'Starting…' : 'Start game'}
             </Button>
             {error && <Alert className="mt-4">{error}</Alert>}
           </div>
+          {/* Below the start button, and outside the part of it that sticks. */}
+          {selected && (
+            <ChallengeButton map={selected} settings={chosenSettings} className="lg:mt-3" />
+          )}
         </Card>
       </div>
     </div>
