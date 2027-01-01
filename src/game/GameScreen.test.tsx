@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { StrictMode } from 'react';
+import { StrictMode, useEffect } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../api/context';
@@ -10,10 +10,12 @@ import { createRng } from '../lib/rng';
 import { formatScore } from '../lib/format';
 import {
   DEFAULT_SETTINGS,
+  PanoError,
   type GameApi,
   type GameSettings,
   type GuessResult,
   type PanoTarget,
+  type PanoViewProps,
   type RoundInfo,
 } from '../lib/types';
 import { deferred } from '../test/helpers';
@@ -21,6 +23,25 @@ import { compassPoint } from './bearing';
 import { GameScreen } from './GameScreen';
 
 vi.mock('../app/config', () => ({ config: { mapsProvider: 'mock', googleMapsApiKey: null } }));
+
+// The sample panorama, with a way to report an error at a moment of the test's choosing: Google's
+// script can fail to load long after the round that asked for it.
+const panorama = vi.hoisted(() => ({
+  fail: (error: Error): void => {
+    throw error; // replaced as the panorama mounts
+  },
+}));
+vi.mock('../pano', async (importOriginal) => {
+  const { PanoView } = await importOriginal<typeof import('../pano')>();
+  return {
+    PanoView: (props: PanoViewProps) => {
+      useEffect(() => {
+        panorama.fail = (error) => props.onError?.(error);
+      });
+      return <PanoView {...props} />;
+    },
+  };
+});
 
 const LIMIT_MESSAGE = 'Street View is at its limit right now. Try again tomorrow.';
 const LOADING = 'Finding your street…';
@@ -421,6 +442,154 @@ describe('GameScreen: panorama failures', () => {
     expect(within(error).getByText(LIMIT_MESSAGE)).toBeInTheDocument();
     expect(api.reportBadLocation).not.toHaveBeenCalled();
   });
+
+  const providerDown = () => act(() => panorama.fail(new PanoError('provider_down')));
+
+  async function expectLimitNotice(api: GameApi) {
+    const error = await screen.findByTestId('game-error');
+    expect(within(error).getByText(LIMIT_MESSAGE)).toBeInTheDocument();
+    expect(api.reportBadLocation).not.toHaveBeenCalled();
+  }
+
+  it('remembers a failure during the result until the next round needs the panorama', async () => {
+    const { api } = await play();
+    await answerRound();
+    providerDown();
+    expect(screen.getByTestId('round-result')).toBeInTheDocument();
+    expect(screen.queryByTestId('game-error')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('next-button'));
+    await expectLimitNotice(api);
+  });
+
+  it('remembers a failure while the guess is being submitted', async () => {
+    const api = createApi();
+    const answer = deferred<GuessResult>();
+    const { gameId } = await play({}, { ...api, submitGuess: () => answer.promise });
+    placePin();
+    fireEvent.click(guessButton());
+    providerDown();
+    await act(async () => answer.resolve(await api.submitGuess(gameId, 1, NO_GUESS)));
+    expect(screen.getByTestId('round-result')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('next-button'));
+    await expectLimitNotice(api);
+  });
+
+  it('still shows the summary after a failure, and stops at the next game', async () => {
+    const { api } = await play();
+    for (let roundNo = 1; roundNo <= 5; roundNo += 1) {
+      if (roundNo > 1) await nextRound(roundNo);
+      await answerRound();
+    }
+    providerDown();
+    fireEvent.click(screen.getByTestId('next-button'));
+    await screen.findByTestId('summary');
+    providerDown();
+    expect(screen.getByTestId('summary')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('play-again'));
+    await expectLimitNotice(api);
+  });
+
+  it('forgets a missing panorama that is reported during the result', async () => {
+    const { api } = await play();
+    await answerRound();
+    act(() => panorama.fail(new PanoError('not_found')));
+
+    await nextRound(2);
+    expect(screen.queryByTestId('game-error')).not.toBeInTheDocument();
+    expect(api.reportBadLocation).not.toHaveBeenCalled();
+  });
+});
+
+describe('GameScreen: leaving', () => {
+  const ask = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByTestId('leave-game'));
+
+  function expectDismissed() {
+    expect(screen.queryByTestId('leave-confirm')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('leave-cancel')).not.toBeInTheDocument();
+    expect(screen.getByTestId('leave-game')).toBeInTheDocument();
+    expect(screen.getByTestId('hud-round')).toHaveTextContent('Round 1 of 5');
+  }
+
+  it.each(['move', 'nomove', 'nmpz'] as const)('asks before it leaves, in %s', async (movement) => {
+    const { router, gameId, user } = await play({ movement });
+    expect(screen.queryByTestId('leave-confirm')).not.toBeInTheDocument();
+    expect(screen.getByTestId('leave-game')).toHaveAccessibleName('Leave game');
+
+    await ask(user);
+    expect(screen.getByRole('group', { name: 'Leave this game?' })).toContainElement(
+      screen.getByTestId('leave-cancel'),
+    );
+    expect(router.state.location.pathname).toBe(`/game/${gameId}`);
+
+    await user.click(screen.getByTestId('leave-confirm'));
+    expect(router.state.location.pathname).toBe('/');
+  });
+
+  it('carries on with the round after "Keep playing"', async () => {
+    const { user } = await play();
+    await ask(user);
+    await user.click(screen.getByTestId('leave-cancel'));
+
+    expectDismissed();
+    await answerRound();
+  });
+
+  it('carries on with the round after Escape, wherever the focus is', async () => {
+    const { user } = await play();
+    await ask(user);
+    await user.keyboard('{Escape}');
+    expectDismissed();
+
+    await ask(user);
+    act(() => screen.getByTestId('mock-map').focus());
+    await user.keyboard('{Escape}');
+    expectDismissed();
+    expect(screen.getByTestId('mock-map')).toHaveFocus();
+    await answerRound();
+  });
+
+  it.each(['{Enter}', ' '])('works from the keyboard with %j', async (key) => {
+    const { router, user } = await play();
+    act(() => screen.getByTestId('leave-game').focus());
+    await user.keyboard(key);
+    expect(screen.getByTestId('leave-cancel')).toHaveFocus();
+
+    await user.keyboard(key);
+    expectDismissed();
+    expect(screen.getByTestId('leave-game')).toHaveFocus();
+
+    await user.keyboard(key);
+    act(() => screen.getByTestId('leave-confirm').focus());
+    await user.keyboard(key);
+    expect(router.state.location.pathname).toBe('/');
+  });
+
+  it('is not confirmed by Space or Enter from elsewhere', async () => {
+    const { router, gameId, user } = await play();
+    await ask(user);
+    for (const target of [document.body, screen.getByTestId('mock-map')]) {
+      press(' ', {}, target);
+      press('Enter', {}, target);
+    }
+
+    expect(router.state.location.pathname).toBe(`/game/${gameId}`);
+    expect(screen.getByTestId('hud-round')).toHaveTextContent('Round 1 of 5');
+  });
+
+  it('is not confirmed by the second click of a double click, nor dismissed by a held Enter', async () => {
+    const { router, gameId, user } = await play();
+    await ask(user);
+
+    fireEvent.click(screen.getByTestId('leave-confirm'), { detail: 2 });
+    expect(router.state.location.pathname).toBe(`/game/${gameId}`);
+    // fireEvent returns false when the default action, the press, was prevented.
+    expect(press('Enter', { repeat: true }, screen.getByTestId('leave-cancel'))).toBe(false);
+    expect(press('Enter', {}, screen.getByTestId('leave-cancel'))).toBe(true);
+  });
 });
 
 describe('GameScreen: other ways in', () => {
@@ -603,6 +772,8 @@ describe('GameScreen: view controls', () => {
     press('n', { repeat: true });
     press('Enter', { repeat: true });
     press('Enter', { ctrlKey: true });
+    press(' ', { shiftKey: true });
+    press('R', { shiftKey: true });
     expect([signal('reset'), signal('north')]).toEqual(before);
     expect(screen.queryByTestId('round-result')).not.toBeInTheDocument();
     expect(guessButton()).toBeEnabled();
@@ -634,9 +805,53 @@ describe('GameScreen: main button', () => {
   it('is left alone when the key belongs to another control', async () => {
     const { api } = await play();
     placePin();
-    for (const id of ['compass', 'return-to-start', 'mock-map', 'mock-pano', 'guess-button']) {
+    for (const id of ['compass', 'return-to-start', 'leave-game', 'guess-button']) {
       press('Enter', {}, screen.getByTestId(id));
       press(' ', {}, screen.getByTestId(id));
+    }
+    await act(async () => {});
+    expect(api.submitGuess).not.toHaveBeenCalled();
+  });
+
+  /** Puts an element inside one of the views, as Google does, and gives it the key. */
+  function pressInside(view: string, html: string, key: string) {
+    const holder = document.createElement('div');
+    holder.innerHTML = html;
+    screen.getByTestId(view).append(holder);
+    press(key, {}, holder.firstElementChild!);
+    holder.remove();
+  }
+
+  it.each([
+    ['mock-map', ' '],
+    ['mock-map', 'Enter'],
+    ['mock-pano', ' '],
+    ['mock-pano', 'Enter'],
+  ])('is pressed from a plain element inside %s by %j', async (view, key) => {
+    const { api } = await play();
+    placePin();
+    pressInside(view, '<div tabindex="0"></div>', key);
+
+    expect(await screen.findByTestId('round-result')).toBeInTheDocument();
+    expect(api.submitGuess).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    '<button></button>',
+    '<a href="#terms"></a>',
+    '<input>',
+    '<select></select>',
+    '<textarea></textarea>',
+    '<summary></summary>',
+    '<div role="button"></div>',
+    '<div role="link"></div>',
+    '<div contenteditable="true"></div>',
+  ])('leaves the key to %s inside a view', async (html) => {
+    const { api } = await play();
+    placePin();
+    for (const view of ['mock-map', 'mock-pano']) {
+      pressInside(view, html, ' ');
+      pressInside(view, html, 'Enter');
     }
     await act(async () => {});
     expect(api.submitGuess).not.toHaveBeenCalled();

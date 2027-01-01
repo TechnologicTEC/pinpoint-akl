@@ -1,7 +1,10 @@
 import { useEffect, useEffectEvent } from 'react';
 
-// Whatever answers to keys itself: our controls, and the maps and the panorama.
-const OWN_KEYS = 'button, a, input, select, textarea, [data-own-keys]';
+// Whatever Space or Enter would press or type in, ours or Google's. The maps and the panorama
+// themselves are not among them: a click that places the pin leaves the focus on the map.
+const INTERACTIVE =
+  'button, a[href], input, select, textarea, summary, [role="button"], [role="link"], ' +
+  '[contenteditable]:not([contenteditable="false"])';
 
 type GameKeys = {
   /** The one button that moves the game on from here, if there is one. */
@@ -14,7 +17,7 @@ type GameKeys = {
 /** Space or Enter presses the main button, R returns to the start and N faces north. */
 export function useGameKeys({ mainButton, returnToStart, faceNorth }: GameKeys) {
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
     const target = event.target instanceof Element ? event.target : null;
     const isPress = event.key === 'Enter' || event.key === ' ';
 
@@ -24,7 +27,7 @@ export function useGameKeys({ mainButton, returnToStart, faceNorth }: GameKeys) 
       return;
     }
     if (isPress) {
-      if (target?.closest(OWN_KEYS)) return;
+      if (target?.matches(INTERACTIVE)) return;
       event.preventDefault(); // Space would scroll the page
       mainButton()?.click();
       return;

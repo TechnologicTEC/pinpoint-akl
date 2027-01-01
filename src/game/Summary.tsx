@@ -64,7 +64,7 @@ export function Summary({ summary, playAgainRef }: SummaryProps) {
           {formatScore(totalScore)}
         </span>{' '}
         <span className="ml-1 text-lg text-ink-muted">
-          out of {formatScore(rounds.length * MAX_ROUND_SCORE)}
+          / {formatScore(rounds.length * MAX_ROUND_SCORE)}
         </span>
       </p>
       {error && <Alert className="mt-3">{error}</Alert>}
