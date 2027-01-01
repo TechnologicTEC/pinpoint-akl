@@ -100,6 +100,19 @@ class FakePolyline {
   }
 }
 
+class FakePolygon {
+  static instances: FakePolygon[] = [];
+  map: FakeMap | null;
+  setMap = vi.fn((map: FakeMap | null) => {
+    this.map = map;
+  });
+
+  constructor(public options: google.maps.PolygonOptions) {
+    this.map = (options.map as FakeMap | null | undefined) ?? null;
+    FakePolygon.instances.push(this);
+  }
+}
+
 class FakePoint {
   constructor(
     public x: number,
@@ -148,6 +161,10 @@ function shownLines() {
   return FakePolyline.instances.filter((line) => line.map !== null);
 }
 
+function shownAreas() {
+  return FakePolygon.instances.filter((area) => area.map !== null);
+}
+
 function guessProps(overrides: Partial<GuessMapProps> = {}): GuessMapProps {
   return { bounds, guess: null, onGuessChange: vi.fn(), ...overrides };
 }
@@ -159,8 +176,11 @@ async function renderGuessMap(overrides: Partial<GuessMapProps> = {}) {
   return { props, ...view };
 }
 
-async function renderResultMap(rounds: ResultMapProps['rounds']) {
-  const view = render(<GoogleResultMap bounds={bounds} rounds={rounds} />);
+async function renderResultMap(
+  rounds: ResultMapProps['rounds'],
+  areas?: ResultMapProps['areas'],
+) {
+  const view = render(<GoogleResultMap bounds={bounds} rounds={rounds} areas={areas} />);
   await waitFor(() => expect(FakeMap.instances).toHaveLength(1));
   return view;
 }
@@ -169,6 +189,7 @@ beforeEach(() => {
   FakeMap.instances = [];
   FakeMarker.instances = [];
   FakePolyline.instances = [];
+  FakePolygon.instances = [];
   FakeResizeObserver.instances = [];
   clearInstanceListeners.mockReset();
   trigger.mockReset();
@@ -183,6 +204,7 @@ beforeEach(() => {
       Map: FakeMap,
       Marker: FakeMarker,
       Polyline: FakePolyline,
+      Polygon: FakePolygon,
       Point: FakePoint,
       event: { clearInstanceListeners, trigger },
     },
@@ -548,11 +570,63 @@ describe('GoogleResultMap', () => {
     expect(map().fitBounds).toHaveBeenCalledTimes(2);
   });
 
+  const outline = [
+    { lat: -36.8, lng: 174.6 },
+    { lat: -36.8, lng: 174.95 },
+    { lat: -36.92, lng: 174.95 },
+  ];
+  const hole = [
+    { lat: -36.82, lng: 174.9 },
+    { lat: -36.84, lng: 174.94 },
+    { lat: -36.82, lng: 174.94 },
+  ];
+
+  it('draws one shape per area, that no click lands on, under the lines', async () => {
+    await renderResultMap(
+      [first],
+      [{ paths: [outline, hole] }, { paths: [hole], color: '#2b7a78' }],
+    );
+
+    expect(shownAreas().map((area) => area.options.paths)).toEqual([[outline, hole], [hole]]);
+    for (const { map: on, options } of shownAreas()) {
+      expect(on).toBe(map());
+      expect(options.clickable).toBe(false);
+      expect(options.zIndex).toBeLessThan(shownLines()[0].options.zIndex!);
+    }
+    expect(shownAreas()[1].options).toMatchObject({
+      fillColor: '#2b7a78',
+      strokeColor: '#2b7a78',
+    });
+  });
+
+  it('fits the areas as well as the pins', async () => {
+    await renderResultMap([first], [{ paths: [outline] }]);
+
+    const [frame] = map().fitBounds.mock.calls[0];
+    expect(frame).toEqual({ south: -36.92, west: 174.6, north: -36.8, east: 174.95 });
+  });
+
+  it('removes the last areas when they change, and redraws nothing when they do not', async () => {
+    const { rerender } = await renderResultMap([first], [{ paths: [outline] }]);
+    rerender(
+      <GoogleResultMap bounds={bounds} rounds={[first]} areas={[{ paths: [[...outline]] }]} />,
+    );
+    expect(FakePolygon.instances).toHaveLength(1);
+
+    rerender(<GoogleResultMap bounds={bounds} rounds={[first]} areas={[{ paths: [hole] }]} />);
+    expect(shownAreas().map((area) => area.options.paths)).toEqual([[hole]]);
+
+    rerender(<GoogleResultMap bounds={bounds} rounds={[first]} />);
+    expect(shownAreas()).toHaveLength(0);
+    expect(FakeMap.instances).toHaveLength(1);
+  });
+
   it('removes what it drew on unmount', async () => {
-    const { unmount } = await renderResultMap([first, third]);
+    const { unmount } = await renderResultMap([first, third], [{ paths: [outline] }]);
     const built = map();
     unmount();
 
+    expect(shownAreas()).toHaveLength(0);
     expect(shownMarkers()).toHaveLength(0);
     expect(shownLines()).toHaveLength(0);
     expect(clearInstanceListeners).toHaveBeenCalledWith(built);

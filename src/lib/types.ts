@@ -26,6 +26,8 @@ export interface GuessMapProps {
 export interface ResultMapProps {
   bounds: Bounds;
   rounds: { actual: LatLng; guess: LatLng | null; label?: string; color?: string }[];
+  // Outlines, drawn filled. A ring inside another is a hole.
+  areas?: { paths: LatLng[][]; color?: string }[];
 }
 
 export type GameSettings = { movement: Movement; timeLimitS: number | null; rounds: number };
@@ -79,6 +81,8 @@ export type GameSummary = {
   rounds: GuessResult[];
   finishedAt: string;
   // Only the server says these.
+  mode?: GameMode;
+  challengeSlug?: string | null;
   xpGained?: number;
   newBadges?: Badge[];
   streak?: number | null; // null unless it was a streak game

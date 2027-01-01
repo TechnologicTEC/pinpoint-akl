@@ -1,6 +1,9 @@
 import { useState } from 'react';
-import { DEFAULT_SETTINGS, type Movement } from '../../lib/types';
+import { useLocation } from 'react-router';
+import { DEFAULT_SETTINGS, type GameSettings, type Movement } from '../../lib/types';
+import { useOnline } from '../../online/OnlineProvider';
 import { Alert, Button, Card, SegmentedControl, Select, type SegmentedOption } from '../../ui';
+import { ChallengeButton } from '../challenge/ChallengeButton';
 import { MapCard } from './MapCard';
 import { useMaps } from './useMaps';
 import { DEFAULT_MAP_SLUG, useStartGame } from './useStartGame';
@@ -26,14 +29,36 @@ const TIMER_OPTIONS = [
   { seconds: 300, label: '5 min' },
 ];
 
+/**
+ * The choices above, plus the time limit the page was sent with when it is not one of them (the
+ * daily's is 180 s). A select with no option for its value shows the first one instead.
+ */
+function timerOptionsWith(sent: number | null) {
+  if (sent === null || TIMER_OPTIONS.some(({ seconds }) => seconds === sent)) return TIMER_OPTIONS;
+  const label = sent % 60 === 0 ? `${sent / 60} min` : `${sent} s`;
+  return [...TIMER_OPTIONS, { seconds: sent, label }].sort(
+    (a, b) => (a.seconds ?? 0) - (b.seconds ?? 0),
+  );
+}
+
+/** What a link to this page may say to have chosen already, in the router's state. */
+type Preset = { mapSlug?: string; settings?: GameSettings } | null;
+
 export function PlayPage() {
   const { loading, failed, maps, retry } = useMaps();
   const { start, starting, error } = useStartGame();
-  const [chosenSlug, setChosenSlug] = useState(DEFAULT_MAP_SLUG);
-  const [movement, setMovement] = useState<Movement>(DEFAULT_SETTINGS.movement);
-  const [timeLimitS, setTimeLimitS] = useState<number | null>(DEFAULT_SETTINGS.timeLimitS);
+  const preset = useLocation().state as Preset;
+  const settings = preset?.settings ?? DEFAULT_SETTINGS;
+  const [chosenSlug, setChosenSlug] = useState(preset?.mapSlug ?? DEFAULT_MAP_SLUG);
+  const [movement, setMovement] = useState<Movement>(settings.movement);
+  const [timeLimitS, setTimeLimitS] = useState<number | null>(settings.timeLimitS);
+  // Settled on arrival, like the choice itself.
+  const [timerOptions] = useState(() => timerOptionsWith(settings.timeLimitS));
+  // Only with a server are there leaderboards for a map to be missing from.
+  const online = useOnline().status === 'online';
 
   const selected = maps.find((map) => map.slug === chosenSlug) ?? maps[0];
+  const chosenSettings = { movement, timeLimitS, rounds: DEFAULT_SETTINGS.rounds };
 
   return (
     <div className="shell pt-8 pb-16 sm:pt-12">
@@ -75,6 +100,7 @@ export function PlayPage() {
                   key={map.slug}
                   map={map}
                   selected={map === selected}
+                  localOnly={online && !map.online}
                   onSelect={() => setChosenSlug(map.slug)}
                 />
               ))}
@@ -123,7 +149,7 @@ export function PlayPage() {
                 setTimeLimitS(event.target.value === TIMER_OFF ? null : Number(event.target.value))
               }
             >
-              {TIMER_OPTIONS.map(({ seconds, label }) => (
+              {timerOptions.map(({ seconds, label }) => (
                 <option key={label} value={seconds ?? TIMER_OFF}>
                   {label}
                 </option>
@@ -139,15 +165,17 @@ export function PlayPage() {
               disabled={!selected}
               busy={starting}
               onClick={() => {
-                if (selected) {
-                  start(selected.slug, { movement, timeLimitS, rounds: DEFAULT_SETTINGS.rounds });
-                }
+                if (selected) start(selected.slug, chosenSettings);
               }}
             >
               {starting ? 'Starting…' : 'Start game'}
             </Button>
             {error && <Alert className="mt-4">{error}</Alert>}
           </div>
+          {/* Below the start button, and outside the part of it that sticks. */}
+          {selected && (
+            <ChallengeButton map={selected} settings={chosenSettings} className="lg:mt-3" />
+          )}
         </Card>
       </div>
     </div>

@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../../api/context';
+import type { OnlineApi, Profile } from '../../lib/onlineTypes';
 import {
   DEFAULT_SETTINGS,
   GameError,
@@ -10,12 +11,15 @@ import {
   type GameHandle,
   type MapInfo,
 } from '../../lib/types';
-import { deferred, fakeApi, TEST_MAPS } from '../../test/helpers';
+import { OnlineProvider } from '../../online/OnlineProvider';
+import { deferred, fakeApi, fakeOnline, TEST_MAPS } from '../../test/helpers';
 import PlayPage from './PlayPage';
 
 const started: GameHandle = { gameId: 'g-7', map: TEST_MAPS[0], settings: DEFAULT_SETTINGS };
 
-function renderPlay(overrides: Partial<GameApi> = {}) {
+const LOCAL_NOTE = 'Not on the leaderboards yet. This game stays in this browser.';
+
+function renderPlay(overrides: Partial<GameApi> = {}, online: OnlineApi | null = null) {
   const api = fakeApi({
     listMaps: vi.fn<GameApi['listMaps']>().mockResolvedValue(TEST_MAPS),
     startGame: vi.fn<GameApi['startGame']>().mockResolvedValue(started),
@@ -23,6 +27,7 @@ function renderPlay(overrides: Partial<GameApi> = {}) {
   });
   const router = createMemoryRouter(
     [
+      { path: '/', element: <h1>Home page</h1> },
       { path: '/play', element: <PlayPage /> },
       { path: '/game/:gameId', element: <h1>Game screen</h1> },
     ],
@@ -30,7 +35,9 @@ function renderPlay(overrides: Partial<GameApi> = {}) {
   );
   render(
     <ApiProvider api={api}>
-      <RouterProvider router={router} />
+      <OnlineProvider api={online}>
+        <RouterProvider router={router} />
+      </OnlineProvider>
     </ApiProvider>,
   );
   return { api, router, user: userEvent.setup() };
@@ -100,7 +107,7 @@ describe('PlayPage', () => {
 
     expect(card('west')).toHaveAttribute('aria-pressed', 'true');
     await user.click(screen.getByTestId('start-game'));
-    expect(api.startGame).toHaveBeenCalledWith('west', DEFAULT_SETTINGS);
+    expect(api.startGame).toHaveBeenCalledWith('west', DEFAULT_SETTINGS, undefined);
   });
 
   it('starts a default game when nothing is changed', async () => {
@@ -109,7 +116,7 @@ describe('PlayPage', () => {
 
     await user.click(screen.getByTestId('start-game'));
 
-    expect(api.startGame).toHaveBeenCalledWith('auckland', DEFAULT_SETTINGS);
+    expect(api.startGame).toHaveBeenCalledWith('auckland', DEFAULT_SETTINGS, undefined);
     await waitFor(() => expect(router.state.location.pathname).toBe('/game/g-7'));
   });
 
@@ -129,11 +136,11 @@ describe('PlayPage', () => {
     await user.click(screen.getByTestId('start-game'));
 
     expect(api.startGame).toHaveBeenCalledTimes(1);
-    expect(api.startGame).toHaveBeenCalledWith('west', {
-      movement: 'nomove',
-      timeLimitS: 60,
-      rounds: 5,
-    });
+    expect(api.startGame).toHaveBeenCalledWith(
+      'west',
+      { movement: 'nomove', timeLimitS: 60, rounds: 5 },
+      undefined,
+    );
     expect(await screen.findByRole('heading', { name: 'Game screen' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/game/g-7');
   });
@@ -156,7 +163,7 @@ describe('PlayPage', () => {
     await user.selectOptions(timer, '300');
     await user.selectOptions(timer, 'off');
     await user.click(screen.getByTestId('start-game'));
-    expect(api.startGame).toHaveBeenCalledWith('auckland', DEFAULT_SETTINGS);
+    expect(api.startGame).toHaveBeenCalledWith('auckland', DEFAULT_SETTINGS, undefined);
   });
 
   it('explains the selected movement option in one line', async () => {
@@ -289,10 +296,118 @@ describe('PlayPage', () => {
 
     screen.getByTestId('start-game').focus();
     await user.keyboard('{Enter}');
-    expect(api.startGame).toHaveBeenCalledWith('south', {
+    expect(api.startGame).toHaveBeenCalledWith(
+      'south',
+      { movement: 'nmpz', timeLimitS: null, rounds: 5 },
+      undefined,
+    );
+  });
+
+  // All Auckland and City Centre are on the server; the rest are not.
+  const mixedMaps = TEST_MAPS.map((map, index) => ({ ...map, online: index < 2 }));
+
+  it('the picker notes under a map that is not online: "Not on the leaderboards yet. This game stays in this browser."', async () => {
+    const getProfile = vi.fn().mockResolvedValue({ nickname: 'Tūī' } as Profile);
+    renderPlay({ listMaps: async () => mixedMaps }, fakeOnline({ getProfile }));
+    await screen.findByTestId('map-card-auckland');
+
+    await waitFor(() => expect(screen.getAllByText(LOCAL_NOTE)).toHaveLength(6));
+    for (const map of mixedMaps) {
+      const note = within(card(map.slug)).queryByText(LOCAL_NOTE);
+      if (map.online) expect(note).not.toBeInTheDocument();
+      else expect(note).toBeInTheDocument();
+    }
+  });
+
+  it.each([
+    ['there is no server', null],
+    [
+      'the server cannot be reached',
+      fakeOnline({ getProfile: () => Promise.reject(new GameError('server_unavailable')) }),
+    ],
+    ['the server has not answered yet', fakeOnline({ getProfile: () => new Promise(() => {}) })],
+  ])('notes nothing under the maps while %s', async (_when, online) => {
+    renderPlay({ listMaps: async () => mixedMaps }, online);
+    await screen.findByTestId('map-card-auckland');
+    await act(async () => {});
+
+    expect(screen.queryByText(LOCAL_NOTE)).not.toBeInTheDocument();
+  });
+
+  it('challenges a friend to the chosen map and settings, only where the map is online', async () => {
+    const getProfile = vi.fn().mockResolvedValue({ nickname: 'Tūī' } as Profile);
+    const createChallenge = vi.fn().mockResolvedValue({ slug: 'abcd2345' });
+    const { user } = renderPlay(
+      { listMaps: async () => mixedMaps },
+      fakeOnline({ getProfile, createChallenge }),
+    );
+    await screen.findByTestId('challenge-create');
+
+    await user.click(card('west'));
+    expect(screen.queryByTestId('challenge-create')).not.toBeInTheDocument();
+
+    await user.click(card('city-centre'));
+    await user.click(movement('nmpz'));
+    await user.selectOptions(screen.getByTestId('timer-select'), '30');
+    await user.click(screen.getByTestId('challenge-create'));
+
+    expect(createChallenge).toHaveBeenCalledWith('city-centre', {
       movement: 'nmpz',
-      timeLimitS: null,
+      timeLimitS: 30,
       rounds: 5,
     });
+  });
+
+  it('starts with the map and settings it was sent with', async () => {
+    const { api, router, user } = renderPlay();
+    const settings = { movement: 'nomove', timeLimitS: 120, rounds: 5 } as const;
+    await act(() => router.navigate('/'));
+    await act(() => router.navigate('/play', { state: { mapSlug: 'east', settings } }));
+    await screen.findByTestId('map-card-east');
+
+    expect(card('east')).toHaveAttribute('aria-pressed', 'true');
+    expect(movement('nomove')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('timer-select')).toHaveDisplayValue('2 min');
+
+    await user.click(screen.getByTestId('start-game'));
+    expect(api.startGame).toHaveBeenCalledWith('east', settings, undefined);
+  });
+
+  // The daily's limit is 180 s, and the server allows any from 10 to 600.
+  it.each([
+    [180, '3 min', ['Off', '30 s', '60 s', '2 min', '3 min', '5 min']],
+    [45, '45 s', ['Off', '30 s', '45 s', '60 s', '2 min', '5 min']],
+  ])('shows and keeps a sent time limit of %i s as "%s"', async (timeLimitS, label, labels) => {
+    const { api, router, user } = renderPlay();
+    const settings = { movement: 'move', timeLimitS, rounds: 5 } as const;
+    await act(() => router.navigate('/'));
+    await act(() => router.navigate('/play', { state: { mapSlug: 'east', settings } }));
+    await screen.findByTestId('map-card-east');
+    const timer = screen.getByTestId('timer-select');
+
+    // Coming to the page again, now with nothing sent, leaves the choice as it was.
+    await act(() => router.navigate('/play'));
+
+    expect(timer).toHaveDisplayValue(label);
+    const options = within(timer).getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual(labels);
+
+    await user.click(screen.getByTestId('start-game'));
+    expect(api.startGame).toHaveBeenCalledWith('east', settings, undefined);
+  });
+
+  it('a start that resolves after the player has left the page does not navigate', async () => {
+    const pending = deferred<GameHandle>();
+    const { router, user } = renderPlay({
+      startGame: vi.fn<GameApi['startGame']>().mockReturnValue(pending.promise),
+    });
+    await screen.findByTestId('map-card-auckland');
+    await user.click(screen.getByTestId('start-game'));
+
+    await act(() => router.navigate('/'));
+    await act(async () => pending.resolve(started));
+
+    expect(router.state.location.pathname).toBe('/');
+    expect(screen.getByRole('heading', { name: 'Home page' })).toBeInTheDocument();
   });
 });

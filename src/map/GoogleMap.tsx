@@ -15,6 +15,7 @@ import { isKeyRejected } from '../pano/lookup';
 const GUESS_COLOUR = '#d6453d';
 const ANSWER_COLOUR = '#0b1f3a';
 const OUTLINE = '#ffffff';
+const AREA_FILL_OPACITY = 0.2;
 
 const PAN_MARGIN = 0.25; // how far past the bounds the guess map pans, as a share of their size
 const RESULT_FIT_PADDING_PX = 48; // keeps the markers clear of the edges
@@ -42,6 +43,7 @@ const GUESS_MAP_OPTIONS: google.maps.MapOptions = { ...MAP_OPTIONS, gestureHandl
 const RESULT_MAP_OPTIONS: google.maps.MapOptions = { ...MAP_OPTIONS, maxZoom: RESULT_MAX_ZOOM };
 
 type Rounds = ResultMapProps['rounds'];
+type Areas = NonNullable<ResultMapProps['areas']>;
 type Status = 'loading' | 'ready' | 'failed';
 
 function padBounds({ south, west, north, east }: Bounds, share: number): Bounds {
@@ -50,10 +52,13 @@ function padBounds({ south, west, north, east }: Bounds, share: number): Bounds 
   return { south: south - lat, west: west - lng, north: north + lat, east: east + lng };
 }
 
-// The smallest box holding every answer and guess. A lone point has no extent, so it is
+// The smallest box holding every answer, guess and area. A lone point has no extent, so it is
 // framed with the whole map instead.
-function frameOf(bounds: Bounds, rounds: Rounds): Bounds {
-  const points = rounds.flatMap(({ actual, guess }) => (guess ? [actual, guess] : [actual]));
+function frameOf(bounds: Bounds, rounds: Rounds, areas: Areas): Bounds {
+  const points = [
+    ...rounds.flatMap(({ actual, guess }) => (guess ? [actual, guess] : [actual])),
+    ...areas.flatMap(({ paths }) => paths.flat()),
+  ];
   if (points.length < 2) {
     points.push({ lat: bounds.south, lng: bounds.west }, { lat: bounds.north, lng: bounds.east });
   }
@@ -96,6 +101,25 @@ function markerLabel(text: string | undefined): google.maps.MarkerLabel | undefi
   return text ? { text, color: OUTLINE, fontSize: '11px', fontWeight: '700' } : undefined;
 }
 
+// An area's outline, filled. Google draws markers over shapes, and the zIndex puts the line between
+// a guess and its answer over the area too.
+function drawArea(
+  map: google.maps.Map,
+  { paths, color = ANSWER_COLOUR }: Areas[number],
+): google.maps.Polygon {
+  return new google.maps.Polygon({
+    map,
+    paths,
+    fillColor: color,
+    fillOpacity: AREA_FILL_OPACITY,
+    strokeColor: color,
+    strokeOpacity: 0.9,
+    strokeWeight: 2,
+    zIndex: 0,
+    clickable: false,
+  });
+}
+
 // The answer as a disc and the guess as a pin, joined by a line. The label sits on the guess,
 // or on the answer when there is no guess.
 function drawRound(
@@ -125,6 +149,7 @@ function drawRound(
       strokeColor: color,
       strokeOpacity: 0.9,
       strokeWeight: 3,
+      zIndex: 1,
       clickable: false,
     }),
   ];
@@ -313,19 +338,26 @@ export function GoogleGuessMap({ bounds, guess, onGuessChange, disabled = false 
   );
 }
 
-export function GoogleResultMap({ bounds, rounds }: ResultMapProps) {
+export function GoogleResultMap({ bounds, rounds, areas = [] }: ResultMapProps) {
   const { south, west, north, east } = bounds;
   const { containerRef, mapRef, status, fit } = useGoogleMap(RESULT_MAP_OPTIONS);
 
-  // The rounds array is usually rebuilt on every render, so the drawing follows its content.
-  const roundsKey = JSON.stringify(rounds);
-  const drawn = useMemo(() => JSON.parse(roundsKey) as Rounds, [roundsKey]);
+  // The arrays are usually rebuilt on every render, so the drawing follows their content.
+  const contentKey = JSON.stringify({ rounds, areas });
+  const drawn = useMemo(
+    () => JSON.parse(contentKey) as { rounds: Rounds; areas: Areas },
+    [contentKey],
+  );
 
   useEffect(() => {
     const map = mapRef.current;
     if (status !== 'ready' || !map) return;
-    const overlays = drawn.flatMap((round) => drawRound(map, round));
-    fit(frameOf({ south, west, north, east }, drawn), RESULT_FIT_PADDING_PX);
+    const overlays = [
+      ...drawn.areas.map((area) => drawArea(map, area)),
+      ...drawn.rounds.flatMap((round) => drawRound(map, round)),
+    ];
+    const frame = frameOf({ south, west, north, east }, drawn.rounds, drawn.areas);
+    fit(frame, RESULT_FIT_PADDING_PX);
     return () => overlays.forEach((overlay) => overlay.setMap(null));
   }, [status, mapRef, fit, drawn, south, west, north, east]);
 

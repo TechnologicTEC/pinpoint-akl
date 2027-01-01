@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { useApi } from '../api/context';
+import { UUID } from '../api/hybridApi';
 import { GameError, PanoError, type GameApi, type LatLng } from '../lib/types';
 import { soloReducer, type SoloEvent, type SoloState } from './soloMachine';
 
 const MAX_REPLACEMENTS = 3; // how many dead locations one round may swap out
 
 // A lost connection, a blocked script, a used-up quota and a rejected key all look alike from here.
-const PROVIDER_DOWN_MESSAGE =
+export const PROVIDER_DOWN_MESSAGE =
   'Street View isn’t available right now. Your game is saved: check your connection and reload ' +
   'the page to carry on. If that doesn’t help, try again tomorrow.';
 const UNKNOWN_GAME_MESSAGE =
   'This browser has no game at that address. A game stays in the browser it was started in.';
+// A UUID is the id of a game on the server, which only its own player may open.
+const NOT_YOUR_GAME_MESSAGE =
+  'That game belongs to another player or browser, so it can’t be opened here.';
+const SERVER_DOWN_MESSAGE =
+  'The game server can’t be reached. Your game is saved: reload the page to carry on.';
 const NO_STREET_MESSAGE =
   'Street View has nothing to show for this round. Start a new game, or try another map.';
 const UNEXPECTED_MESSAGE =
@@ -25,18 +31,26 @@ const PROVIDER_DOWN: Failure = {
   message: PROVIDER_DOWN_MESSAGE,
 };
 
-function failureFor(error: unknown): Failure {
-  const code = error instanceof GameError ? error.code : 'unexpected';
-  if (code === 'no_locations') return NO_STREET;
-  const message = code === 'unknown_game' ? UNKNOWN_GAME_MESSAGE : UNEXPECTED_MESSAGE;
-  return { type: 'FAILED', code, message };
+function messageFor(code: Failure['code'], gameId: string): string {
+  if (code === 'server_unavailable') return SERVER_DOWN_MESSAGE;
+  if (code !== 'unknown_game') return UNEXPECTED_MESSAGE;
+  return UUID.test(gameId) ? NOT_YOUR_GAME_MESSAGE : UNKNOWN_GAME_MESSAGE;
 }
 
-const isGameError = (error: unknown, ...codes: GameError['code'][]) =>
+export function failureFor(error: unknown, gameId: string): Failure {
+  const code = error instanceof GameError ? error.code : 'unexpected';
+  if (code === 'no_locations') return NO_STREET;
+  return { type: 'FAILED', code, message: messageFor(code, gameId) };
+}
+
+export const isGameError = (error: unknown, ...codes: GameError['code'][]) =>
   error instanceof GameError && codes.includes(error.code);
 
 /** Where the game stands: the round being played, or the summary once every round is answered. */
-async function loadGame(api: GameApi, gameId: string): Promise<SoloEvent> {
+export async function loadGame(
+  api: GameApi,
+  gameId: string,
+): Promise<Extract<SoloEvent, { type: 'ROUND_LOADED' | 'SUMMARY_LOADED' }>> {
   const { status, ...game } = await api.getGame(gameId);
   if (status === 'active') {
     try {
@@ -84,7 +98,7 @@ export function useSoloGame(gameId: string) {
       const ticket = {};
       inFlight.current = ticket;
       ask()
-        .catch(failureFor)
+        .catch((error: unknown) => failureFor(error, gameId))
         .then((event) => {
           if (inFlight.current !== ticket) return;
           inFlight.current = null;
@@ -95,11 +109,18 @@ export function useSoloGame(gameId: string) {
     [gameId],
   );
 
-  /** As `request`, for a round that may turn out to have been answered already, in another tab. */
-  const requestForRound = (ask: () => Promise<SoloEvent>) =>
+  /**
+   * As `request`, for a round that may turn out to have been answered already, in another tab.
+   * `onWrongRound` says what follows when the game has gone on to a later round.
+   */
+  const requestForRound = (
+    ask: () => Promise<SoloEvent>,
+    onWrongRound: () => Promise<SoloEvent> = () => loadGame(api, gameId),
+  ) =>
     request(() =>
       ask().catch((error: unknown) => {
-        if (isGameError(error, 'wrong_round', 'game_finished')) return loadGame(api, gameId);
+        if (isGameError(error, 'wrong_round')) return onWrongRound();
+        if (isGameError(error, 'game_finished')) return loadGame(api, gameId);
         throw error;
       }),
     );
@@ -116,19 +137,38 @@ export function useSoloGame(gameId: string) {
   }
 
   /** Submits the placed pin, or no guess when there is none. */
-  function submit() {
+  function sendGuess(onWrongRound?: () => Promise<SoloEvent>) {
     if (state.phase !== 'guessing' || inFlight.current) return;
     const { round, guess } = state;
     dispatch({ gameId, event: { type: 'SUBMIT_STARTED' } });
-    requestForRound(async () => ({
-      type: 'RESULT',
-      result: await api.submitGuess(gameId, round.roundNo, guess),
-    }));
+    requestForRound(
+      async () => ({
+        type: 'RESULT',
+        result: await api.submitGuess(gameId, round.roundNo, guess),
+      }),
+      onWrongRound,
+    );
   }
 
-  /** Goes on from a result to the next round or, after the last one, the summary. */
+  /** The player guesses. */
+  function submit() {
+    sendGuess();
+  }
+
+  /**
+   * The clock guesses. If another tab has answered the round, the player may well be over there,
+   * so the next round is not fetched: that would start its clock unseen.
+   */
+  function timeUp() {
+    sendGuess(async () => ({ type: 'ANSWERED_ELSEWHERE' }));
+  }
+
+  /**
+   * Goes on to the next round or, after the last one, the summary: from a result, or from a round
+   * answered in another tab.
+   */
   function next() {
-    if (state.phase !== 'result' || inFlight.current) return;
+    if ((state.phase !== 'result' && state.phase !== 'elsewhere') || inFlight.current) return;
     request(() => loadGame(api, gameId));
   }
 
@@ -165,5 +205,5 @@ export function useSoloGame(gameId: string) {
     }));
   }
 
-  return { state, moveGuess, submit, next, panoReady, panoFailed };
+  return { state, moveGuess, submit, timeUp, next, panoReady, panoFailed };
 }

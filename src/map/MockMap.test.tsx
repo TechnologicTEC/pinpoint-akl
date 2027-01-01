@@ -189,6 +189,37 @@ describe('MockResultMap', () => {
     expect(screen.getByTestId('result-guess')).toHaveStyle({ left: '100%', top: '0%' });
   });
 
+  it('draws one shape per area, under the markers', () => {
+    const square = [
+      { lat: -36.25, lng: 174.25 },
+      { lat: -36.25, lng: 174.5 },
+      { lat: -36.5, lng: 174.5 },
+    ];
+    const hole = square.map(({ lat, lng }) => ({ lat: lat - 0.01, lng: lng + 0.01 }));
+    render(
+      <MockResultMap
+        bounds={bounds}
+        rounds={rounds}
+        areas={[{ paths: [square, hole] }, { paths: [square], color: '#2b7a78' }]}
+      />,
+    );
+
+    const shapes = screen.getAllByTestId('map-area');
+    expect(shapes).toHaveLength(2);
+    expect(shapes[0].getAttribute('d')?.match(/M/g)).toHaveLength(2); // the outline and its hole
+    expect(shapes[0]).toHaveAttribute('fill-rule', 'evenodd');
+    expect(shapes[1]).toHaveAttribute('d', 'M25 25L50 25L50 50Z');
+    expect(shapes[1]).toHaveAttribute('fill', '#2b7a78');
+    expect(shapes[1]).toHaveAttribute('stroke', '#2b7a78');
+    const following = shapes[1].compareDocumentPosition(screen.getAllByTestId('result-round')[0]);
+    expect(following & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('draws no area unless it is given one', () => {
+    render(<MockResultMap bounds={bounds} rounds={rounds} />);
+    expect(screen.queryByTestId('map-area')).not.toBeInTheDocument();
+  });
+
   it('renders no rounds for an empty list', () => {
     render(<MockResultMap bounds={bounds} rounds={[]} />);
     expect(screen.queryByTestId('result-round')).not.toBeInTheDocument();

@@ -5,6 +5,7 @@ import { fractionToLatLng, latLngToFraction } from './project';
 const GUESS_COLOUR = '#d6453d';
 const ANSWER_COLOUR = '#0b1f3a';
 const OUTLINE = '#ffffff';
+const AREA_FILL_OPACITY = 0.3;
 const KEY_STEP = 0.05; // how far one arrow key moves the pin, as a share of the map
 
 // A teal rectangle under a faint grid, eight cells each way.
@@ -130,8 +131,36 @@ export function MockGuessMap({ bounds, guess, onGuessChange, disabled = false }:
   );
 }
 
-// Stands in for the result map: each round's answer, its guess and a line between them.
-export function MockResultMap({ bounds, rounds }: ResultMapProps) {
+type Area = NonNullable<ResultMapProps['areas']>[number];
+
+// An area's outline, filled. A ring inside another is a hole.
+function AreaShape({ bounds, area }: { bounds: Bounds; area: Area }) {
+  const { paths, color = ANSWER_COLOUR } = area;
+  const ring = (path: LatLng[]) => {
+    const points = path.map((position) => {
+      const { x, y } = placeOf(bounds, position);
+      return `${x * 100} ${y * 100}`;
+    });
+    return `M${points.join('L')}Z`;
+  };
+  return (
+    <path
+      data-testid="map-area"
+      d={paths.map(ring).join('')}
+      fill={color}
+      fillOpacity={AREA_FILL_OPACITY}
+      fillRule="evenodd"
+      stroke={color}
+      strokeWidth="2"
+      strokeLinejoin="round"
+      vectorEffect="non-scaling-stroke"
+    />
+  );
+}
+
+// Stands in for the result map: the areas, and over them each round's answer, its guess and a line
+// between them.
+export function MockResultMap({ bounds, rounds, areas = [] }: ResultMapProps) {
   return (
     <div
       data-testid="mock-result-map"
@@ -141,6 +170,18 @@ export function MockResultMap({ bounds, rounds }: ResultMapProps) {
       style={SURFACE}
     >
       <SampleTag />
+      {areas.length > 0 && (
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          className="absolute inset-0 h-full w-full"
+        >
+          {areas.map((area, index) => (
+            <AreaShape key={index} bounds={bounds} area={area} />
+          ))}
+        </svg>
+      )}
       {rounds.map(({ actual, guess, label, color = GUESS_COLOUR }, index) => {
         const answer = placeOf(bounds, actual);
         const pin = guess && placeOf(bounds, guess);

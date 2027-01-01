@@ -4,6 +4,7 @@ import type { GameSummary, GuessResult } from '../lib/types';
 import { bearingDeg, compassPoint } from './bearing';
 
 export const FINDING_STREET = 'Finding your street…';
+export const ANSWERED_ELSEWHERE = 'This round was answered in another tab';
 
 /** '3,412 points'. */
 export function formatPoints(score: number): string {

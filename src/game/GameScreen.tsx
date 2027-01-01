@@ -1,49 +1,98 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
+import type { StreakResult as StreakAnswer } from '../lib/onlineTypes';
 import type { GameHandle, ResultMapProps, RoundInfo } from '../lib/types';
 import { ResultMap } from '../map';
 import { PanoView } from '../pano';
 import { cx } from '../ui';
-import { GameErrorNotice } from './GameErrorNotice';
+import { ElsewhereNotice, GameErrorNotice } from './GameErrorNotice';
 import { GuessPanel } from './GuessPanel';
 import { Hud } from './Hud';
 import { LoadingCover } from './LoadingCover';
 import { RoundResult } from './RoundResult';
 import type { SoloState } from './soloMachine';
+import type { StreakState } from './streak/streakMachine';
+import { StreakResult } from './streak/StreakResult';
+import { StreakSummary } from './streak/StreakSummary';
+import { describeAnswer, describeEnding, NO_STREET } from './streak/streakText';
+import { useStreakGame } from './streak/useStreakGame';
 import { Summary } from './Summary';
-import { describeFinalScore, describeResult, FINDING_STREET } from './text';
+import { ANSWERED_ELSEWHERE, describeFinalScore, describeResult, FINDING_STREET } from './text';
 import { useGameKeys } from './useGameKeys';
 import { useSoloGame } from './useSoloGame';
 import { useStreetView } from './useStreetView';
 
 const NO_ROUNDS: ResultMapProps['rounds'] = [];
 
-function gameIn(state: SoloState): GameHandle | null {
-  if (state.phase === 'guessing' || state.phase === 'result') return state.game;
-  return state.phase === 'summary' ? state.summary : null;
+/** A solo game or a Suburb Streak. What they have in common goes by the same phase. */
+type PlayState = SoloState | StreakState;
+
+function gameIn(state: PlayState): GameHandle | null {
+  if (state.phase === 'summary') return state.summary;
+  return state.phase === 'loading' || state.phase === 'error' ? null : state.game;
 }
 
-function roundsToShow(state: SoloState): ResultMapProps['rounds'] {
-  if (state.phase === 'result') return [state.result];
-  if (state.phase !== 'summary') return NO_ROUNDS;
-  return state.summary.rounds.map(({ roundNo, actual, guess }) => ({
-    actual,
-    guess,
-    label: String(roundNo),
-  }));
+type Results = Pick<ResultMapProps, 'rounds' | 'areas'>;
+
+/** An answer in a streak, with the outline of the suburb the place was in. */
+function answerToShow(result: StreakAnswer): Results {
+  return { rounds: [result], areas: [{ paths: result.actualSuburb.paths }] };
+}
+
+/** What the result map draws. A streak shows only its latest answer. */
+function resultsToShow(state: PlayState): Results {
+  switch (state.phase) {
+    case 'result':
+      return { rounds: [state.result] };
+    case 'summary':
+      return {
+        rounds: state.summary.rounds.map(({ roundNo, actual, guess }) => ({
+          actual,
+          guess,
+          label: String(roundNo),
+        })),
+      };
+    case 'answered':
+      return answerToShow(state.result);
+    case 'ending':
+      if (state.result) return answerToShow(state.result);
+      // A summary has the places but not their suburbs.
+      return { rounds: state.summary?.rounds.slice(-1) ?? NO_ROUNDS };
+    default:
+      return { rounds: NO_ROUNDS };
+  }
 }
 
 /** What a screen reader is told as the game moves on. */
-function announcementFor(state: SoloState, timedOut: boolean): string | null {
-  // The wait is announced with its round, not in the loading phase before it. The status element
-  // is new then, and only a change to one that is already there is read out.
-  if (state.phase === 'guessing') return state.panoReady ? null : FINDING_STREET;
-  if (state.phase === 'result') return describeResult(state.result, timedOut);
-  return state.phase === 'summary' ? describeFinalScore(state.summary) : null;
+function announcementFor(state: PlayState, timedOut: boolean): string | null {
+  switch (state.phase) {
+    case 'guessing':
+      // The wait is announced with its round, not in the loading phase before it. The status
+      // element is new then, and only a change to one that is already there is read out.
+      if (hasNoStreet(state)) return NO_STREET;
+      return state.panoReady ? null : FINDING_STREET;
+    case 'result':
+      return describeResult(state.result, timedOut);
+    case 'elsewhere':
+      return ANSWERED_ELSEWHERE;
+    case 'summary':
+      return describeFinalScore(state.summary);
+    case 'answered':
+      return describeAnswer(state.result);
+    case 'ending':
+      return describeEnding(state.result, state.streak);
+    default:
+      return null;
+  }
+}
+
+/** Whether a streak has to be answered without a street to look at. */
+function hasNoStreet(state: PlayState): boolean {
+  return state.phase === 'guessing' && 'noStreet' in state && state.noStreet;
 }
 
 /**
- * A solo game, from the first street to the final score.
+ * A solo game or a Suburb Streak, from the first street to how it ended.
  *
  * Google bills each panorama and each map that is created, so the screen has one panorama, one
  * guess map and one result map. Each mounts when there is first something to show in it, and
@@ -53,9 +102,17 @@ function announcementFor(state: SoloState, timedOut: boolean): string | null {
 export function GameScreen() {
   const { gameId = '' } = useParams();
   const navigate = useNavigate();
-  const { state, moveGuess, submit, next, panoReady, panoFailed } = useSoloGame(gameId);
+  const solo = useSoloGame(gameId);
+  const streak = useStreakGame(gameId, solo.state);
+  // A streak has no clock and is never left waiting for another tab, so those are solo's alone.
+  const { moveGuess, submit, next, panoReady, panoFailed } = streak ?? solo;
+  const state: PlayState = streak?.state ?? solo.state;
   const guessing = state.phase === 'guessing' ? state : null;
-  const reviewing = state.phase === 'result' || state.phase === 'summary';
+  const reviewing =
+    state.phase === 'result' ||
+    state.phase === 'summary' ||
+    state.phase === 'answered' ||
+    state.phase === 'ending';
 
   const street = useStreetView(guessing?.round ?? null, {
     onReady: panoReady,
@@ -68,15 +125,17 @@ export function GameScreen() {
   if (currentGame && currentGame !== lastGame) setLastGame(currentGame);
   const game = currentGame ?? lastGame;
 
+  const noStreet = hasNoStreet(state);
+  const looking = guessing !== null && !noStreet;
   const movement = game?.settings.movement;
-  const returnToStart = guessing && movement === 'move' ? street.returnToStart : undefined;
-  const faceNorth = guessing && movement !== 'nmpz' ? street.faceNorth : undefined;
+  const returnToStart = looking && movement === 'move' ? street.returnToStart : undefined;
+  const faceNorth = looking && movement !== 'nmpz' ? street.faceNorth : undefined;
 
   // When the clock runs out the guess is made with whatever has been placed.
   const [expiredRound, setExpiredRound] = useState<RoundInfo | null>(null);
   const expire = useEffectEvent(() => {
     setExpiredRound(guessing?.round ?? null);
-    submit();
+    solo.timeUp();
   });
   const runningRound = guessing && !guessing.submitting ? guessing.round : null;
   useEffect(() => {
@@ -90,7 +149,7 @@ export function GameScreen() {
 
   const roundRef = useRef<HTMLHeadingElement>(null);
   const guessRef = useRef<HTMLButtonElement>(null);
-  const onwardRef = useRef<HTMLButtonElement>(null); // next round, or play again
+  const onwardRef = useRef<HTMLButtonElement>(null); // next round, continue or play again
   const homeRef = useRef<HTMLAnchorElement>(null);
 
   useGameKeys({
@@ -109,17 +168,20 @@ export function GameScreen() {
 
   return (
     <main className="relative isolate h-dvh overflow-hidden bg-page">
-      <h1 className="sr-only">{game ? `Solo game, ${game.map.name}` : 'Solo game'}</h1>
+      <h1 className="sr-only">
+        {game?.mode === 'streak' ? 'Suburb Streak' : 'Solo game'}
+        {game && `, ${game.map.name}`}
+      </h1>
       <p role="status" className="sr-only">
         {announcementFor(state, timedOut)}
       </p>
 
       {game && street.round && (
         <div
-          aria-hidden={!guessing || undefined}
-          inert={!guessing}
+          aria-hidden={!looking || undefined}
+          inert={!looking}
           // Isolated, so that nothing Google draws can rise above the signs and panels.
-          className={cx('absolute inset-0 isolate', !guessing && 'invisible')}
+          className={cx('absolute inset-0 isolate', !looking && 'invisible')}
         >
           <PanoView
             target={street.round.target}
@@ -133,12 +195,23 @@ export function GameScreen() {
           />
         </div>
       )}
-      <LoadingCover shown={phase === 'loading' || (guessing !== null && !guessing.panoReady)} />
+      <LoadingCover shown={phase === 'loading' || (looking && !guessing.panoReady)} />
+      {noStreet && (
+        // The status element says it to a screen reader.
+        <p
+          aria-hidden="true"
+          className="absolute inset-0 mx-auto grid max-w-sm place-items-center px-6 text-center text-lg font-bold"
+        >
+          {NO_STREET}
+        </p>
+      )}
 
       {guessing && (
         <Hud
           round={guessing.round}
           heading={street.heading}
+          // Every round before this one was answered right.
+          streak={streak ? guessing.round.roundNo - 1 : undefined}
           roundRef={roundRef}
           onFaceNorth={faceNorth}
           onReturnToStart={returnToStart}
@@ -179,13 +252,22 @@ export function GameScreen() {
             {state.phase === 'summary' && (
               <Summary summary={state.summary} playAgainRef={onwardRef} />
             )}
+            {state.phase === 'answered' && (
+              <StreakResult result={state.result} nextRef={onwardRef} onNext={next} />
+            )}
+            {state.phase === 'ending' && (
+              <StreakSummary ending={state} playAgainRef={onwardRef} />
+            )}
           </div>
           <div className="relative max-md:row-start-1">
-            <ResultMap bounds={game.map.bounds} rounds={roundsToShow(state)} />
+            <ResultMap bounds={game.map.bounds} {...resultsToShow(state)} />
           </div>
         </div>
       )}
 
+      {state.phase === 'elsewhere' && (
+        <ElsewhereNotice continueRef={onwardRef} onContinue={next} />
+      )}
       {state.phase === 'error' && <GameErrorNotice error={state} homeRef={homeRef} />}
     </main>
   );
