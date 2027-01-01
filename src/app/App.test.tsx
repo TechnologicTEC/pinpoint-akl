@@ -19,9 +19,11 @@ function renderAt(hash: string, online: OnlineApi | null = null) {
   );
 }
 
-// Only the nickname is read here.
+// Only the nickname is read here; the profile page also needs the XP and badges to draw.
 const signedIn = () =>
-  fakeOnline({ getProfile: () => Promise.resolve({ nickname: 'Tūī' } as Profile) });
+  fakeOnline({
+    getProfile: () => Promise.resolve({ nickname: 'Tūī', xp: 0, badges: [] } as unknown as Profile),
+  });
 
 describe('App routing', () => {
   afterEach(() => {
