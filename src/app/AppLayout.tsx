@@ -21,6 +21,13 @@ export function AppLayout() {
       <main className="flex flex-1 flex-col">
         <Outlet />
       </main>
+      <footer className="shrink-0 border-t border-line">
+        <div className="shell flex justify-end py-2 text-sm">
+          <Link to="/about" data-testid="about-link" className="rounded-sm px-1 py-2">
+            About and credits
+          </Link>
+        </div>
+      </footer>
     </div>
   );
 }
