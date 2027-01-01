@@ -58,7 +58,7 @@
 
 ## Execution Order
 
-Task 1 first. Then three tracks in parallel, each in its own worktree and touching only its own files: **Track A** Tasks 2 → 3 → 4, **Track B** Tasks 5 → 6, **Track C** Task 7. Then Tasks 10, 11 and 12, added after the research recorded in the spec's "Platform rules", again in parallel worktrees. Task 8 after they merge. Task 9 last.
+Task 1 first. Then three tracks in parallel, each in its own worktree and touching only its own files: **Track A** Tasks 2 → 3 → 4, **Track B** Tasks 5 → 6, **Track C** Task 7. Then Tasks 10, 11 and 12, added after the research recorded in the spec's "Platform rules", again in parallel worktrees. Then Task 8 and Task 13 (corrections to Task 10's sampling rules found in its review) in parallel. Task 9 last.
 
 ---
 
@@ -535,3 +535,26 @@ Content, in our own words: what the game is; that it uses Google Maps Platform a
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `npm test -- src/features/about src/app`. Expected: PASS.
 - [ ] **Step 5: Commit** `add about and credits page`.
+
+### Task 13: Seed sampling corrections
+
+**Files:**
+- Modify: `scripts/data/build_seeds.py`, `scripts/data/fetch_overture.py`, `scripts/data/README.md`, `src/data/seedLocations.ts` (regenerated), `src/data/seedLocations.test.ts`
+
+**Interfaces:**
+- Consumes: the data pipeline from Task 10.
+- Produces: a regenerated `SEED_LOCATIONS` of the same type.
+
+These rules replace the matching rules of Task 10:
+
+- **One-way roads stay.** Overture records a one-way street as an access restriction that denies one heading. Drop a segment only when a restriction denies general traffic in both directions (access type `denied` with no heading condition, and either no mode condition or one that includes motor vehicles), or limits the road to private, customer, destination, delivery, farm or forestry use. A restriction that applies to one heading only, or only to another mode such as buses or heavy vehicles, does not drop the segment.
+- **Roads under construction are dropped.**
+- **Quotas,** in the same filling order: `city-centre` 40, `waiheke` 30, `east` 60, `north-shore` 85, `west` 85, `south` 95, `central` 110, then 60 more inside `auckland` outside the seven regional maps.
+- **Robust count.** The random seed stays a named constant. The generator must produce at least 430 seeds for every random seed from 0 to 19, so a rebuild does not depend on one lucky value.
+- Columns that are fetched but never read are removed from the fetch.
+
+- [ ] **Step 1: Update the tests** in `seedLocations.test.ts`: `SEED_LOCATIONS.length >= 430`; minimums `city-centre` 30, `central` 95, `north-shore` 70, `west` 70, `south` 80, `east` 45, `waiheke` 22; at least 60 seeds lie inside `central` and outside `city-centre`. Everything else stays.
+- [ ] **Step 2: Run** `npm test -- src/data`. Expected: FAIL on the new counts.
+- [ ] **Step 3: Change the scripts and regenerate.** Report how many segments and kilometres each drop rule removes before and after, the seed counts for random seeds 0 to 19, and the per-map counts of the committed file.
+- [ ] **Step 4: Run** `npm test -- src/data`. Expected: PASS.
+- [ ] **Step 5: Commit** `keep one-way roads and rebalance seed quotas`.
