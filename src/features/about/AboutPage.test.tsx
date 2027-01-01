@@ -2,14 +2,15 @@ import { render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ApiProvider } from '../../api/context';
 import { App } from '../../app/App';
+import type { OnlineApi } from '../../lib/onlineTypes';
 import { OnlineProvider } from '../../online/OnlineProvider';
-import { fakeApi, TEST_MAPS } from '../../test/helpers';
+import { fakeApi, fakeOnline, TEST_MAPS } from '../../test/helpers';
 
-function renderAt(hash: string) {
+function renderAt(hash: string, online: OnlineApi | null = null) {
   window.location.hash = hash;
   return render(
     <ApiProvider api={fakeApi({ listMaps: () => Promise.resolve(TEST_MAPS) })}>
-      <OnlineProvider api={null}>
+      <OnlineProvider api={online}>
         <App />
       </OnlineProvider>
     </ApiProvider>,
@@ -51,7 +52,20 @@ describe('AboutPage', () => {
     const page = screen.getByTestId('about-page');
     expect(page).toHaveTextContent('Google Maps Platform');
     expect(page).toHaveTextContent(/general audience and is not directed at children/);
-    expect(page).toHaveTextContent(/Solo games are stored only in this browser/);
+    expect(page).toHaveTextContent(/Games are stored only in this browser/);
+    expect(page).not.toHaveTextContent(/guest account/);
+  });
+
+  it('with a server, says what it keeps about a visitor and which games stay in the browser', () => {
+    renderAt('#/about', fakeOnline({ getProfile: () => new Promise(() => {}) }));
+
+    const page = screen.getByTestId('about-page');
+    expect(page).toHaveTextContent(/guest account/);
+    expect(page).toHaveTextContent(/your nickname, your games with every guess and score/);
+    expect(page).toHaveTextContent(/Other players can see your nickname/);
+    expect(page).toHaveTextContent(/Clearing your browser data does not delete what the server keeps/);
+    expect(page).toHaveTextContent(/games on a map that isn’t online yet/i);
+    expect(page).not.toHaveTextContent(/stored only in this browser/);
   });
 
   it.each([

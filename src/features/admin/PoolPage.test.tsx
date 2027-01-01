@@ -12,6 +12,12 @@ import { PoolPage } from './PoolPage';
 const verify = vi.hoisted(() => vi.fn<(point: LatLng) => Promise<string | null>>());
 vi.mock('../../pano', () => ({ createVerifier: async () => verify }));
 
+const config = vi.hoisted(() => ({ mapsProvider: 'mock', supabaseUrl: '' }));
+vi.mock('../../app/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../app/config')>()),
+  config,
+}));
+
 const player = { nickname: 'Tūī', isAdmin: false } as Profile;
 const owner = { ...player, isAdmin: true };
 
@@ -49,6 +55,7 @@ const startButton = () => screen.findByTestId('pool-start');
 const fetched = vi.fn<(url: string | URL) => Promise<Response>>();
 
 beforeEach(() => {
+  Object.assign(config, { mapsProvider: 'mock', supabaseUrl: 'http://127.0.0.1:54321' });
   verify.mockReset().mockResolvedValue('pano');
   fetched
     .mockReset()
@@ -125,6 +132,21 @@ describe('PoolPage', () => {
     ]);
     expect(adminLoadSuburbs.mock.calls.flatMap(([sent]) => sent)).toEqual(features);
     expect(screen.queryByRole('button', { name: 'Load suburbs' })).not.toBeInTheDocument();
+    expect(await startButton()).toBeEnabled();
+  });
+
+  test('a copy of the site without a Google key cannot fill a real server with made-up places', async () => {
+    config.supabaseUrl = 'https://abcdefgh.supabase.co';
+    renderPage();
+
+    expect(await startButton()).toBeDisabled();
+    expect(await startButton()).toHaveAccessibleDescription(/no Google key/);
+  });
+
+  test('a copy of the site with a Google key can fill a real server', async () => {
+    Object.assign(config, { mapsProvider: 'google', supabaseUrl: 'https://abcdefgh.supabase.co' });
+    renderPage();
+
     expect(await startButton()).toBeEnabled();
   });
 

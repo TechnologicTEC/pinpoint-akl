@@ -125,7 +125,7 @@ from your own browser. It takes about an hour and is free: it only looks places 
 does not charge for.
 
 First [set up the Google key](#set-up-the-google-key) and check that the live game shows real
-streets. Without a key, the pool fills with made-up places.
+streets. Without a key, the page won't start checking.
 
 1. Open <https://technologictec.github.io/pinpoint-akl/#/admin/pool>.
 2. Type the one-time code you were given into **Owner's code** and choose **Claim**. The code works
@@ -142,7 +142,8 @@ Your owner access belongs to the guest account in that browser, so use the same 
 If you clear its data, you need a new code.
 
 Open the page again now and then. **Stale locations waiting** counts places that players have
-reported as broken, and **Start** checks them again.
+reported as broken, and **Start** checks them again. One player can take ten places a day out of
+play this way, and no more.
 
 ### If the server goes to sleep
 

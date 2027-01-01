@@ -7,11 +7,10 @@ import { Alert, Button, cx } from '../../ui';
 
 type Outcome = { attempt: number; results: ChallengeResults } | { attempt: number; error: unknown };
 
-// Tight on a phone, so that a row with five rounds and its total fits across.
-const HEAD = 'px-[3px] py-2 text-sm font-bold text-ink-muted first:pl-2 last:pr-2 sm:px-3';
-const CELL = 'px-[3px] py-1 first:pl-2 last:pr-2 sm:px-3';
-// Should a long nickname still push it off a phone, the total stays in view over the rounds.
-const TOTAL = 'text-right max-sm:sticky max-sm:right-0 max-sm:bg-inherit';
+const HEAD = 'px-2 py-2 text-sm font-bold text-ink-muted sm:px-3';
+const CELL = 'px-2 py-1 sm:px-3';
+// Five rounds do not fit across a phone. There they go on a line under the player instead.
+const ROUND = 'text-right max-sm:hidden';
 
 function Table({
   results: { challenge, entries },
@@ -22,8 +21,8 @@ function Table({
 }) {
   const rounds = Array.from({ length: challenge.settings.rounds }, (_, index) => index + 1);
   return (
-    // A long nickname can make it wider than a phone, so it scrolls sideways, by keyboard too. It
-    // is positioned, so that what only a screen reader hears does not widen the page.
+    // Should it still be wider than the screen it scrolls sideways, by keyboard too. It is
+    // positioned, so that what only a screen reader hears does not widen the page.
     <div
       role="region"
       aria-labelledby={labelledBy}
@@ -32,10 +31,10 @@ function Table({
     >
       <table
         aria-labelledby={labelledBy}
-        className="w-full text-[0.8125rem] tabular-nums sm:text-base"
+        className="w-full text-sm tabular-nums sm:text-base"
       >
         <thead className="border-b border-line">
-          <tr className="bg-surface">
+          <tr>
             <th scope="col" className={cx(HEAD, 'text-right')}>
               <span className="max-sm:sr-only">Rank</span>
               <span aria-hidden="true" className="sm:hidden">
@@ -46,12 +45,12 @@ function Table({
               Player
             </th>
             {rounds.map((round) => (
-              <th key={round} scope="col" className={cx(HEAD, 'text-right')}>
+              <th key={round} scope="col" className={cx(HEAD, ROUND)}>
                 <span aria-hidden="true">R{round}</span>
                 <span className="sr-only">Round {round}</span>
               </th>
             ))}
-            <th scope="col" className={cx(HEAD, TOTAL)}>
+            <th scope="col" className={cx(HEAD, 'text-right')}>
               Total
             </th>
           </tr>
@@ -61,7 +60,7 @@ function Table({
             <tr
               key={playerId}
               aria-current={isMe || undefined}
-              className={isMe ? 'bg-surface-selected' : 'bg-surface'}
+              className={cx(isMe && 'bg-surface-selected')}
             >
               <td className={cx(CELL, 'text-right')}>{rank}</td>
               <th scope="row" className={cx(CELL, 'text-left font-bold')}>
@@ -69,13 +68,22 @@ function Table({
                   {nickname}
                 </Link>
                 {isMe && <span className="font-normal text-ink-muted"> (you)</span>}
+                <span
+                  data-testid="phone-rounds"
+                  className="flex flex-wrap gap-x-2 pb-1 text-xs font-normal text-ink-muted sm:hidden"
+                >
+                  <span className="sr-only">Rounds: </span>
+                  {rounds.map((round) => (
+                    <span key={round}>{formatScore(roundScores[round - 1])} </span>
+                  ))}
+                </span>
               </th>
               {rounds.map((round) => (
-                <td key={round} className={cx(CELL, 'text-right')}>
+                <td key={round} className={cx(CELL, ROUND)}>
                   {formatScore(roundScores[round - 1])}
                 </td>
               ))}
-              <td className={cx(CELL, TOTAL, 'font-extrabold')}>{formatScore(totalScore)}</td>
+              <td className={cx(CELL, 'text-right font-extrabold')}>{formatScore(totalScore)}</td>
             </tr>
           ))}
         </tbody>

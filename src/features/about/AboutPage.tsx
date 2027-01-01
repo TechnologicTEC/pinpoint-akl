@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useOnline } from '../../online/OnlineProvider';
 
 const CREDITS = [
   'Contains data sourced from the LINZ Data Service licensed for reuse under CC BY 4.0 (simplified)',
@@ -10,6 +11,36 @@ function NewTabLink({ href, children }: { href: string; children: ReactNode }) {
     <a href={href} target="_blank" rel="noopener noreferrer">
       {children}
     </a>
+  );
+}
+
+/** What becomes of a visitor's games, which depends on whether this copy of the site has a server. */
+function GamesKept() {
+  if (useOnline().status === 'off') {
+    return (
+      <p className="mt-3">
+        Games are stored only in this browser, so clearing your browser data removes them.
+      </p>
+    );
+  }
+  return (
+    <>
+      <p className="mt-3">
+        There is no sign-up. On your first visit the game server makes you a guest account with a
+        nickname, and only this browser can open it. The server keeps your nickname, your games with
+        every guess and score, and your XP, badges and streaks. Other players can see your nickname,
+        your profile and your scores on leaderboards and challenges.
+      </p>
+      <p className="mt-3">
+        Clearing your browser data does not delete what the server keeps, but you lose your way back
+        to it.
+      </p>
+      <p className="mt-3">
+        Some games stay in this browser and never reach the server: games on a map that isn’t online
+        yet, and games started while the server can’t be reached. Clearing your browser data removes
+        those.
+      </p>
+    </>
   );
 }
 
@@ -44,9 +75,9 @@ export function AboutPage() {
         <p className="mt-3">
           This site is for a general audience and is not directed at children.
         </p>
-        <p className="mt-3">
-          Solo games are stored only in this browser, so clearing your browser data removes them.
-        </p>
+
+        <h2 className="mt-9">Your games and account</h2>
+        <GamesKept />
 
         <h2 className="mt-9">Source</h2>
         <p className="mt-3">

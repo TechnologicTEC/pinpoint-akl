@@ -141,6 +141,19 @@ export function ChallengeView({ api, slug, intro, playLabel, playTestId }: Chall
   }
 
   if ('error' in outcome) {
+    // Only the daily can find its map short of locations: a challenge has had its own from the start.
+    if (outcome.error instanceof GameError && outcome.error.code === 'no_locations') {
+      return (
+        <Card className="max-w-xl">
+          <p role="status">
+            The daily opens once the All Auckland map is ready. Until then, there are solo games.
+          </p>
+          <Link to="/play" className="mt-2 inline-flex min-h-11 items-center font-bold">
+            Play a solo game
+          </Link>
+        </Card>
+      );
+    }
     const unknown =
       outcome.error instanceof GameError && outcome.error.code === 'unknown_challenge';
     return (

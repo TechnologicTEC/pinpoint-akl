@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readConfig } from './config';
+import { mayFillPool, readConfig } from './config';
 
 describe('readConfig', () => {
   it('defaults to the mock provider and local backend', () => {
@@ -40,6 +40,18 @@ describe('readConfig', () => {
     for (const name of Object.keys(env)) {
       expect(readConfig({ ...env, [name]: '' }).backend).toBe('local');
     }
+  });
+
+  it.each([
+    ['google', 'https://abcdefgh.supabase.co', true],
+    ['mock', 'https://abcdefgh.supabase.co', false],
+    ['mock', 'https://localhost.example.com', false],
+    ['mock', 'not an address', false],
+    ['mock', null, false],
+    ['mock', 'http://127.0.0.1:54321', true],
+    ['mock', 'http://localhost:54321', true],
+  ] as const)('with %s views, the pool on %s may be filled: %s', (mapsProvider, supabaseUrl, may) => {
+    expect(mayFillPool({ mapsProvider, supabaseUrl })).toBe(may);
   });
 
   it('treats blank values as absent', () => {
