@@ -333,6 +333,33 @@ describe('MatchScreen: results', () => {
   });
 });
 
+describe('MatchScreen: the suburb of Suburb Survival', () => {
+  const square = [
+    { lat: -36.84, lng: 174.75 },
+    { lat: -36.84, lng: 174.77 },
+    { lat: -36.86, lng: 174.77 },
+    { lat: -36.86, lng: 174.75 },
+  ];
+  const withSuburb = (mode: MatchState['mode']) =>
+    resultsState({
+      mode,
+      result: { ...resultsState().result!, actualSuburb: { id: 's1', name: 'Ponsonby', paths: [square] } },
+    });
+
+  it('is outlined on the result map', () => {
+    show(withSuburb('survival'));
+
+    expect(views.result?.areas).toEqual([{ paths: [square] }]);
+    expect(screen.getByTestId('map-area')).toBeInTheDocument();
+  });
+
+  it('is not outlined in another mode', () => {
+    show(withSuburb('classic'));
+
+    expect(screen.queryByTestId('map-area')).not.toBeInTheDocument();
+  });
+});
+
 describe('MatchScreen: the end', () => {
   it('has the standings, who won and the XP', () => {
     show(overState({ winners: ['p1'], xpGained: 200 }));

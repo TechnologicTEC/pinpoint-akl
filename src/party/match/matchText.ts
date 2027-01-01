@@ -53,6 +53,16 @@ export function canGuess(match: MatchState, me: string): boolean {
   return match.iAmIn && findPlayer(match, me)?.eliminatedRound == null;
 }
 
+/**
+ * Whether a first guess has brought the deadline of a duel forward. As it was dealt, a round ends
+ * its time limit after a 3 s lead-in.
+ */
+export function isHurried({ mode, settings, startedAt, deadline }: MatchState): boolean {
+  if (mode !== 'duel' && mode !== 'team_duel') return false;
+  if (!startedAt || !deadline || settings.timeLimitS === null) return false;
+  return Date.parse(deadline) < Date.parse(startedAt) + (3 + settings.timeLimitS) * 1000;
+}
+
 /** The round's guesses from best to worst. */
 export function ranked(guesses: RoundGuess[]): RoundGuess[] {
   const distance = (guess: RoundGuess) => guess.distanceM ?? Number.MAX_VALUE;

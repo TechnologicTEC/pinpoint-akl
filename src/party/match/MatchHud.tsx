@@ -2,12 +2,20 @@ import type { ReactNode, Ref } from 'react';
 import { Compass } from '../../game/Compass';
 import { Posts, Sign } from '../../game/Sign';
 import type { MatchState } from '../../lib/partyTypes';
-import { roundText } from './matchText';
+import { cx } from '../../ui';
+import { isHurried, roundText } from './matchText';
 import { useSecondsLeft } from './useSecondsLeft';
 
 const URGENT_S = 10;
 
-function MatchClock({ deadline, offsetMs }: { deadline: string; offsetMs: number }) {
+type MatchClockProps = {
+  deadline: string;
+  offsetMs: number;
+  /** A guess has cut the round short. */
+  hurried: boolean;
+};
+
+function MatchClock({ deadline, offsetMs, hurried }: MatchClockProps) {
   const seconds = useSecondsLeft(deadline, offsetMs);
   const urgent = seconds <= URGENT_S;
   const minutes = Math.floor(seconds / 60);
@@ -19,11 +27,15 @@ function MatchClock({ deadline, offsetMs }: { deadline: string; offsetMs: number
         aria-label="Time left"
         data-testid="match-clock"
         // In the last ten seconds the numbers go on a plate of their own, in a larger size.
-        className={
+        className={cx(
+          'tabular-nums',
           urgent
-            ? 'min-w-12 rounded-md border-4 border-accent bg-sand-50 px-1 pt-0.5 text-center text-2xl leading-none font-[850] tabular-nums text-harbour-950'
-            : 'font-extrabold tabular-nums'
-        }
+            ? 'min-w-12 rounded-md border-4 px-1 pt-0.5 text-center text-2xl leading-none font-[850]'
+            : 'font-extrabold',
+          urgent && !hurried && 'border-accent bg-sand-50 text-harbour-950',
+          hurried && 'bg-accent text-on-accent',
+          hurried && (urgent ? 'border-sand-50' : 'rounded-md px-1.5 pt-0.5'),
+        )}
       >
         {urgent ? seconds : `${minutes}:${String(seconds % 60).padStart(2, '0')}`}
       </div>
@@ -67,7 +79,14 @@ export function MatchHud(props: MatchHudProps) {
           >
             {roundText(match)}
           </h2>
-          {deadline && <MatchClock key={deadline} deadline={deadline} offsetMs={offsetMs} />}
+          {deadline && (
+            <MatchClock
+              key={deadline}
+              deadline={deadline}
+              offsetMs={offsetMs}
+              hurried={isHurried(match)}
+            />
+          )}
           <Compass heading={heading} onFaceNorth={onFaceNorth} />
           {onReturnToStart && (
             <button

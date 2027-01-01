@@ -78,6 +78,12 @@ function pinsToShow(match: MatchState): ResultMapProps['rounds'] {
   }));
 }
 
+/** In Suburb Survival the map draws the suburb the street was in. */
+function areasToShow({ mode, result }: MatchState): ResultMapProps['areas'] {
+  const suburb = mode === 'survival' ? result?.actualSuburb : null;
+  return suburb ? [{ paths: suburb.paths }] : undefined;
+}
+
 /** The keys of a solo game, for as long as this is mounted. */
 function GuessKeys(props: Parameters<typeof useGameKeys>[0]) {
   useGameKeys(props);
@@ -287,7 +293,11 @@ export function MatchScreen(props: MatchScreenProps) {
             )}
           </div>
           <div className="relative max-md:row-start-1">
-            <ResultMap bounds={setting.map.bounds} rounds={match ? pinsToShow(match) : []} />
+            <ResultMap
+              bounds={setting.map.bounds}
+              rounds={match ? pinsToShow(match) : []}
+              areas={match ? areasToShow(match) : undefined}
+            />
           </div>
         </div>
       )}

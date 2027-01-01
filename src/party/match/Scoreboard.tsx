@@ -68,6 +68,7 @@ export function Scoreboard({ match, me, onlineIds }: ScoreboardProps) {
       {match.players.map((player) => {
         const { playerId, nickname, totalScore, hasGuessed } = player;
         const gone = absence(player);
+        const out = player.eliminatedRound !== null;
         return (
           <li
             key={playerId}
@@ -80,7 +81,13 @@ export function Scoreboard({ match, me, onlineIds }: ScoreboardProps) {
             </span>
             <div className="leading-tight">
               <p className="flex gap-1">
-                <span className={cx('max-w-13 truncate md:max-w-28 font-extrabold', gone && 'text-ink-muted')}>
+                <span
+                  className={cx(
+                    'max-w-13 truncate md:max-w-28 font-extrabold',
+                    gone && 'text-ink-muted',
+                    out && 'line-through',
+                  )}
+                >
                   {nickname}
                 </span>
                 {playerId === me && <span className="text-ink-muted max-md:sr-only">(you)</span>}

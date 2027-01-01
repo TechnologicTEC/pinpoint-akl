@@ -58,4 +58,28 @@ describe('MatchHud', () => {
     render(hud({}, -40_000));
     expect(screen.getByTestId('match-clock')).toHaveTextContent(/^0:30$/);
   });
+
+  it.each(['duel', 'team_duel'] as const)(
+    'turns the clock to the accent colour once a guess has shortened a %s round',
+    (mode) => {
+      const startedAt = iso(START);
+      const { rerender } = render(hud({ mode, startedAt, deadline: iso(START + 93_000) }));
+      expect(screen.getByTestId('match-clock')).not.toHaveClass('bg-accent');
+
+      rerender(hud({ mode, startedAt, deadline: iso(START + 15_000) }));
+      expect(screen.getByTestId('match-clock')).toHaveClass('bg-accent', 'text-on-accent');
+    },
+  );
+
+  it('keeps that colour in the last ten seconds', async () => {
+    render(hud({ mode: 'duel', startedAt: iso(START), deadline: iso(START + 15_000) }));
+    await advance(6_000);
+    expect(screen.getByTestId('match-clock')).toHaveTextContent(/^9$/);
+    expect(screen.getByTestId('match-clock')).toHaveClass('bg-accent');
+  });
+
+  it('leaves the clock of another mode as it was', () => {
+    render(hud({ startedAt: iso(START), deadline: iso(START + 15_000) }));
+    expect(screen.getByTestId('match-clock')).not.toHaveClass('bg-accent');
+  });
 });

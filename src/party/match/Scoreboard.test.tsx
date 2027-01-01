@@ -45,4 +45,12 @@ describe('Scoreboard', () => {
     render(<Scoreboard match={matchState()} me="p1" onlineIds={[]} />);
     expect(screen.queryByText('away')).not.toBeInTheDocument();
   });
+
+  it('strikes through the name of one who is out', () => {
+    const players = [player(1), player(2, { eliminatedRound: 2 }), player(3)];
+    render(<Scoreboard match={matchState({ players })} me="p1" onlineIds={ALL} />);
+
+    expect(screen.getByText('Kererū')).toHaveClass('line-through');
+    expect(screen.getByText('Tūī')).not.toHaveClass('line-through');
+  });
 });
