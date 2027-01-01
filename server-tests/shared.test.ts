@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { LatLng } from '../src/lib/types';
 import { makeAdmin, resetPool, seedPool } from './fixtures';
-import { admin, closePools, newUser, rpc, rpcError } from './helpers';
+import { admin, closePools, newUser, overlap, rpc, rpcError } from './helpers';
 
 type Settings = { movement: string; time_limit_s: number | null; rounds: number };
 type Handle = {
@@ -124,33 +124,6 @@ async function play(uid: string, slug: string, perfect = 0): Promise<string[]> {
   return finish(uid, (await start(uid, slug)).game_id, perfect);
 }
 
-/** Run `calls` while `lockSql` holds a lock that they all need, so that they truly overlap. */
-async function overlap<T>(
-  lockSql: string,
-  params: unknown[],
-  calls: (() => Promise<T>)[],
-): Promise<PromiseSettledResult<T>[]> {
-  const holder = await admin.connect();
-  let results: Promise<PromiseSettledResult<T>[]>;
-  try {
-    await holder.query('begin');
-    await holder.query(lockSql, params);
-    results = Promise.allSettled(calls.map((call) => call()));
-    await expect
-      .poll(async () => {
-        const { rows } = await admin.query<{ waiting: number }>(
-          `select count(*)::int as waiting from pg_stat_activity
-           where usename = 'authenticator' and wait_event_type = 'Lock'`,
-        );
-        return rows[0].waiting;
-      })
-      .toBe(calls.length);
-  } finally {
-    await holder.query('rollback');
-    holder.release();
-  }
-  return results;
-}
 const LOCK_PROFILE = 'select from app.profiles where id = $1 for update';
 
 // Challenges --------------------------------------------------------------------------------------

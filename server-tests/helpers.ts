@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { expect } from 'vitest';
 
 const DB_URL = process.env.DB_URL;
 if (!DB_URL) throw new Error('DB_URL is not set: run these tests with `npm run test:server`.');
@@ -90,4 +91,32 @@ export async function rpcError(
     return (error as Error).message;
   }
   throw new Error(`${fn} succeeded with ${JSON.stringify(value)}, expected it to fail`);
+}
+
+/** Run `calls` while `lockSql` holds a lock that they all need, so that they truly overlap. */
+export async function overlap<T>(
+  lockSql: string,
+  params: unknown[],
+  calls: (() => Promise<T>)[],
+): Promise<PromiseSettledResult<T>[]> {
+  const holder = await admin.connect();
+  let results: Promise<PromiseSettledResult<T>[]>;
+  try {
+    await holder.query('begin');
+    await holder.query(lockSql, params);
+    results = Promise.allSettled(calls.map((call) => call()));
+    await expect
+      .poll(async () => {
+        const { rows } = await admin.query<{ waiting: number }>(
+          `select count(*)::int as waiting from pg_stat_activity
+           where usename = 'authenticator' and wait_event_type = 'Lock'`,
+        );
+        return rows[0].waiting;
+      })
+      .toBe(calls.length);
+  } finally {
+    await holder.query('rollback');
+    holder.release();
+  }
+  return results;
 }

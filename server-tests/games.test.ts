@@ -4,7 +4,7 @@ import { boundsContains, haversineM } from '../src/lib/geo';
 import { scoreForDistance } from '../src/lib/scoring';
 import type { Bounds, LatLng } from '../src/lib/types';
 import { loadSuburbs, makeAdmin, resetPool, seedPool } from './fixtures';
-import { admin, closePools, newUser, rpc, rpcError } from './helpers';
+import { admin, closePools, newUser, overlap, rpc, rpcError } from './helpers';
 
 type Settings = { movement: string; time_limit_s: number | null; rounds: number };
 type MapRow = { slug: string; name: string; bounds: Bounds; scale_m: number; location_count: number };
@@ -123,34 +123,6 @@ async function ageRound(gameId: string, seconds: number): Promise<void> {
 
 async function locationCount(slug: string): Promise<number> {
   return (await rpc<MapRow[]>(u, 'list_maps')).find((m) => m.slug === slug)!.location_count;
-}
-
-/** Run `calls` while `lockSql` holds a lock that they all need, so that they truly overlap. */
-async function overlap<T>(
-  lockSql: string,
-  params: unknown[],
-  calls: (() => Promise<T>)[],
-): Promise<PromiseSettledResult<T>[]> {
-  const holder = await admin.connect();
-  let results: Promise<PromiseSettledResult<T>[]>;
-  try {
-    await holder.query('begin');
-    await holder.query(lockSql, params);
-    results = Promise.allSettled(calls.map((call) => call()));
-    await expect
-      .poll(async () => {
-        const { rows } = await admin.query<{ waiting: number }>(
-          `select count(*)::int as waiting from pg_stat_activity
-           where usename = 'authenticator' and wait_event_type = 'Lock'`,
-        );
-        return rows[0].waiting;
-      })
-      .toBe(calls.length);
-  } finally {
-    await holder.query('rollback');
-    holder.release();
-  }
-  return results;
 }
 
 test('a five-round game plays to a summary that adds up', async () => {
