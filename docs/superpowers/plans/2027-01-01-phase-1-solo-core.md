@@ -58,7 +58,7 @@
 
 ## Execution Order
 
-Task 1 first. Then three tracks in parallel, each in its own worktree and touching only its own files: **Track A** Tasks 2 → 3 → 4, **Track B** Tasks 5 → 6, **Track C** Task 7. Then Tasks 10, 11 and 12, added after the research recorded in the spec's "Platform rules", again in parallel worktrees. Then Task 8 and Task 13 (corrections to Task 10's sampling rules found in its review) in parallel. Task 9 last.
+Task 1 first. Then three tracks in parallel, each in its own worktree and touching only its own files: **Track A** Tasks 2 → 3 → 4, **Track B** Tasks 5 → 6, **Track C** Task 7. Then Tasks 10, 11 and 12, added after the research recorded in the spec's "Platform rules", again in parallel worktrees. Then Task 8 and Task 13 (corrections to Task 10's sampling rules found in its review) in parallel. Then Task 14 (follow-ups from the game screen's review). Task 9 last.
 
 ---
 
@@ -440,6 +440,9 @@ Behaviour: the panorama fills the screen. The guess map sits bottom-right, small
   - Reload during round 3: `hud-round` still reads round 3.
   - Phone project: after tapping the map, `guess-button` is inside the viewport.
   - `/about` shows the Google terms link and both data credit lines.
+  - Phone project, play picker: `start-game` is inside the viewport before any scrolling.
+  - `leave-game`, then confirming, returns to the home page.
+  - After clicking the map to place a pin, pressing Space submits the guess.
   - Each test saves a screenshot to `e2e/screenshots/`.
 - [ ] **Step 3: Run** `npm run test:e2e -- --trace off`. Expected: PASS on both projects.
 - [ ] **Step 4: Write `README.md`:** what the game is, local run, the mock and Google provider switch, Google key setup (enable Maps JavaScript API, restrict the key to the Pages address and `localhost` and to that one API, add the `VITE_GOOGLE_MAPS_API_KEY` repo secret; a free-trial billing account cannot be charged and cannot change quotas, so set the per-day cap on the Maps JavaScript API quota when upgrading to a paid account), how deploy works, how the seed and suburb data are rebuilt (`scripts/data`), and the data credits. Also widen `.gitignore` to every `.env*` file except `.env.example`, and declare `engines.node` `>=22` in `package.json`.
@@ -558,3 +561,29 @@ These rules replace the matching rules of Task 10:
 - [ ] **Step 3: Change the scripts and regenerate.** Report how many segments and kilometres each drop rule removes before and after, the seed counts for random seeds 0 to 19, and the per-map counts of the committed file.
 - [ ] **Step 4: Run** `npm test -- src/data`. Expected: PASS.
 - [ ] **Step 5: Commit** `keep one-way roads and rebalance seed quotas`.
+
+### Task 14: Game screen follow-ups
+
+**Files:**
+- Modify: `src/game/useGameKeys.ts`, `src/game/useSoloGame.ts`, `src/game/GameScreen.tsx`, `src/game/Hud.tsx`, `src/features/play/PlayPage.tsx`, and the tests beside them
+
+**Interfaces:**
+- Consumes: the game screen from Task 8 and the play picker from Task 7.
+- Produces: test ID `leave-game` in the game HUD, with `leave-confirm` and `leave-cancel` for its confirmation step.
+
+Rules:
+
+- **Keys.** Space or Enter presses the main button unless the key event's target is an interactive control: `button`, `a[href]`, `input`, `select`, `textarea`, `summary`, or an element with `role="button"`, `role="link"` or `contenteditable`. A key pressed while focus is on a non-interactive element inside a map or the panorama, as it is right after clicking the map to place the pin, does press the main button. Shift counts as a modifier key along with Ctrl, Alt and Meta. This replaces Task 8's wider rule that ignored every key event inside the maps or the panorama.
+- **Leaving.** The HUD has a `leave-game` control. Pressing it asks in place, without a browser dialog: `leave-confirm` goes to the home page and `leave-cancel` or Escape dismisses the question. Space and Enter never confirm it unless it has focus.
+- **Provider failure at any time.** A `provider_down` failure that arrives while the result or the summary is showing, including a failure to load Google's script, is remembered; the next time the screen needs the panorama it shows `game-error` with the limit message and never calls `reportBadLocation`.
+- **Stacking.** The panorama's wrapper creates its own stacking context so nothing Google draws can rise above the game's overlays.
+- **Play picker on narrow screens.** The `start-game` button stays visible at the bottom of the viewport while the map cards scroll; on wide screens the layout is unchanged.
+
+- [ ] **Step 1: Write the failing tests.**
+  - Keys: Space with a plain `div` inside `mock-map` as the target submits the guess; Space with a `button` as the target does not; Shift+Space does not.
+  - Leaving: `leave-game` shows `leave-confirm` and `leave-cancel`; `leave-confirm` navigates to `/`; `leave-cancel` and Escape each dismiss the question and the round continues; Space while the question is open and unfocused does not leave.
+  - Provider failure: a `provider_down` error reported during the result phase leads to `game-error` with the limit message when the next round is requested, and `reportBadLocation` is not called.
+- [ ] **Step 2: Run** `npm test -- src/game src/features/play`. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `npm test -- src/game src/features/play`. Expected: PASS.
+- [ ] **Step 5: Commit** `game screen follow-ups: keys, leaving, provider failures, sticky start`.
