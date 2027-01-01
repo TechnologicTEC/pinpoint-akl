@@ -104,8 +104,7 @@ export function GooglePano({
       ? {
           location: seed,
           radius: SEED_RESOLVE_RADIUS_M,
-          // Several sources narrow the search to panoramas that match all of them.
-          sources: [google.maps.StreetViewSource.GOOGLE, google.maps.StreetViewSource.OUTDOOR],
+          sources: [google.maps.StreetViewSource.OUTDOOR],
           preference: google.maps.StreetViewPreference.NEAREST,
         }
       : { pano: panoId };

@@ -111,7 +111,7 @@ describe('GooglePano', () => {
     expect(loadGoogleMaps).toHaveBeenCalledWith('test-key');
   });
 
-  it('resolves a position target to the nearest official outdoor panorama within 250 m', async () => {
+  it('resolves a position target to the nearest outdoor panorama within 250 m', async () => {
     const p = props({ heading: 120 });
     render(<GooglePano {...p} />);
     await waitFor(() => expect(p.onReady).toHaveBeenCalledTimes(1));
@@ -120,7 +120,7 @@ describe('GooglePano', () => {
     expect(getPanorama).toHaveBeenCalledWith({
       location: seed,
       radius: 250,
-      sources: ['google', 'outdoor'],
+      sources: ['outdoor'],
       preference: 'nearest',
     });
     expect(p.onReady).toHaveBeenCalledWith(resolved);
