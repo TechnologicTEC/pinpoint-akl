@@ -43,8 +43,14 @@ function renderBoard(challengeResults: OnlineApi['challengeResults']) {
   return userEvent.setup();
 }
 
-const cells = (row: HTMLElement) =>
-  [...row.querySelectorAll('th, td')].map((cell) => cell.textContent);
+const phoneRounds = (row: HTMLElement) => within(row).getByTestId('phone-rounds');
+
+/** What is in each cell, without the line that only a phone shows. */
+function cells(row: HTMLElement) {
+  const wide = row.cloneNode(true) as HTMLElement;
+  phoneRounds(wide).remove();
+  return [...wide.querySelectorAll('th, td')].map((cell) => cell.textContent);
+}
 
 describe('ResultsBoard', () => {
   it('tables each player by rank, with a link to them, every round and the total', async () => {
@@ -76,6 +82,20 @@ describe('ResultsBoard', () => {
       'href',
       '/profile/player-1',
     );
+  });
+
+  // jsdom applies no stylesheet, so a narrow screen is stood for by the classes that hide things.
+  it('puts the rounds on a line under the player on a phone, in place of their columns', async () => {
+    renderBoard(async () => results);
+
+    const board = within(await screen.findByTestId('results-board'));
+    const [header, first] = board.getAllByRole('row');
+    expect(phoneRounds(first)).toHaveTextContent(/^Rounds: 5,000 4,000 3,000 2,000 1,000$/);
+    expect(phoneRounds(first)).toHaveClass('sm:hidden');
+    for (const row of [header, first]) {
+      const hidden = [...row.children].map((cell) => cell.classList.contains('max-sm:hidden'));
+      expect(hidden).toEqual([false, false, true, true, true, true, true, false]);
+    }
   });
 
   it('marks the row of the player looking at it', async () => {

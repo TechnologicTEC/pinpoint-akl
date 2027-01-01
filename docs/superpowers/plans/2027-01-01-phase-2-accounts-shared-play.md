@@ -46,7 +46,7 @@ Shared shapes:
 map        {slug, name, description, bounds:{south,west,north,east}, scale_m, location_count, online}
 settings   {movement, time_limit_s, rounds}
 handle     {game_id, map, settings, mode, challenge_slug, status}      mode: classic|daily|challenge|streak   status: active|finished
-round      {round_no, total_rounds, target:{pano_id}, heading, started_at, deadline, total_score}
+round      {round_no, total_rounds, target:{pano_id}, heading, started_at, deadline, server_now, total_score}
 result     {round_no, actual:{lat,lng}, guess:{lat,lng}|null, distance_m, score, total_score, finished}
 summary    {game_id, map, settings, mode, challenge_slug, total_score, rounds:[result], finished_at,
             xp_gained, new_badges:[{slug,name,description}], streak}   streak: int for streak games, else null
@@ -64,9 +64,9 @@ profile    {id, nickname, avatar, xp, level, best_streak, daily_streak, games_pl
 | `list_maps()` | `[map]` | The eight official maps in spec order. |
 | `start_game(p_map_slug text, p_settings jsonb, p_challenge_slug text default null)` | `handle` | With a challenge slug, map and settings come from the challenge and the other arguments are ignored. |
 | `get_game(p_game_id uuid)` | `handle` | |
-| `get_round(p_game_id uuid)` | `round` | Stamps `started_at` on first fetch. `total_rounds` is 0 for streak games. |
+| `get_round(p_game_id uuid)` | `round` | Stamps `started_at` on first fetch. `total_rounds` is 0 for streak games. The client counts the time left from `server_now`, not from its own clock. |
 | `submit_guess(p_game_id uuid, p_round_no int, p_lat float8, p_lng float8)` | `result` | Both null means no guess. |
-| `report_bad_location(p_game_id uuid, p_round_no int)` | `round` | |
+| `report_bad_location(p_game_id uuid, p_round_no int)` | `round` | At most three a game in every mode, then `rate_limited`; a location already rejected is swapped free. Past ten in a player's last 24 hours, or in a game older than that, the round is swapped but the location is not marked stale. |
 | `get_summary(p_game_id uuid)` | `summary` | |
 | `my_games(p_limit int default 20)` | `[{game_id, map_slug, map_name, mode, status, total_score, round_no, total_rounds, created_at, finished_at}]` | Newest first, at most 50. |
 | `get_profile(p_id uuid default null)` | `profile` | Null means the caller. Unknown id: `not_allowed`. |
@@ -77,7 +77,7 @@ profile    {id, nickname, avatar, xp, level, best_streak, daily_streak, games_pl
 | `get_challenge(p_slug text)` | `challenge` | |
 | `challenge_results(p_slug text)` | `{challenge, entries:[{rank, player_id, nickname, total_score, round_scores:[int], finished_at, is_me}]}` | |
 | `start_streak(p_map_slug text)` | `handle` | Mode `streak`, settings `{move, null, 0}`. |
-| `submit_streak_guess(p_game_id uuid, p_lat float8, p_lng float8)` | `{round_no, correct, actual:{lat,lng}, guess:{lat,lng}, actual_suburb:{id,name,paths}, guess_suburb:{id,name}|null, streak, finished, best_streak}` | `paths` is `[[{lat,lng}]]`: every ring of the suburb, simplified to 10 m. |
+| `submit_streak_guess(p_game_id uuid, p_round_no int, p_lat float8, p_lng float8)` | `{round_no, correct, actual:{lat,lng}, guess:{lat,lng}, actual_suburb:{id,name,paths}, guess_suburb:{id,name}|null, streak, finished, best_streak}` | `paths` is `[[{lat,lng}]]`: every ring of the suburb, simplified to 10 m. |
 | `claim_admin(p_code text)` | `true` | |
 | `admin_status()` | `{suburbs, checked:[int], verified_by_map:{slug:int}, stale:[{id,lat,lng}]}` | `checked` is every `ext_id` already saved. |
 | `admin_load_suburbs(p_features jsonb)` | `int` | GeoJSON features with properties `{id,name,kind,aliases}`. Upserts. |
@@ -425,7 +425,7 @@ export interface OnlineApi {
   getChallenge(slug: string): Promise<ChallengeInfo>;
   challengeResults(slug: string): Promise<ChallengeResults>;
   startStreak(mapSlug: string): Promise<GameHandle>;
-  submitStreakGuess(gameId: string, guess: LatLng): Promise<StreakResult>;
+  submitStreakGuess(gameId: string, roundNo: number, guess: LatLng): Promise<StreakResult>;
   claimAdmin(code: string): Promise<void>;
   adminStatus(): Promise<PoolStatus>;
   adminLoadSuburbs(features: unknown[]): Promise<number>;

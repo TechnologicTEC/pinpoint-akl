@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
+import { config, mayFillPool } from '../../app/config';
 import { OFFICIAL_MAPS } from '../../data/maps';
 import type { OnlineApi, PoolStatus, Profile } from '../../lib/onlineTypes';
 import { GameError } from '../../lib/types';
@@ -108,6 +109,11 @@ function Pool({ api }: { api: OnlineApi }) {
 
   const { status, points } = pool;
   const suburbsMissing = status.suburbs < SUBURB_COUNT;
+  const blocked = !mayFillPool(config)
+    ? 'This copy of the site has no Google key, so it can’t check real places for this server.'
+    : suburbsMissing
+      ? 'Load the suburbs first: each location is given its suburb as it is saved.'
+      : null;
   const running = activity === 'running' || activity === 'pausing';
 
   let progress = '';
@@ -151,17 +157,17 @@ function Pool({ api }: { api: OnlineApi }) {
           size="lg"
           data-testid="pool-start"
           className="mt-4 w-full"
-          variant={running || suburbsMissing ? 'secondary' : 'primary'}
-          disabled={suburbsMissing}
+          variant={running || blocked ? 'secondary' : 'primary'}
+          disabled={blocked !== null}
           busy={activity === 'pausing'}
-          aria-describedby={suburbsMissing ? 'start-blocked' : undefined}
+          aria-describedby={blocked ? 'start-blocked' : undefined}
           onClick={running ? pause : start}
         >
           {activity === 'pausing' ? 'Pausing…' : running ? 'Pause' : 'Start'}
         </Button>
-        {suburbsMissing && (
+        {blocked && (
           <p id="start-blocked" className="mt-2 text-sm text-ink-muted">
-            Load the suburbs first: each location is given its suburb as it is saved.
+            {blocked}
           </p>
         )}
         <p role="status" className="mt-3 text-sm text-ink-muted">

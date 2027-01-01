@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { OnlineApi, Profile } from '../lib/onlineTypes';
@@ -13,6 +13,7 @@ const renderNotice = (api: OnlineApi | null) =>
   render(
     <OnlineProvider api={api}>
       <OnlineNotice />
+      <h1>Page</h1>
     </OnlineProvider>,
   );
 
@@ -50,5 +51,40 @@ describe('OnlineNotice', () => {
 
     expect(getProfile).toHaveBeenCalledTimes(2);
     expect(notice()).not.toBeInTheDocument();
+  });
+
+  it('keeps the button in place and busy while it connects, and keeps the focus there on a failure', async () => {
+    const user = userEvent.setup();
+    const second = deferred<Profile>();
+    const getProfile = vi
+      .fn<OnlineApi['getProfile']>()
+      .mockRejectedValueOnce(new GameError('server_unavailable'))
+      .mockReturnValueOnce(second.promise);
+    renderNotice(fakeOnline({ getProfile }));
+    const button = await screen.findByRole('button', { name: 'Try again' });
+
+    await user.click(button);
+
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(button).toHaveTextContent('Connecting…');
+    expect(button).toHaveFocus();
+
+    await act(async () => second.reject(new GameError('server_unavailable')));
+
+    expect(button).toHaveTextContent(/^Try again$/);
+    expect(button).toHaveFocus();
+  });
+
+  it('moves the focus to the heading of the page once connected', async () => {
+    const user = userEvent.setup();
+    const getProfile = vi
+      .fn<OnlineApi['getProfile']>()
+      .mockRejectedValueOnce(new GameError('server_unavailable'))
+      .mockResolvedValue(tui);
+    renderNotice(fakeOnline({ getProfile }));
+
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
   });
 });

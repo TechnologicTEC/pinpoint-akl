@@ -165,6 +165,17 @@ describe('DailyPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('says when it opens, not that it failed, while All Auckland has too few locations', async () => {
+    renderDaily({ getDaily: () => Promise.reject(new GameError('no_locations')) });
+
+    expect(
+      await screen.findByText(/The daily opens once the All Auckland map is ready/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Play a solo game' })).toHaveAttribute('href', '/play');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
   it('needs the server', () => {
     renderDaily(null);
 

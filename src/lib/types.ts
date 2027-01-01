@@ -59,7 +59,7 @@ export type RoundInfo = {
   target: PanoTarget;
   heading: number;
   startedAt: string;
-  deadline: string | null;
+  deadline: string | null; // on this device's clock
   totalScore: number;
 };
 

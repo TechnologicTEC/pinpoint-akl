@@ -24,4 +24,19 @@ export function readConfig(env: Record<string, string | undefined>): AppConfig {
   };
 }
 
+const LOCAL_HOSTS = ['localhost', '127.0.0.1'];
+
+/**
+ * Whether this copy of the site may save checked places to its server. With sample views the checks
+ * are made up, which will do only for a test server on this computer.
+ */
+export function mayFillPool({
+  mapsProvider,
+  supabaseUrl,
+}: Pick<AppConfig, 'mapsProvider' | 'supabaseUrl'>): boolean {
+  if (mapsProvider === 'google') return true;
+  if (!supabaseUrl || !URL.canParse(supabaseUrl)) return false;
+  return LOCAL_HOSTS.includes(new URL(supabaseUrl).hostname);
+}
+
 export const config: AppConfig = readConfig(import.meta.env);

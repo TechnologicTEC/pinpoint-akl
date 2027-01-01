@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { loadSuburbs, makeAdmin, mockPanoId, resetPool, seedPool } from './fixtures';
-import { admin, closePools, newUser, rpc, rpcError } from './helpers';
+import { admin, closePools, newUser, overlap, rpc, rpcError } from './helpers';
 
 type Profile = { is_admin: boolean };
 type MapRow = { slug: string; location_count: number; online: boolean };
@@ -229,6 +229,16 @@ test('a map goes online at 150 verified locations', async () => {
   await save([verified(149 * 8 + 1, SKY_TOWER)]);
   expect(await mapRow('city-centre')).toMatchObject({ location_count: 150, online: true });
   expect(await mapRow('waiheke')).toMatchObject({ location_count: 149, online: false });
+});
+
+test('candidates saved at the same time are all counted', async () => {
+  const results = await overlap(
+    `select from app.maps where kind = 'official' order by id for no key update`,
+    [],
+    [1, 2].map((ext_id) => () => save([verified(ext_id, HENDERSON)])),
+  );
+  expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+  expect((await status()).verified_by_map).toMatchObject({ west: 2, auckland: 2 });
 });
 
 test('admin_recheck returns a stale location to verified with its new panorama, or rejects it', async () => {

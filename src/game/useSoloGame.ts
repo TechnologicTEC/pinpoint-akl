@@ -39,7 +39,8 @@ function messageFor(code: Failure['code'], gameId: string): string {
 
 export function failureFor(error: unknown, gameId: string): Failure {
   const code = error instanceof GameError ? error.code : 'unexpected';
-  if (code === 'no_locations') return NO_STREET;
+  // 'rate_limited': the game has had all the swaps it is allowed.
+  if (code === 'no_locations' || code === 'rate_limited') return NO_STREET;
   return { type: 'FAILED', code, message: messageFor(code, gameId) };
 }
 

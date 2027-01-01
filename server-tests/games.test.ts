@@ -23,6 +23,7 @@ type Round = {
   heading: number;
   started_at: string;
   deadline: string | null;
+  server_now: string;
   total_score: number;
 };
 type Result = {
@@ -187,6 +188,7 @@ test('every answer has exactly the agreed shape', async () => {
     heading: expect.any(Number),
     started_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?\+00:00$/),
     deadline: expect.stringMatching(/\+00:00$/),
+    server_now: expect.stringMatching(/\+00:00$/),
     total_score: 0,
   });
   const result = await submit(u, g.game_id, 1, null);
@@ -263,7 +265,8 @@ test('headings are whole degrees from 0 to 359, and not all the same', async () 
 test('get_round twice returns the same started_at', async () => {
   const g = await start(u);
   const first = await getRound(u, g.game_id);
-  expect(await getRound(u, g.game_id)).toEqual(first);
+  const { started_at } = await getRound(u, g.game_id);
+  expect(started_at).toBe(first.started_at);
   expect(Math.abs(Date.parse(first.started_at) - Date.now())).toBeLessThan(10_000);
 });
 
@@ -456,7 +459,7 @@ test('report_bad_location swaps the round, keeps the round number, restarts the 
   expect(swapped.target.pano_id).not.toBe(bad.target.pano_id);
   expect(Date.parse(swapped.started_at)).toBeGreaterThan(Date.parse(bad.started_at));
   expect(Date.parse(swapped.deadline!) - Date.parse(swapped.started_at)).toBe(60_000);
-  expect(await getRound(u, g.game_id)).toEqual(swapped);
+  expect(await getRound(u, g.game_id)).toEqual({ ...swapped, server_now: expect.any(String) });
 
   const { rows } = await admin.query<{ id: string; status: string }>(
     'select id, status from app.locations where pano_id = $1',
@@ -485,6 +488,18 @@ test('report_bad_location swaps the round, keeps the round number, restarts the 
 
   const at = positionOf(swapped.target.pano_id);
   expect(await submit(u, g.game_id, 2, at)).toMatchObject({ actual: at, score: 5000 });
+});
+
+test('a round says what time it is on the server, so that a client can tell how long is left', async () => {
+  const g = await start(u, 'central', TIMED);
+  const first = await getRound(u, g.game_id);
+  expect(first.server_now).toBe(first.started_at);
+  await ageRound(g.game_id, 50);
+
+  const again = await getRound(u, g.game_id);
+  const left = Date.parse(again.deadline!) - Date.parse(again.server_now);
+  expect(left).toBeGreaterThan(5_000);
+  expect(left).toBeLessThanOrEqual(10_000);
 });
 
 test('report_bad_location works only on the round being played', async () => {

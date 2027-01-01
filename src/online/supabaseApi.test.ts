@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OnlineApi } from '../lib/onlineTypes';
 import type { GameSettings } from '../lib/types';
 import { camelize } from './camelize';
@@ -47,11 +47,42 @@ describe('createSupabaseApi', () => {
   });
 
   it('getRound returns a target of {panoId}', async () => {
-    const { api } = setup({ round_no: 1, target: { pano_id: 'abc_DEF' } });
+    const { api } = setup({ round_no: 1, target: { pano_id: 'abc_DEF' }, deadline: null });
 
     await expect(api.getRound('g')).resolves.toEqual({
       roundNo: 1,
       target: { panoId: 'abc_DEF' },
+      deadline: null,
+    });
+  });
+
+  describe('the deadline of a round', () => {
+    afterEach(() => void vi.useRealTimers());
+
+    // A minute is left, whatever this device's clock says.
+    const timed = {
+      round_no: 1,
+      target: { pano_id: 'abc' },
+      deadline: '2027-01-01T08:01:00+00:00',
+      server_now: '2027-01-01T08:00:00+00:00',
+    };
+
+    it.each([
+      ['fast', '2027-01-01T08:00:40.000Z', '2027-01-01T08:01:40.000Z'],
+      ['slow', '2027-01-01T07:59:50.000Z', '2027-01-01T08:00:50.000Z'],
+    ])('is on the clock of a device that is %s', async (_, deviceNow, deadline) => {
+      vi.useFakeTimers({ now: new Date(deviceNow) });
+      const { api } = setup(timed);
+      const round = { roundNo: 1, target: { panoId: 'abc' }, deadline };
+
+      await expect(api.getRound('g')).resolves.toEqual(round);
+      await expect(api.reportBadLocation('g', 1)).resolves.toEqual(round);
+    });
+
+    it('stays null without a time limit', async () => {
+      const { api } = setup({ ...timed, deadline: null });
+
+      await expect(api.getRound('g')).resolves.toMatchObject({ deadline: null });
     });
   });
 
@@ -59,9 +90,9 @@ describe('createSupabaseApi', () => {
     const { api, rpc } = setup();
     rpc
       .mockResolvedValueOnce({ roundNo: 2, target: { panoId: null } })
-      .mockResolvedValueOnce({ roundNo: 2, target: { panoId: 'fresh' } });
+      .mockResolvedValueOnce({ roundNo: 2, target: { panoId: 'fresh' }, deadline: null });
 
-    await expect(api.getRound('g')).resolves.toEqual({ roundNo: 2, target: { panoId: 'fresh' } });
+    await expect(api.getRound('g')).resolves.toMatchObject({ target: { panoId: 'fresh' } });
     expect(rpc.mock.calls).toEqual([
       ['get_round', { p_game_id: 'g' }],
       ['report_bad_location', { p_game_id: 'g', p_round_no: 2 }],
@@ -69,7 +100,7 @@ describe('createSupabaseApi', () => {
   });
 
   it('the other GameApi methods call their RPCs', async () => {
-    const { api, rpc } = setup();
+    const { api, rpc } = setup({ deadline: null });
 
     await api.listMaps();
     await api.getGame('g');
@@ -106,9 +137,9 @@ describe('createSupabaseApi', () => {
     challengeResults: [['abcd2345'], 'challenge_results', { p_slug: 'abcd2345' }],
     startStreak: [['west'], 'start_streak', { p_map_slug: 'west' }],
     submitStreakGuess: [
-      ['g', GUESS],
+      ['g', 4, GUESS],
       'submit_streak_guess',
-      { p_game_id: 'g', p_lat: GUESS.lat, p_lng: GUESS.lng },
+      { p_game_id: 'g', p_round_no: 4, p_lat: GUESS.lat, p_lng: GUESS.lng },
     ],
     claimAdmin: [['code'], 'claim_admin', { p_code: 'code' }],
     adminStatus: [[], 'admin_status'],

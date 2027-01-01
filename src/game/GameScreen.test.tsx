@@ -9,6 +9,7 @@ import { PlayPage } from '../features/play/PlayPage';
 import { boundsCenter } from '../lib/geo';
 import { createRng } from '../lib/rng';
 import { formatScore } from '../lib/format';
+import type { OnlineApi } from '../lib/onlineTypes';
 import {
   DEFAULT_SETTINGS,
   GameError,
@@ -22,7 +23,7 @@ import {
   type RoundInfo,
 } from '../lib/types';
 import { OnlineProvider } from '../online/OnlineProvider';
-import { deferred } from '../test/helpers';
+import { deferred, fakeOnline } from '../test/helpers';
 import { compassPoint } from './bearing';
 import { GameScreen } from './GameScreen';
 
@@ -98,11 +99,17 @@ function withTargets(
   };
 }
 
-function renderAt(api: GameApi, path: string, playPage = <h1>Play page</h1>) {
+function renderAt(
+  api: GameApi,
+  path: string,
+  playPage = <h1>Play page</h1>,
+  online: OnlineApi | null = null,
+) {
   const router = createMemoryRouter(
     [
       { path: '/', element: <h1>Home page</h1> },
       { path: '/play', element: playPage },
+      { path: '/c/:slug', element: <h1>Challenge page</h1> },
       { path: '/game/:gameId', element: <GameScreen /> },
     ],
     { initialEntries: [path] },
@@ -110,7 +117,7 @@ function renderAt(api: GameApi, path: string, playPage = <h1>Play page</h1>) {
   render(
     <StrictMode>
       <ApiProvider api={api}>
-        <OnlineProvider api={null}>
+        <OnlineProvider api={online}>
           <RouterProvider router={router} />
         </OnlineProvider>
       </ApiProvider>
@@ -489,6 +496,17 @@ describe('GameScreen: panorama failures', () => {
     expect(api.reportBadLocation).toHaveBeenCalledTimes(3);
   });
 
+  it('says there is no street when the server allows no more swaps', async () => {
+    const api = withTargets(createApi(), () => ({ panoId: 'bad' }));
+    vi.mocked(api.reportBadLocation).mockRejectedValue(new GameError('rate_limited'));
+    const { gameId } = await startGame(api);
+    renderAt(api, `/game/${gameId}`);
+
+    expect(await screen.findByTestId('game-error')).toHaveTextContent(
+      'Street View has nothing to show for this round.',
+    );
+  });
+
   it('counts the three replacements for each round on its own', async () => {
     // Three bad locations, then a good one, in each of the first two rounds.
     const api = withTargets(createApi(), (roundNo, reported) =>
@@ -863,7 +881,7 @@ describe('GameScreen: after the game', () => {
   });
 
   it.each([
-    ['daily', 'dayy2345', '/daily'],
+    ['daily', 'dayy2345', '/c/dayy2345'], // the day it was for, which may not be today
     ['challenge', 'abcd2345', '/c/abcd2345'],
   ] as const)(
     'the summary of a %s game links to how everyone did, in place of Play again',
@@ -879,6 +897,40 @@ describe('GameScreen: after the game', () => {
       await waitFor(() => expect(link).toHaveFocus());
     },
   );
+
+  it.each([
+    [undefined, 'Solo game'],
+    ['classic', 'Solo game'],
+    ['daily', 'Daily challenge'],
+    ['challenge', 'Challenge'],
+  ] as const)('the heading and the title of a %s game say "%s"', async (mode, name) => {
+    await openSummary({ mode, challengeSlug: 'abcd2345' });
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(`${name}, Central Isthmus`);
+    expect(document.title).toBe(`${name} | Pinpoint AKL`);
+  });
+
+  it('a game kept in the browser says so, where there is a server that it is missing from', async () => {
+    const api = createApi();
+    const { gameId } = await startGame(api);
+    const offline = fakeOnline({
+      getProfile: () => Promise.reject(new GameError('server_unavailable')),
+    });
+    renderAt(api, `/game/${gameId}`, undefined, offline);
+    await screen.findByTestId('hud-round');
+    expect(screen.getByTestId('hud-local')).toHaveTextContent('Saved in this browser only');
+
+    expect(within(await playToSummary()).getByTestId('summary-local')).toHaveTextContent(
+      'This game is saved only in this browser. It earns no XP and isn’t on the leaderboards.',
+    );
+  });
+
+  it('a game kept in the browser says nothing of it where there is no server', async () => {
+    await play();
+    expect(screen.queryByTestId('hud-local')).not.toBeInTheDocument();
+
+    expect(within(await playToSummary()).queryByTestId('summary-local')).not.toBeInTheDocument();
+  });
 
   it('the summary of a classic server game still offers Play again', async () => {
     const summary = await openSummary({ mode: 'classic', challengeSlug: null });
@@ -1010,6 +1062,26 @@ describe('GameScreen: main button', () => {
     press(key);
     await screen.findByTestId('hud-round');
     expect(router.state.location.pathname).not.toBe(first);
+  });
+
+  it.each(['Enter', ' '])('is pressed by %j when it is a link, in the summary', async (key) => {
+    const local = createApi();
+    const api: GameApi = {
+      ...local,
+      getSummary: async (gameId) => ({
+        ...(await local.getSummary(gameId)),
+        mode: 'challenge',
+        challengeSlug: 'abcd2345',
+      }),
+    };
+    const { gameId } = await startGame(api);
+    await answerRounds(api, gameId);
+    const router = renderAt(api, `/game/${gameId}`);
+    await waitFor(() => expect(screen.getByTestId('summary-results')).toHaveFocus());
+
+    await userEvent.setup().keyboard(key === 'Enter' ? '{Enter}' : ' ');
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/c/abcd2345'));
   });
 
   it('is left alone when the key belongs to another control', async () => {

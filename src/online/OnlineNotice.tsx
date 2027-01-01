@@ -1,10 +1,12 @@
 import { Button } from '../ui';
 import { useOnline } from './OnlineProvider';
+import { useRetry } from './useRetry';
 
 /** Under the header while a configured server cannot be reached. Nothing at any other time. */
 export function OnlineNotice() {
-  const online = useOnline();
-  if (online.status !== 'offline') return null;
+  const { status } = useOnline();
+  const { retrying, retry } = useRetry();
+  if (status !== 'offline') return null;
 
   return (
     <div data-testid="offline-notice" role="status" className="border-y border-line bg-surface">
@@ -13,8 +15,8 @@ export function OnlineNotice() {
           Online features are unavailable right now. You can still play: those games stay in this
           browser.
         </p>
-        <Button variant="secondary" onClick={online.retry}>
-          Try again
+        <Button variant="secondary" busy={retrying} onClick={retry}>
+          {retrying ? 'Connecting…' : 'Try again'}
         </Button>
       </div>
     </div>

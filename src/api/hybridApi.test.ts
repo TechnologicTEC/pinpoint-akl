@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, GameError, type GameApi, type GameHandle } from '../lib/types';
 import { TEST_MAPS, fakeApi } from '../test/helpers';
+import { createServerLink } from '../online/serverLink';
 import { createHybridApi } from './hybridApi';
 
 const UUID = '3f2b8c1e-9a47-4d2b-b6e0-1c5f7a9d2e34';
@@ -147,6 +148,72 @@ describe('createHybridApi', () => {
     time += 1;
     await expect(api.startGame('west', DEFAULT_SETTINGS)).resolves.toEqual(handle(UUID));
     expect(server).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells the site when the server is lost: from a start and from the list of maps', async () => {
+    const lost = () => Promise.reject(new GameError('server_unavailable'));
+    for (const use of [
+      (api: GameApi) => api.startGame('west', DEFAULT_SETTINGS),
+      (api: GameApi) => api.listMaps(),
+    ]) {
+      const link = createServerLink();
+      const heard = vi.fn();
+      link.subscribe(heard);
+      const api = createHybridApi({
+        server: fakeApi({ startGame: lost, listMaps: lost }),
+        local: fakeApi({
+          startGame: startFn(SHORT_ID),
+          listMaps: () => Promise.resolve(TEST_MAPS),
+        }),
+        link,
+      });
+
+      await use(api);
+
+      expect(heard.mock.calls).toEqual([[false]]);
+    }
+  });
+
+  it('goes back to the server as soon as it has answered anything', async () => {
+    const link = createServerLink();
+    const server = startFn(UUID).mockRejectedValueOnce(new GameError('server_unavailable'));
+    const api = createHybridApi({
+      server: fakeApi({ startGame: server }),
+      local: fakeApi({ startGame: startFn(SHORT_ID) }),
+      now: () => 0,
+      link,
+    });
+    await api.startGame('west', DEFAULT_SETTINGS);
+
+    link.report(true);
+
+    await expect(api.startGame('west', DEFAULT_SETTINGS)).resolves.toEqual(handle(UUID));
+  });
+
+  it('asks a server that is known to be down for nothing, maps included', async () => {
+    const link = createServerLink();
+    let time = 0;
+    const listMaps = vi.fn<GameApi['listMaps']>().mockResolvedValue([]);
+    const api = createHybridApi({
+      server: fakeApi({ listMaps }),
+      local: fakeApi({
+        startGame: startFn(SHORT_ID),
+        listMaps: () => Promise.resolve(TEST_MAPS),
+      }),
+      now: () => time,
+      link,
+    });
+    link.report(false); // the site could not connect
+
+    await expect(api.startGame('west', DEFAULT_SETTINGS)).resolves.toEqual(handle(SHORT_ID));
+    await expect(api.listMaps()).resolves.toEqual(
+      TEST_MAPS.map((map) => ({ ...map, online: false })),
+    );
+    expect(listMaps).not.toHaveBeenCalled();
+
+    time = 60_000;
+    await api.listMaps();
+    expect(listMaps).toHaveBeenCalledTimes(1);
   });
 
   it('a map the server cannot deal does not keep the next start from the server', async () => {

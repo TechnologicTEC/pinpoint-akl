@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Outlet, ScrollRestoration, useLocation, useMatches } from 'react-router';
-
-const SITE_NAME = 'Pinpoint AKL';
+import { pageTitle } from '../lib/pageTitle';
+import { focusHeading } from '../ui';
 
 /** What a route in the table says about its page. Without a title, the page has the site's. */
 export type PageHandle = { title: string };
@@ -13,7 +13,7 @@ export type PageHandle = { title: string };
 export function Root() {
   const { pathname } = useLocation();
   const handle = useMatches().at(-1)?.handle as PageHandle | undefined;
-  const title = handle ? `${handle.title} | ${SITE_NAME}` : SITE_NAME;
+  const title = pageTitle(handle?.title);
 
   useEffect(() => {
     document.title = title;
@@ -24,10 +24,7 @@ export function Root() {
   useEffect(() => {
     if (lastPath.current === pathname) return;
     lastPath.current = pathname;
-    const heading = document.querySelector('h1');
-    if (!heading) return;
-    heading.tabIndex = -1;
-    heading.focus({ preventScroll: true });
+    focusHeading();
   }, [pathname]);
 
   return (

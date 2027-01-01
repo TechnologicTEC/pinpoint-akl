@@ -10,21 +10,23 @@ import { Sign } from './Sign';
 
 type SummaryProps = {
   summary: GameSummary;
+  /** The game is not on the server, though there is one. */
+  browserOnly: boolean;
   /** For the main way on: Play again, or the link to how everyone did. */
   playAgainRef: Ref<HTMLElement>;
 };
 
 /** Where everyone's results are. A daily or a challenge can only be played once. */
-function resultsPath({ mode, challengeSlug }: GameSummary): string | null {
-  if (mode === 'daily') return '/daily';
-  return mode === 'challenge' && challengeSlug ? `/c/${challengeSlug}` : null;
+function resultsPath({ challengeSlug }: GameSummary): string | null {
+  // For a daily too: by now /daily may be another day's.
+  return challengeSlug ? `/c/${challengeSlug}` : null;
 }
 
 /**
  * The finished game, on a distance sign with a line for each round. It must unmount when the
  * next game opens: `useStartGame` starts one game in its lifetime.
  */
-export function Summary({ summary, playAgainRef }: SummaryProps) {
+export function Summary({ summary, browserOnly, playAgainRef }: SummaryProps) {
   const { map, settings, rounds, totalScore, xpGained, newBadges = [] } = summary;
   const { start, starting, error } = useStartGame();
   const results = resultsPath(summary);
@@ -82,6 +84,11 @@ export function Summary({ summary, playAgainRef }: SummaryProps) {
       {xpGained !== undefined && (
         <p data-testid="summary-xp" className="mt-1 font-bold tabular-nums">
           +{formatScore(xpGained)} XP
+        </p>
+      )}
+      {browserOnly && (
+        <p data-testid="summary-local" className="mt-1 text-ink-muted">
+          This game is saved only in this browser. It earns no XP and isn’t on the leaderboards.
         </p>
       )}
       {newBadges.length > 0 && (

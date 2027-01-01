@@ -7,8 +7,8 @@ const INTERACTIVE =
   '[contenteditable]:not([contenteditable="false"])';
 
 type GameKeys = {
-  /** The one button that moves the game on from here, if there is one. */
-  mainButton: () => HTMLButtonElement | null;
+  /** What moves the game on from here, if there is anything: one button, or a link in its place. */
+  mainButton: () => HTMLElement | null;
   /** Left out when the player cannot do it now. */
   returnToStart?: () => void;
   faceNorth?: () => void;
@@ -27,7 +27,9 @@ export function useGameKeys({ mainButton, returnToStart, faceNorth }: GameKeys) 
       return;
     }
     if (isPress) {
-      if (target?.matches(INTERACTIVE)) return;
+      // The browser presses a button with either key, but follows a link with Enter alone.
+      const isMainLink = target === mainButton() && target?.matches('a[href]');
+      if (target?.matches(INTERACTIVE) && !(isMainLink && event.key === ' ')) return;
       event.preventDefault(); // Space would scroll the page
       mainButton()?.click();
       return;

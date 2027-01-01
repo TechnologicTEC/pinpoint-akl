@@ -10,7 +10,6 @@ import {
   type GameApi,
   type GameHandle,
   type GameSummary,
-  type LatLng,
   type PanoViewProps,
   type RoundInfo,
 } from '../../lib/types';
@@ -115,7 +114,7 @@ function createServer(...games: Answer[][]) {
       async () => ({ nickname: 'Tūī', bestStreak: 5 }) as Profile,
     ),
     startStreak: vi.fn<OnlineApi['startStreak']>(async () => played[started++].handle),
-    submitStreakGuess: vi.fn<OnlineApi['submitStreakGuess']>(async (gameId, guess) => {
+    submitStreakGuess: vi.fn<OnlineApi['submitStreakGuess']>(async (gameId, _roundNo, guess) => {
       const { answers, results } = find(gameId);
       const answer = answers[results.length];
       const result: StreakResult = {
@@ -247,9 +246,10 @@ describe('a streak game: guessing', () => {
     await screen.findByTestId('streak-result');
 
     const { south, north, west, east } = TEST_MAPS[0].bounds;
-    const [[gameId, pin]] = server.online.submitStreakGuess.mock.calls as [[string, LatLng]];
+    const [[gameId, roundNo, pin]] = server.online.submitStreakGuess.mock.calls;
     expect(server.online.submitStreakGuess).toHaveBeenCalledTimes(1);
     expect(gameId).toBe('g-1');
+    expect(roundNo).toBe(1);
     expect(pin.lat).toBeCloseTo((south + north) / 2);
     expect(pin.lng).toBeCloseTo((west + east) / 2);
   });
@@ -404,7 +404,7 @@ describe('a streak game: the ending', () => {
     expect(server.online.startStreak).toHaveBeenCalledExactlyOnceWith('auckland');
     expectSameViews();
     await guess();
-    expect(server.online.submitStreakGuess).toHaveBeenLastCalledWith('g-2', expect.anything());
+    expect(server.online.submitStreakGuess).toHaveBeenLastCalledWith('g-2', 1, expect.anything());
   });
 });
 
@@ -431,7 +431,7 @@ describe('a streak game: played somewhere else as well', () => {
     const server = createServer([RIGHT, RIGHT]);
     await play(server);
     placePin();
-    await server.online.submitStreakGuess('g-1', ACTUAL);
+    await server.online.submitStreakGuess('g-1', 1, ACTUAL);
     server.online.submitStreakGuess.mockRejectedValueOnce(new GameError('wrong_round'));
     fireEvent.click(guessButton());
 
@@ -445,7 +445,7 @@ describe('a streak game: played somewhere else as well', () => {
       const server = createServer([WRONG]);
       await play(server);
       placePin();
-      await server.online.submitStreakGuess('g-1', ACTUAL);
+      await server.online.submitStreakGuess('g-1', 1, ACTUAL);
       server.online.submitStreakGuess.mockRejectedValueOnce(new GameError(code));
       fireEvent.click(guessButton());
 
@@ -493,7 +493,7 @@ describe('a streak game: panorama failures', () => {
     const server = createServer([RIGHT, RIGHT]);
     await play(server);
     await streetShown();
-    await server.online.submitStreakGuess('g-1', ACTUAL);
+    await server.online.submitStreakGuess('g-1', 1, ACTUAL);
     server.api.reportBadLocation.mockRejectedValue(new GameError('wrong_round'));
     await noPanorama();
 

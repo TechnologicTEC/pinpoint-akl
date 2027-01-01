@@ -202,6 +202,12 @@ test.each([
   ['Two\nLines', 'invalid_nickname'],
   ['Under_score', 'invalid_nickname'],
   ['Tui 😀', 'invalid_nickname'],
+  // Letters that show as nothing: the Hangul fillers.
+  ['\u115F\u115F\u115F', 'invalid_nickname'],
+  ['\u1160\u1160\u1160', 'invalid_nickname'],
+  ['\u3164\u3164\u3164', 'invalid_nickname'],
+  ['\uFFA0\uFFA0\uFFA0', 'invalid_nickname'],
+  ['Tui\u3164', 'invalid_nickname'],
   [null, 'invalid_nickname'],
 ])('set_nickname(%j) fails with %s', async (nickname, code) => {
   expect(await rpcError(await newUser(), 'set_nickname', { p_nickname: nickname })).toBe(code);

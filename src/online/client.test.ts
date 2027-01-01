@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GameError, type GameErrorCode } from '../lib/types';
 import { deferred } from '../test/helpers';
 import { createRpcClient, createSupabase, type AuthLike } from './client';
@@ -115,6 +115,122 @@ describe('createRpcClient', () => {
     await expectGameError(client.rpc('ping'), 'server_unavailable');
   });
 
+  describe('with a server that never answers', () => {
+    afterEach(() => void vi.useRealTimers());
+
+    const never = new Promise<never>(() => {});
+
+    /** Whether the call has failed by now, and how. */
+    function watch(call: Promise<unknown>) {
+      const seen: { code: string | null } = { code: null };
+      call.catch((error: GameError) => (seen.code = error.code));
+      return seen;
+    }
+
+    it.each(['getSession', 'signInAnonymously', 'rpc'] as const)(
+      'gives up after 8 s: %s',
+      async (silent) => {
+        vi.useFakeTimers();
+        const fake = fakeSupabase();
+        fake[silent].mockReturnValue(never);
+        const call = watch(createRpcClient(fake.supabase).rpc('list_maps'));
+
+        await vi.advanceTimersByTimeAsync(7_999);
+        expect(call.code).toBeNull();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(call.code).toBe('server_unavailable');
+      },
+    );
+
+    it('allows an admin call a minute', async () => {
+      vi.useFakeTimers();
+      const { supabase, rpc } = fakeSupabase();
+      rpc.mockReturnValue(never);
+      const call = watch(createRpcClient(supabase).rpc('admin_save_checked'));
+
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(call.code).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(call.code).toBe('server_unavailable');
+    });
+
+    it('keeps a sign-in that is only slow, so that the next call makes no second guest', async () => {
+      vi.useFakeTimers();
+      const { supabase, signInAnonymously } = fakeSupabase();
+      const signIn = deferred<{ error: null }>();
+      signInAnonymously.mockReturnValue(signIn.promise);
+      const client = createRpcClient(supabase);
+      const call = watch(client.rpc('ping'));
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(call.code).toBe('server_unavailable');
+
+      signIn.resolve({ error: null });
+
+      await expect(client.rpc('ping')).resolves.toBe(true);
+      expect(signInAnonymously).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('when the session is no longer good', () => {
+    const DENIED = { message: 'permission denied for function get_daily', code: '42501' };
+
+    it.each([
+      ['permission denied', { data: null, error: DENIED, status: 401 }],
+      ['a 401', { data: null, error: { message: 'JWT expired', code: 'PGRST303' }, status: 401 }],
+    ])('signs in again on %s and repeats the call', async (_, refusal) => {
+      const { supabase, signInAnonymously, rpc } = fakeSupabase();
+      const client = createRpcClient(supabase);
+      await client.rpc('ping');
+      rpc.mockResolvedValueOnce(refusal);
+
+      await expect(client.rpc('get_daily', { a: 1 })).resolves.toBe(true);
+
+      expect(signInAnonymously).toHaveBeenCalledTimes(2);
+      expect(rpc.mock.calls.slice(1)).toEqual([
+        ['get_daily', { a: 1 }],
+        ['get_daily', { a: 1 }],
+      ]);
+    });
+
+    it('signs in once for calls refused together', async () => {
+      const { supabase, signInAnonymously, rpc } = fakeSupabase();
+      const client = createRpcClient(supabase);
+      await client.rpc('ping');
+      rpc
+        .mockResolvedValueOnce({ data: null, error: DENIED })
+        .mockResolvedValueOnce({ data: null, error: DENIED });
+
+      await Promise.all([client.rpc('a'), client.rpc('b')]);
+
+      expect(signInAnonymously).toHaveBeenCalledTimes(2);
+    });
+
+    it('repeats it only once', async () => {
+      const { supabase, rpc } = fakeSupabase();
+      rpc.mockResolvedValue({ data: null, error: DENIED });
+
+      await expectGameError(createRpcClient(supabase).rpc('get_daily'), 'server_unavailable');
+
+      expect(rpc).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('says when the server has answered, and not when it has failed', async () => {
+    const { supabase, rpc } = fakeSupabase();
+    const onAnswer = vi.fn();
+    const client = createRpcClient(supabase, onAnswer);
+    rpc.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await expectGameError(client.rpc('ping'), 'server_unavailable');
+    expect(onAnswer).not.toHaveBeenCalled();
+
+    await client.rpc('ping');
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+
+    rpc.mockResolvedValueOnce({ data: null, error: { message: 'no_locations' } });
+    await expectGameError(client.rpc('get_daily'), 'no_locations');
+    expect(onAnswer).toHaveBeenCalledTimes(2);
+  });
+
   it('the result comes back in camelCase', async () => {
     const { supabase, rpc } = fakeSupabase();
     rpc.mockResolvedValue({ data: { game_id: 'g', map: { scale_m: 5 } }, error: null });
@@ -141,9 +257,35 @@ describe('createSupabase', () => {
       [
         'https://example.test',
         'key',
-        { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } },
+        {
+          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+          global: { fetch: expect.any(Function) },
+        },
       ],
     ]);
     expect(rpc).toHaveBeenCalledWith('ping', { a: 1 });
+  });
+
+  it.each([
+    ['https://example.test/auth/v1/token', 8_000],
+    ['https://example.test/rest/v1/rpc/get_round', 8_000],
+    ['https://example.test/rest/v1/rpc/admin_recheck', 60_000],
+  ])('ends a request to %s that has no answer after %i ms', async (url, limitMs) => {
+    const limits = vi.spyOn(AbortSignal, 'timeout');
+    const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+    vi.stubGlobal('fetch', send);
+    createClient.mockClear().mockReturnValue({ rpc: vi.fn().mockResolvedValue({}) });
+    await createSupabase('https://example.test', 'key').rpc('ping');
+    const limited = createClient.mock.calls[0][2].global.fetch as typeof fetch;
+
+    await limited(url, { method: 'POST' });
+
+    expect(limits).toHaveBeenCalledWith(limitMs);
+    expect(send).toHaveBeenCalledWith(url, {
+      method: 'POST',
+      signal: limits.mock.results[0].value,
+    });
+    vi.unstubAllGlobals();
+    limits.mockRestore();
   });
 });

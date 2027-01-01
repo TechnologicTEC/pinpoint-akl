@@ -1,10 +1,22 @@
 import { formatDistance, formatScore } from '../lib/format';
 import { MAX_ROUND_SCORE, PERFECT_RADIUS_M } from '../lib/scoring';
-import type { GameSummary, GuessResult } from '../lib/types';
+import type { GameHandle, GameMode, GameSummary, GuessResult } from '../lib/types';
 import { bearingDeg, compassPoint } from './bearing';
 
 export const FINDING_STREET = 'Finding your street…';
 export const ANSWERED_ELSEWHERE = 'This round was answered in another tab';
+
+const MODE_NAMES: Record<GameMode, string> = {
+  classic: 'Solo game',
+  daily: 'Daily challenge',
+  challenge: 'Challenge',
+  streak: 'Suburb Streak',
+};
+
+/** What the game on screen is. A game kept in the browser has no mode: it is always a solo game. */
+export function gameName(game: GameHandle | null): string {
+  return game ? MODE_NAMES[game.mode ?? 'classic'] : 'Game';
+}
 
 /** '3,412 points'. */
 export function formatPoints(score: number): string {

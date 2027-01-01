@@ -3,21 +3,24 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
 import type { OnlineApi, Profile } from '../lib/onlineTypes';
+import type { ServerLink } from './serverLink';
 
 export type OnlineState =
   | { status: 'off' } // no server configured
   | { status: 'connecting' }
   | { status: 'online'; api: OnlineApi; profile: Profile }
-  | { status: 'offline' }; // configured but unreachable
+  // Configured but unreachable. `retrying` while it connects again.
+  | { status: 'offline'; retrying: boolean };
 
 type Online = OnlineState & {
-  /** Connects again from the start. */
+  /** Connects again, and stays offline until that works. */
   retry(): void;
   /** Takes a profile the server has just answered with. */
   setProfile(profile: Profile): void;
@@ -26,12 +29,25 @@ type Online = OnlineState & {
 };
 
 type Connection =
-  { status: 'connecting' } | { status: 'online'; profile: Profile } | { status: 'offline' };
+  | { status: 'connecting' }
+  | { status: 'online'; profile: Profile }
+  | { status: 'offline'; retrying: boolean };
 
 const OnlineContext = createContext<Online | null>(null);
 
-/** Finds out whether the server can be reached, by asking it who the player is. */
-export function OnlineProvider({ api, children }: { api: OnlineApi | null; children: ReactNode }) {
+/**
+ * Finds out whether the server can be reached, by asking it who the player is. After that it hears
+ * through `link` when another call finds the server lost, or answering again.
+ */
+export function OnlineProvider({
+  api,
+  link,
+  children,
+}: {
+  api: OnlineApi | null;
+  link?: ServerLink;
+  children: ReactNode;
+}) {
   const [connection, setConnection] = useState<Connection>({ status: 'connecting' });
   const [attempt, setAttempt] = useState(0);
   // Counts everything that sets out to change the profile, so that a late answer is dropped.
@@ -45,15 +61,25 @@ export function OnlineProvider({ api, children }: { api: OnlineApi | null; child
         if (request === latest.current) setConnection({ status: 'online', profile });
       },
       () => {
-        if (request === latest.current) setConnection({ status: 'offline' });
+        if (request !== latest.current) return;
+        setConnection({ status: 'offline', retrying: false });
+        link?.report(false);
       },
     );
-  }, [api, attempt]);
+  }, [api, link, attempt]);
 
   const retry = useCallback(() => {
-    setConnection({ status: 'connecting' });
+    setConnection({ status: 'offline', retrying: true });
     setAttempt((count) => count + 1);
   }, []);
+
+  const hear = useEffectEvent((answering: boolean) => {
+    if (!answering && connection.status === 'online') {
+      setConnection({ status: 'offline', retrying: false });
+    }
+    if (answering && connection.status === 'offline' && !connection.retrying) retry();
+  });
+  useEffect(() => link?.subscribe((answering) => hear(answering)), [link]);
 
   const setProfile = useCallback((profile: Profile) => {
     latest.current += 1;

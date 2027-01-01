@@ -76,7 +76,7 @@ describe('App navigation', () => {
     ['#/play', 'Choose a map | Pinpoint AKL'],
     ['#/about', 'About and credits | Pinpoint AKL'],
     ['#/nope', 'Page not found | Pinpoint AKL'],
-    ['#/game/abc', 'Solo game | Pinpoint AKL'],
+    ['#/game/abc', 'Game | Pinpoint AKL'], // until the kind of game is known
   ])('gives %s the title "%s"', (hash, title) => {
     renderAt(hash);
     expect(document.title).toBe(title);

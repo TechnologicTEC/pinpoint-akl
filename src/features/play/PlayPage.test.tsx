@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { useEffect } from 'react';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../../api/context';
 import type { OnlineApi, Profile } from '../../lib/onlineTypes';
@@ -11,7 +12,7 @@ import {
   type GameHandle,
   type MapInfo,
 } from '../../lib/types';
-import { OnlineProvider } from '../../online/OnlineProvider';
+import { OnlineProvider, useOnline } from '../../online/OnlineProvider';
 import { deferred, fakeApi, fakeOnline, TEST_MAPS } from '../../test/helpers';
 import PlayPage from './PlayPage';
 
@@ -47,6 +48,52 @@ const card = (slug: string) => screen.getByTestId(`map-card-${slug}`);
 const movement = (value: string) => screen.getByTestId(`movement-${value}`);
 
 describe('PlayPage', () => {
+  it('asks for the maps again once the server is back, with the old list up until then', async () => {
+    const offlineMaps = TEST_MAPS.map((map) => ({ ...map, online: false }));
+    const onlineMaps = deferred<MapInfo[]>();
+    const listMaps = vi
+      .fn<GameApi['listMaps']>()
+      .mockResolvedValueOnce(offlineMaps)
+      .mockReturnValueOnce(onlineMaps.promise);
+    const getProfile = vi
+      .fn<OnlineApi['getProfile']>()
+      .mockRejectedValueOnce(new GameError('server_unavailable'))
+      .mockResolvedValue({ nickname: 'Tūī' } as Profile);
+    const retry = { now: () => {} };
+    function Retry() {
+      const online = useOnline();
+      useEffect(() => {
+        retry.now = online.retry;
+      });
+      return null;
+    }
+    const online = fakeOnline({ getProfile });
+    render(
+      <ApiProvider api={fakeApi({ listMaps })}>
+        <OnlineProvider api={online}>
+          <Retry />
+          <MemoryRouter>
+            <PlayPage />
+          </MemoryRouter>
+        </OnlineProvider>
+      </ApiProvider>,
+    );
+    await screen.findByTestId('map-card-auckland');
+    expect(listMaps).toHaveBeenCalledTimes(1);
+
+    await act(async () => retry.now());
+
+    expect(listMaps).toHaveBeenCalledTimes(2);
+    expect(card('auckland')).toBeInTheDocument();
+
+    await act(async () =>
+      onlineMaps.resolve(TEST_MAPS.map((map) => ({ ...map, online: true }))),
+    );
+    expect(card('auckland')).not.toHaveTextContent(LOCAL_NOTE);
+    expect(screen.getByTestId('challenge-create')).toBeInTheDocument();
+    expect(listMaps).toHaveBeenCalledTimes(2);
+  });
+
   it('shows a loading state, then a card for each map with its name, description and count', async () => {
     const maps = deferred<MapInfo[]>();
     renderPlay({ listMaps: () => maps.promise });
