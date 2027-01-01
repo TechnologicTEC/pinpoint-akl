@@ -177,6 +177,12 @@
     box-shadow: 0 0 0 6px var(--color-sunken);
   }
 
+  /* A page's heading takes the focus as the page opens, for screen readers. It is not a control. */
+  h1:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
+
   ::selection {
     background-color: var(--color-selected);
     color: var(--color-on-selected);
