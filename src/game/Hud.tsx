@@ -8,7 +8,9 @@ import { formatPoints } from './text';
 type HudProps = {
   round: RoundInfo;
   heading: number;
-  /** The round number, which takes the focus as a round begins. */
+  /** In Suburb Streak, how many right answers in a row: shown instead of the round and the score. */
+  streak?: number;
+  /** The round number or the streak, which takes the focus as a round begins. */
   roundRef: Ref<HTMLHeadingElement>;
   /** Left out when the player cannot do it. */
   onFaceNorth?: () => void;
@@ -85,7 +87,7 @@ function LeaveQuestion({ onLeave, onStay }: LeaveQuestionProps) {
  * view is mostly sky, so it hides the least there.
  */
 export function Hud(props: HudProps) {
-  const { round, heading, roundRef, onFaceNorth, onReturnToStart, onLeave } = props;
+  const { round, heading, streak, roundRef, onFaceNorth, onReturnToStart, onLeave } = props;
   const [asking, setAsking] = useState(false);
   const [refocusLeave, setRefocusLeave] = useState(false);
 
@@ -97,17 +99,21 @@ export function Hud(props: HudProps) {
           <h2
             ref={roundRef}
             tabIndex={-1}
-            data-testid="hud-round"
+            data-testid={streak === undefined ? 'hud-round' : 'hud-streak'}
             className="grid place-items-center px-2 text-[length:inherit] font-extrabold tracking-normal shadow-none outline-none sm:px-4"
           >
-            Round {round.roundNo} of {round.totalRounds}
+            {streak === undefined
+              ? `Round ${round.roundNo} of ${round.totalRounds}`
+              : `Streak ${streak}`}
           </h2>
-          <p
-            data-testid="hud-score"
-            className="grid place-items-center px-2 font-extrabold tabular-nums sm:px-4"
-          >
-            {formatPoints(round.totalScore)}
-          </p>
+          {streak === undefined && (
+            <p
+              data-testid="hud-score"
+              className="grid place-items-center px-2 font-extrabold tabular-nums sm:px-4"
+            >
+              {formatPoints(round.totalScore)}
+            </p>
+          )}
           {round.deadline && <Countdown key={round.deadline} deadline={round.deadline} />}
           <Compass heading={heading} onFaceNorth={onFaceNorth} />
         </Sign>

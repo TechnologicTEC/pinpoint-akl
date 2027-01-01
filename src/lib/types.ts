@@ -26,6 +26,8 @@ export interface GuessMapProps {
 export interface ResultMapProps {
   bounds: Bounds;
   rounds: { actual: LatLng; guess: LatLng | null; label?: string; color?: string }[];
+  // Outlines, drawn filled. A ring inside another is a hole.
+  areas?: { paths: LatLng[][]; color?: string }[];
 }
 
 export type GameSettings = { movement: Movement; timeLimitS: number | null; rounds: number };

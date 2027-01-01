@@ -7,7 +7,7 @@ import { soloReducer, type SoloEvent, type SoloState } from './soloMachine';
 const MAX_REPLACEMENTS = 3; // how many dead locations one round may swap out
 
 // A lost connection, a blocked script, a used-up quota and a rejected key all look alike from here.
-const PROVIDER_DOWN_MESSAGE =
+export const PROVIDER_DOWN_MESSAGE =
   'Street View isn’t available right now. Your game is saved: check your connection and reload ' +
   'the page to carry on. If that doesn’t help, try again tomorrow.';
 const UNKNOWN_GAME_MESSAGE =
@@ -37,17 +37,20 @@ function messageFor(code: Failure['code'], gameId: string): string {
   return UUID.test(gameId) ? NOT_YOUR_GAME_MESSAGE : UNKNOWN_GAME_MESSAGE;
 }
 
-function failureFor(error: unknown, gameId: string): Failure {
+export function failureFor(error: unknown, gameId: string): Failure {
   const code = error instanceof GameError ? error.code : 'unexpected';
   if (code === 'no_locations') return NO_STREET;
   return { type: 'FAILED', code, message: messageFor(code, gameId) };
 }
 
-const isGameError = (error: unknown, ...codes: GameError['code'][]) =>
+export const isGameError = (error: unknown, ...codes: GameError['code'][]) =>
   error instanceof GameError && codes.includes(error.code);
 
 /** Where the game stands: the round being played, or the summary once every round is answered. */
-async function loadGame(api: GameApi, gameId: string): Promise<SoloEvent> {
+export async function loadGame(
+  api: GameApi,
+  gameId: string,
+): Promise<Extract<SoloEvent, { type: 'ROUND_LOADED' | 'SUMMARY_LOADED' }>> {
   const { status, ...game } = await api.getGame(gameId);
   if (status === 'active') {
     try {
