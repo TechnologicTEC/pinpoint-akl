@@ -42,9 +42,10 @@
 | `src/app/config.ts` | Environment parsing | 1 |
 | `src/lib/types.ts` | Shared contract types and `GameError` | 1 |
 | `src/api/context.tsx` | `ApiProvider`, `useApi` | 1 |
+| `src/api/index.ts` | Backend selection (placeholder in Task 1, real in Task 4) | 1, 4 |
 | `src/lib/geo.ts`, `scoring.ts`, `rng.ts`, `format.ts`, `scoring.fixtures.json` | Core rules | 2 |
 | `src/data/maps.ts`, `src/data/seedLocations.ts` | Official maps and seed set | 3 |
-| `src/api/localApi.ts`, `src/api/index.ts` | In-browser backend and backend selection | 4 |
+| `src/api/localApi.ts` | In-browser backend | 4 |
 | `src/pano/*` | Panorama seam: selector, Google, mock, options, loader | 5 |
 | `src/map/*` | Map seam: selector, Google, mock, projection | 6 |
 | `src/ui/*`, `src/features/home/*`, `src/features/play/*` | Visual identity, home, play picker | 7 |
@@ -53,7 +54,7 @@
 
 ## Execution Order
 
-Task 1 first. Then four tracks in parallel, each in its own worktree and touching only its own files: **Track A** Tasks 2 → 3 → 4, **Track B** Task 5, **Track C** Task 6, **Track D** Task 7. Task 8 after all four tracks merge. Task 9 last.
+Task 1 first. Then three tracks in parallel, each in its own worktree and touching only its own files: **Track A** Tasks 2 → 3 → 4, **Track B** Tasks 5 → 6, **Track C** Task 7. Task 8 after all three tracks merge. Task 9 last.
 
 ---
 
@@ -71,6 +72,8 @@ export type GameErrorCode = 'unknown_map' | 'unknown_game' | 'invalid_settings' 
   | 'game_finished' | 'game_not_finished' | 'no_locations';
 export class GameError extends Error { constructor(public code: GameErrorCode, message?: string) }
 export const DEFAULT_SETTINGS: GameSettings = { movement: 'move', timeLimitS: null, rounds: 5 };
+// 'not_found': no panorama for this target. 'provider_down': key, quota or network failure.
+export class PanoError extends Error { constructor(public kind: 'not_found' | 'provider_down', message?: string) }
 ```
 
 - Produces: `src/app/config.ts`
@@ -83,10 +86,11 @@ export const config: AppConfig; // readConfig(import.meta.env)
 ```
 
 - Produces: `src/api/context.tsx` exporting `ApiProvider({ api, children })` and `useApi(): GameApi` (throws if no provider).
+- Produces: `src/api/index.ts` exporting `api: GameApi`, a placeholder whose every method rejects with `new GameError('unknown_game', 'backend not wired yet')`. Task 4 replaces its body. `src/main.tsx` renders `<ApiProvider api={api}>` around the app.
 - Produces: `src/app/routes.tsx` with routes `/`, `/play`, `/game/:gameId` and a not-found route, each rendering a placeholder component that later tasks replace in place: `src/features/home/HomePage.tsx`, `src/features/play/PlayPage.tsx`, `src/game/GameScreen.tsx`.
 - Produces: npm scripts `dev`, `build`, `preview`, `lint`, `test` (Vitest, jsdom, run once), `test:e2e`.
 
-- [ ] **Step 1: Scaffold.** `npm create vite@latest . -- --template react-ts`, add Tailwind v4 (`@tailwindcss/vite`), React Router, Zustand, `@googlemaps/js-api-loader`, `@types/google.maps`, Vitest, `@testing-library/react`, `@testing-library/user-event`, `@testing-library/jest-dom`, jsdom, ESLint. Set `base: './'`.
+- [ ] **Step 1: Scaffold.** The repo already holds `README.md` and `docs/`; keep both. Generate the Vite `react-ts` template in a temporary directory and copy it in (the generator prompts when run in a non-empty directory), then add Tailwind v4 (`@tailwindcss/vite`), React Router, Zustand, `@googlemaps/js-api-loader`, `@types/google.maps`, Vitest, `@testing-library/react`, `@testing-library/user-event`, `@testing-library/jest-dom`, jsdom, ESLint. Set `base: './'`.
 - [ ] **Step 2: Write the failing config tests** in `src/app/config.test.ts`:
 
 ```ts
@@ -214,7 +218,8 @@ export function seedsForMap(slug: string): SeedLocation[];   // seeds inside the
 ### Task 4: In-browser backend
 
 **Files:**
-- Create: `src/api/localApi.ts`, `src/api/index.ts`
+- Create: `src/api/localApi.ts`
+- Modify: `src/api/index.ts` (replace the Task 1 placeholder)
 - Test: `src/api/localApi.test.ts`
 
 **Interfaces:**
@@ -272,8 +277,8 @@ export function panoOptionsFor(movement: Movement): google.maps.StreetViewPanora
 export const SEED_RESOLVE_RADIUS_M = 250;
 ```
 
-- Mock contract: root has `data-testid="mock-pano"` and `data-target` holding the JSON of `target`. After mount it calls `onReady(target)` for a position target and `onReady(null)` for a panorama-ID target. A panorama ID starting with `bad` calls `onError` instead. Changing `target` repeats this.
-- Google contract: a position target is resolved with `StreetViewService.getPanorama({ location, radius: SEED_RESOLVE_RADIUS_M, sources: [OUTDOOR], preference: NEAREST })` and `onReady` receives the resolved position; a panorama-ID target uses `setPano` and `onReady(null)`. A failed lookup calls `onError`. A change of `resetSignal` returns the view to the starting panorama and heading. `onHeadingChange` fires on `pov_changed`. In `nmpz` a transparent element with `data-testid="pano-lock"` covers the panorama and swallows pointer and key input.
+- Mock contract: root has `data-testid="mock-pano"` and `data-target` holding the JSON of `target`. After mount it calls `onReady(target)` for a position target and `onReady(null)` for a panorama-ID target. A panorama ID starting with `bad` calls `onError(new PanoError('not_found'))` instead, and one starting with `down` calls `onError(new PanoError('provider_down'))`. Changing `target` repeats this.
+- Google contract: a position target is resolved with `StreetViewService.getPanorama({ location, radius: SEED_RESOLVE_RADIUS_M, sources: [OUTDOOR], preference: NEAREST })` and `onReady` receives the resolved position; a panorama-ID target uses `setPano` and `onReady(null)`. A lookup that finds nothing (`ZERO_RESULTS`) calls `onError(new PanoError('not_found'))`; any other failure, and Google's `gm_authFailure` callback, calls `onError(new PanoError('provider_down'))`. The component creates one `StreetViewPanorama` for its lifetime and reuses it when `target` changes, to keep billable loads low. A change of `resetSignal` returns the view to the starting panorama and heading. `onHeadingChange` fires on `pov_changed`. In `nmpz` a transparent element with `data-testid="pano-lock"` covers the panorama and swallows pointer and key input.
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -285,8 +290,8 @@ expect(panoOptionsFor('nomove')).toMatchObject({ linksControl: false, clickToGo:
 expect(panoOptionsFor('nmpz')).toMatchObject({ linksControl: false, clickToGo: false, scrollwheel: false });
 ```
 
-  - `MockPano`: `onReady` called once with the position target; with `null` for `{ panoId: 'abc' }`; `onError` for `{ panoId: 'bad-1' }`; a new target calls `onReady` again.
-  - `GooglePano` with a stubbed `google.maps` global: a position target calls `getPanorama` with `radius: 250` and the outdoor source, then `onReady` with the stub's resolved position; a panorama-ID target calls `setPano('abc')` and `onReady(null)`; a rejecting service calls `onError`; `movement: 'nmpz'` renders `pano-lock` and `'move'` does not.
+  - `MockPano`: `onReady` called once with the position target; with `null` for `{ panoId: 'abc' }`; `onError` with `kind: 'not_found'` for `{ panoId: 'bad-1' }` and `kind: 'provider_down'` for `{ panoId: 'down-1' }`; a new target calls `onReady` again.
+  - `GooglePano` with a stubbed `google.maps` global: a position target calls `getPanorama` with `radius: 250` and the outdoor source, then `onReady` with the stub's resolved position; a panorama-ID target calls `setPano('abc')` and `onReady(null)`; a service rejecting with `ZERO_RESULTS` calls `onError` with `kind: 'not_found'` and with `UNKNOWN_ERROR` with `kind: 'provider_down'`; two successive targets construct `StreetViewPanorama` once; `movement: 'nmpz'` renders `pano-lock` and `'move'` does not.
 - [ ] **Step 2: Run** `npm test -- src/pano`. Expected: FAIL.
 - [ ] **Step 3: Implement.** `GooglePano` is loaded lazily by the selector so the mock build never pulls the Google loader.
 - [ ] **Step 4: Run** `npm test -- src/pano`. Expected: PASS.
@@ -299,7 +304,7 @@ expect(panoOptionsFor('nmpz')).toMatchObject({ linksControl: false, clickToGo: f
 - Test: `src/map/project.test.ts`, `src/map/MockMap.test.tsx`
 
 **Interfaces:**
-- Consumes: `GuessMapProps`, `ResultMapProps`, `Bounds`, `LatLng`, `config`; `loadGoogleMaps` by signature from Task 5 (import it from `src/pano/googleLoader`; if the file is absent in your worktree, create it with that signature and the merge will keep Task 5's version).
+- Consumes: `GuessMapProps`, `ResultMapProps`, `Bounds`, `LatLng`, `config`; `loadGoogleMaps` from `src/pano/googleLoader` (Task 5, already present on this track).
 - Produces:
 
 ```ts
@@ -387,7 +392,7 @@ export function useSoloGame(gameId: string): { state: SoloState; moveGuess(g: La
 
 - Test IDs: `hud-round`, `hud-score`, `hud-timer`, `guess-button`, `return-to-start`, `round-result`, `result-distance`, `result-score`, `next-button`, `summary`, `summary-total`, `play-again`, `change-map`, `game-error`.
 
-Behaviour: the panorama fills the screen. The guess map sits bottom-right, small, and grows on hover, focus or tap; on narrow screens a button opens it as a sheet. `guess-button` is disabled until a pin is placed. `return-to-start` shows only when movement is `move`. When the deadline passes the screen submits the placed pin, or no guess if there is none, and the result reads "Time's up". A panorama failure calls `reportBadLocation` and loads the replacement, up to three times, then shows `game-error`. Space or Enter presses the primary button of the current phase. `play-again` starts a new game on the same map and settings; `change-map` goes to `/play`. Opening a finished game shows its summary.
+Behaviour: the panorama fills the screen. The guess map sits bottom-right, small, and grows on hover, focus or tap; on narrow screens a button opens it as a sheet. `guess-button` is disabled until a pin is placed. `return-to-start` shows only when movement is `move`. When the deadline passes the screen submits the placed pin, or no guess if there is none, and the result reads "Time's up". A `not_found` panorama failure calls `reportBadLocation` and loads the replacement, up to three times, then shows `game-error`. A `provider_down` failure never calls `reportBadLocation`: it shows `game-error` reading "Street View is at its limit right now. Try again tomorrow." `PanoView` stays mounted from the first round to the summary (hidden behind the result view) so the provider's panorama object is reused. Space or Enter presses the primary button of the current phase. `play-again` starts a new game on the same map and settings; `change-map` goes to `/play`. Opening a finished game shows its summary.
 
 - [ ] **Step 1: Write the failing reducer tests.**
   - `loading` + `ROUND_LOADED` → `guessing` with `guess: null`, `submitting: false`.
@@ -403,7 +408,8 @@ Behaviour: the panorama fills the screen. The guess map sits bottom-right, small
   - Double-clicking `guess-button` calls `submitGuess` once.
   - With `timeLimitS: 10` and fake timers, advancing 10 s with no pin shows "Time's up" and a score of 0.
   - Mounting on a round whose deadline passed 60 s ago shows the timed-out result without waiting.
-  - A target the mock rejects (`bad-…`) triggers `reportBadLocation` and the round continues on the replacement.
+  - A target the mock rejects (`bad-…`, served by a thin wrapper around the local api that swaps the first round's target) triggers `reportBadLocation` once and the round continues on the replacement.
+  - A `down-…` target shows `game-error` with the limit message and `reportBadLocation` is not called.
   - `/game/missing` shows `game-error` with a link home.
   - Mounting on a finished game shows `summary`.
   - `return-to-start` is present for `move` and absent for `nomove`.
@@ -421,7 +427,7 @@ Behaviour: the panorama fills the screen. The guess map sits bottom-right, small
 **Interfaces:**
 - Consumes: the test IDs from Tasks 5 to 8.
 
-- [ ] **Step 1: Configure Playwright** to build and serve with `VITE_MAPS_PROVIDER=mock` (`npm run build && npm run preview`), projects `desktop` (1280 × 800) and `phone` (390 × 844, touch), `trace: 'off'`.
+- [ ] **Step 1: Configure Playwright** to build and serve with `VITE_MAPS_PROVIDER=mock` (`npm run build && npm run preview`), projects `desktop` (1280 × 800) and `phone` (390 × 844, touch), `trace: 'off'`. Add `@playwright/test` as a dev dependency; when the environment variable `PW_CHROMIUM_PATH` is set, launch with that `executablePath` (the build container has Chromium at `/opt/pw-browsers/chromium` and must not download another); CI runs `npx playwright install --with-deps chromium`.
 - [ ] **Step 2: Write `e2e/solo.spec.ts`.**
   - Home → `play-now` → five rounds of click map, `guess-button`, `next-button` → `summary-total` visible and matching `/\d{1,2},\d{3} ?\/ ?25,000/`.
   - Play picker: `map-card-city-centre`, `movement-nomove`, timer 30 → game starts, `hud-timer` visible, `return-to-start` absent.
