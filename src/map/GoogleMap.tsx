@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { config } from '../app/config';
 import type { Bounds, GuessMapProps, ResultMapProps } from '../lib/types';
 import { loadGoogleMaps } from '../pano/googleLoader';
@@ -186,19 +194,25 @@ function useGoogleMap(options: google.maps.MapOptions) {
   return { containerRef, mapRef, status, fit };
 }
 
+// Children are controls of our own. They come before the map in the tab order and are drawn
+// over it.
 function MapFrame({
   testId,
   containerRef,
   failed,
+  children,
 }: {
   testId: string;
   containerRef: RefObject<HTMLDivElement | null>;
   failed: boolean;
+  children?: ReactNode;
 }) {
   return (
     <div data-testid={testId} className="absolute inset-0 bg-neutral-200">
-      {/* Google owns this element's children, so nothing else renders inside it. */}
-      <div ref={containerRef} className="h-full w-full" />
+      {children}
+      {/* Google owns this element's children, so nothing else renders inside it. It is its
+          own stacking context, so nothing Google draws can cover a control of ours. */}
+      <div ref={containerRef} className="isolate h-full w-full" />
       {failed && (
         <p
           role="status"
@@ -269,7 +283,30 @@ export function GoogleGuessMap({ bounds, guess, onGuessChange, disabled = false 
     marker.setMap(mapRef.current);
   }, [status, mapRef, lat, lng]);
 
-  return <MapFrame testId="google-map" containerRef={containerRef} failed={status === 'failed'} />;
+  // The keyboard way to place the pin: Google's own keys pan and zoom the map, and this puts
+  // the pin where the map is centred.
+  function placeAtCentre() {
+    const centre = mapRef.current?.getCenter();
+    if (disabled || !centre) return;
+    onGuessChange({ lat: centre.lat(), lng: centre.lng() });
+  }
+
+  return (
+    <MapFrame testId="google-map" containerRef={containerRef} failed={status === 'failed'}>
+      {status === 'ready' && (
+        // Out of sight until it has the focus, so it never covers the map for a player with
+        // a pointer. While disabled it stays focusable, so the focus is not lost mid-game.
+        <button
+          type="button"
+          aria-disabled={disabled}
+          onClick={placeAtCentre}
+          className="absolute top-2 left-2 z-10 rounded bg-white px-3 py-2 text-sm font-medium text-neutral-900 shadow-md not-focus:sr-only focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 aria-disabled:cursor-default aria-disabled:text-neutral-500"
+        >
+          Place pin at map centre
+        </button>
+      )}
+    </MapFrame>
+  );
 }
 
 export function GoogleResultMap({ bounds, rounds }: ResultMapProps) {

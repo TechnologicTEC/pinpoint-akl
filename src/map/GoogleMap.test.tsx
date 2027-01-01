@@ -1,4 +1,5 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Bounds, GuessMapProps, LatLng, ResultMapProps } from '../lib/types';
 import { loadGoogleMaps } from '../pano/googleLoader';
@@ -14,15 +15,21 @@ const bounds = { south: -37, west: 174, north: -36, east: 175 };
 const padded = { south: -37.25, west: 173.75, north: -35.75, east: 175.25 };
 const spot = { lat: -36.8485, lng: 174.7633 };
 
-type ClickListener = (event: { latLng: { lat(): number; lng(): number } | null }) => void;
+type FakeLatLng = { lat(): number; lng(): number };
+type ClickListener = (event: { latLng: FakeLatLng | null }) => void;
+
+// Google hands positions back as objects with methods, not as plain numbers.
+function latLngOf({ lat, lng }: LatLng): FakeLatLng {
+  return { lat: () => lat, lng: () => lng };
+}
 
 class FakeMap {
   static instances: FakeMap[] = [];
   private listeners = new Set<ClickListener>();
-  private centre: LatLng | undefined;
+  private centre: FakeLatLng | undefined;
   fitBounds = vi.fn<(frame: google.maps.LatLngBoundsLiteral, padding?: number) => void>();
   setOptions = vi.fn<(options: google.maps.MapOptions) => void>();
-  setCenter = vi.fn((centre: LatLng) => {
+  setCenter = vi.fn((centre: FakeLatLng) => {
     this.centre = centre;
   });
 
@@ -44,13 +51,13 @@ class FakeMap {
 
   // What Google does when the player clicks or taps the map.
   click(position: LatLng | null) {
-    const latLng = position && { lat: () => position.lat, lng: () => position.lng };
+    const latLng = position && latLngOf(position);
     this.listeners.forEach((listener) => listener({ latLng }));
   }
 
   // What the player does by dragging the map.
   panTo(centre: LatLng) {
-    this.centre = centre;
+    this.centre = latLngOf(centre);
   }
 
   // Every option the map has been given, the later ones winning.
@@ -125,6 +132,10 @@ function resizeTo(width: number, height: number) {
 function map() {
   expect(FakeMap.instances).toHaveLength(1);
   return FakeMap.instances[0];
+}
+
+function placeButton() {
+  return screen.getByRole('button', { name: 'Place pin at map centre' });
 }
 
 function shownMarkers() {
@@ -245,6 +256,67 @@ describe('GoogleGuessMap', () => {
     expect(map().currentOptions().draggableCursor).toBe('crosshair');
   });
 
+  it('places the pin at the centre of the map from a button', async () => {
+    const { props } = await renderGuessMap();
+    map().panTo(spot);
+    fireEvent.click(placeButton());
+
+    expect(props.onGuessChange).toHaveBeenCalledTimes(1);
+    expect(props.onGuessChange).toHaveBeenCalledWith(spot);
+  });
+
+  it('places the pin with the keyboard alone', async () => {
+    const user = userEvent.setup();
+    const { props } = await renderGuessMap();
+    map().panTo(spot);
+
+    await user.tab();
+    expect(placeButton()).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(props.onGuessChange).toHaveBeenCalledTimes(1);
+    expect(props.onGuessChange).toHaveBeenLastCalledWith(spot);
+
+    const moved = { lat: -36.9, lng: 174.8 };
+    map().panTo(moved);
+    await user.keyboard(' ');
+    expect(props.onGuessChange).toHaveBeenCalledTimes(2);
+    expect(props.onGuessChange).toHaveBeenLastCalledWith(moved);
+  });
+
+  it('puts the button ahead of the map in the tab order', async () => {
+    await renderGuessMap();
+    const following = placeButton().compareDocumentPosition(map().container);
+    expect(following & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Google owns the element it draws into, so the button stays outside it.
+    expect(map().container).not.toContainElement(placeButton());
+  });
+
+  it('keeps the button in the tab order but places nothing when disabled', async () => {
+    const user = userEvent.setup();
+    const { props, rerender } = await renderGuessMap({ disabled: true });
+    map().panTo(spot);
+
+    await user.tab();
+    expect(placeButton()).toHaveFocus();
+    expect(placeButton()).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(props.onGuessChange).not.toHaveBeenCalled();
+
+    rerender(<GoogleGuessMap {...props} disabled={false} />);
+    expect(placeButton()).toHaveFocus();
+    expect(placeButton()).toHaveAttribute('aria-disabled', 'false');
+    await user.keyboard('{Enter}');
+    expect(props.onGuessChange).toHaveBeenCalledWith(spot);
+  });
+
+  it('places nothing from the button while the map has no centre', async () => {
+    const { props } = await renderGuessMap();
+    expect(map().getCenter()).toBeUndefined();
+    fireEvent.click(placeButton());
+    expect(props.onGuessChange).not.toHaveBeenCalled();
+  });
+
   it('shows no marker before a guess', async () => {
     await renderGuessMap();
     expect(shownMarkers()).toHaveLength(0);
@@ -286,8 +358,11 @@ describe('GoogleGuessMap', () => {
     const onGuessChange = vi.fn();
     rerender(<GoogleGuessMap {...props} bounds={{ ...bounds }} onGuessChange={onGuessChange} />);
     map().click(spot);
+    const centre = { lat: -36.7, lng: 174.6 };
+    map().panTo(centre);
+    fireEvent.click(placeButton());
 
-    expect(onGuessChange).toHaveBeenCalledWith(spot);
+    expect(onGuessChange.mock.calls).toEqual([[spot], [centre]]);
     expect(props.onGuessChange).not.toHaveBeenCalled();
     expect(FakeMap.instances).toHaveLength(1);
     expect(map().fitBounds).toHaveBeenCalledTimes(1);
@@ -314,8 +389,8 @@ describe('GoogleGuessMap', () => {
 
   it('keeps its centre when the container is resized', async () => {
     await renderGuessMap();
-    const centre = { lat: -36.7, lng: 174.6 };
-    map().panTo(centre);
+    map().panTo({ lat: -36.7, lng: 174.6 });
+    const centre = map().getCenter();
     resizeTo(640, 480);
 
     expect(trigger).toHaveBeenCalledWith(map(), 'resize');
@@ -343,6 +418,7 @@ describe('GoogleGuessMap', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent('The map could not load.');
     expect(FakeMap.instances).toHaveLength(0);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('cleans up on unmount', async () => {
@@ -379,6 +455,7 @@ describe('GoogleResultMap', () => {
       clickableIcons: false,
     });
     expect(options.gestureHandling).toBeUndefined(); // Google's default, which lets a page scroll
+    expect(screen.queryByRole('button')).not.toBeInTheDocument(); // nothing to place here
     for (const control of ['mapTypeControl', 'fullscreenControl', 'rotateControl'] as const) {
       expect(options[control]).toBeFalsy();
     }
