@@ -75,7 +75,7 @@ export async function seedPool(
     await rpc(adminUid, 'admin_save_checked', { p_rows: rows.slice(i, i + SAVE_BATCH) });
 }
 
-/** Empty the pool, the lobbies and every table with a foreign key to them. Suburbs stay. */
+/** Empty the pool, the lobbies with their matches, and all else that refers to them. Suburbs stay. */
 export async function resetPool(): Promise<void> {
   await admin.query('truncate app.locations, app.map_locations, app.lobbies cascade');
   await admin.query('select app.refresh_map_counts()');
