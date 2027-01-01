@@ -2,13 +2,16 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useEffect } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MatchState } from '../lib/partyTypes';
+import type { MatchState, PartyApi, PartyState } from '../lib/partyTypes';
 import {
+  GameError,
   PanoError,
   type GuessMapProps,
   type PanoViewProps,
   type ResultMapProps,
 } from '../lib/types';
+import { deferred, fakeParty } from '../test/helpers';
+import { PartyProvider } from './context';
 import {
   iso,
   matchState,
@@ -21,6 +24,7 @@ import {
 } from './match/testMatch';
 import { MatchScreen } from './MatchScreen';
 import { modePanels, type ModeProps } from './modes';
+import { useLobby } from './useLobby';
 
 vi.mock('../app/config', () => ({ config: { mapsProvider: 'mock', googleMapsApiKey: null } }));
 
@@ -387,6 +391,141 @@ describe('MatchScreen: reactions', () => {
     screen.getByTestId('reaction-gg').focus();
     update(resultsState());
     expect(screen.getByTestId('reaction-gg')).toHaveFocus();
+  });
+});
+
+describe('MatchScreen: presses that overlap', () => {
+  /** The screen in a real lobby, where each request stays under way until the test answers it. */
+  async function play(first: MatchState) {
+    const guesses: ReturnType<typeof deferred<PartyState>>[] = [];
+    const reports: ReturnType<typeof deferred<PartyState>>[] = [];
+    const reacts: ReturnType<typeof deferred<void>>[] = [];
+    const hold = <T,>(held: ReturnType<typeof deferred<T>>[]) => {
+      held.push(deferred<T>());
+      return held[held.length - 1].promise;
+    };
+    const guess = vi.fn<PartyApi['guess']>(() => hold(guesses));
+    const reportBad = vi.fn<PartyApi['reportBad']>(() => hold(reports));
+    const react = vi.fn<PartyApi['react']>(() => hold(reacts));
+    const party = fakeParty({ joinLobby: async () => partyWith(first), guess, reportBad, react });
+
+    function InLobby() {
+      const { view, busy, actionError, actions } = useLobby('ABC234');
+      if (view.status !== 'ready') return null;
+      return <MatchScreen {...view} busy={busy} actionError={actionError} actions={actions} />;
+    }
+    await act(async () => {
+      render(
+        <MemoryRouter>
+          <PartyProvider api={party}>
+            <InLobby />
+          </PartyProvider>
+        </MemoryRouter>,
+      );
+    });
+    return { guess, reportBad, react, guesses, reports, reacts };
+  }
+
+  const press = (testId: string) => fireEvent.click(screen.getByTestId(testId));
+  const refuse = (held: { reject: (reason: unknown) => void }, error: GameError) =>
+    act(async () => held.reject(error));
+  const answer = <T,>(held: { resolve: (value: T) => void }, value: T) =>
+    act(async () => held.resolve(value));
+  const UNREACHABLE = 'The game server can’t be reached.';
+
+  it('a reaction during a guess leaves the pin locked, and follows the guess', async () => {
+    const { guess, react, guesses } = await play(matchState());
+    placePin();
+    press('match-guess');
+    press('reaction-wow');
+    press('reaction-gg'); // one is held, the last
+
+    expect(guessButton()).toHaveAttribute('aria-busy', 'true');
+    expect(guessMap()).toHaveAttribute('aria-disabled', 'true');
+    expect(react).not.toHaveBeenCalled();
+
+    await answer(guesses[0], partyWith(matchState({ myGuess: MY_GUESS })));
+    expect(react.mock.calls).toEqual([['l1', 'gg']]);
+    expect(guess).toHaveBeenCalledOnce();
+  });
+
+  it('a reaction during a guess does not take the guess’s failure for its own', async () => {
+    const { guess, guesses, reacts } = await play(matchState());
+    placePin();
+    press('match-guess');
+    press('reaction-wow');
+    await refuse(guesses[0], new GameError('server_unavailable'));
+
+    // Said while the reaction is under way, and after it.
+    const reactionBar = within(screen.getByRole('group', { name: 'Reactions' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(UNREACHABLE);
+    expect(guessButton()).not.toHaveAttribute('aria-busy');
+    await refuse(reacts[0], new GameError('rate_limited'));
+    expect(screen.getByRole('alert')).toHaveTextContent(UNREACHABLE);
+    expect(reactionBar.getByText('Slow down a moment.')).toBeInTheDocument();
+    expect(reactionBar.queryByText(UNREACHABLE, { exact: false })).not.toBeInTheDocument();
+
+    press('match-guess');
+    expect(guess).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(reactionBar.getByText('Slow down a moment.')).toBeInTheDocument();
+  });
+
+  it('a guess during a reaction is locked in at once and sent after it', async () => {
+    const { guess, reacts } = await play(matchState());
+    placePin();
+    press('reaction-wow');
+    press('match-guess');
+
+    expect(guess).not.toHaveBeenCalled();
+    expect(guessButton()).toHaveAttribute('aria-busy', 'true');
+    await refuse(reacts[0], new GameError('rate_limited'));
+    expect(guess).toHaveBeenCalledOnce();
+    expect(guessButton()).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('Slow down a moment.')).toBeInTheDocument();
+  });
+
+  it('a guess and a report of a dead street that wait together are both sent', async () => {
+    const { guess, reportBad, guesses, reacts } = await play(matchState());
+    placePin();
+    press('reaction-wow');
+    press('match-guess');
+    act(() => views.pano!.onError?.(new PanoError('not_found')));
+    expect(guess).not.toHaveBeenCalled();
+    expect(reportBad).not.toHaveBeenCalled();
+
+    await answer(reacts[0], undefined);
+    expect(guess).toHaveBeenCalledOnce();
+    expect(reportBad).not.toHaveBeenCalled();
+    await refuse(guesses[0], new GameError('server_unavailable'));
+    expect(reportBad).toHaveBeenCalledOnce();
+    expect(screen.getByRole('alert')).toHaveTextContent(UNREACHABLE);
+  });
+
+  it('a guess that waits behind a report is not sent for the street that replaces it', async () => {
+    const { guess, reportBad, reports } = await play(matchState({ target: { panoId: 'bad-1' } }));
+    expect(reportBad).toHaveBeenCalledOnce();
+    placePin();
+    press('match-guess');
+    press('reaction-hmm');
+
+    await answer(reports[0], partyWith(matchState({ target: { panoId: 'good-1' } })));
+    expect(guess).not.toHaveBeenCalled();
+    expect(guessButton()).not.toHaveAttribute('aria-busy');
+    expect(screen.queryByTestId('guess-pin')).not.toBeInTheDocument();
+  });
+
+  it('a reaction that waited for the last guess is still sent in the results', async () => {
+    const { react, guesses, reacts } = await play(matchState());
+    placePin();
+    press('match-guess');
+    press('reaction-ouch');
+    await answer(guesses[0], partyWith(resultsState()));
+
+    expect(react).toHaveBeenCalledWith('l1', 'ouch');
+    await refuse(reacts[0], new GameError('rate_limited'));
+    expect(screen.getByText('Slow down a moment.')).toBeInTheDocument();
   });
 });
 

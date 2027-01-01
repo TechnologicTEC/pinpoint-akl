@@ -25,6 +25,7 @@ import { indexOfPlayer, mapColourFor } from './match/playerColours';
 import { ReactionBar } from './match/ReactionBar';
 import { RoundResults } from './match/RoundResults';
 import { Scoreboard } from './match/Scoreboard';
+import { useRequests, type RequestKind } from './match/useRequests';
 import { modePanels } from './modes';
 import type { LobbyView, useLobby } from './useLobby';
 
@@ -44,9 +45,6 @@ type MatchScreenProps = {
   /** The lobby is showing. The panorama and the maps wait here for the next match. */
   hidden?: boolean;
 };
-
-/** What the screen asks of the server. */
-type Request = 'guess' | 'report' | 'rematch' | 'react';
 
 /** One location in one round: it changes when the round does, and when a dead street is replaced. */
 function streetKey(match: MatchState | null): string | null {
@@ -78,25 +76,6 @@ function pinsToShow(match: MatchState): ResultMapProps['rounds'] {
     label: guess ? initialOf(findPlayer(match, playerId)?.nickname ?? '') : undefined,
     color: mapColourFor(indexOfPlayer(match, playerId)),
   }));
-}
-
-/**
- * The lobby does one thing at a time and ignores what is asked meanwhile. This asks once it is
- * free, unless the street has changed by then.
- */
-function useWhenFree(busy: boolean, street: string | null) {
-  const waiting = useRef<{ street: string | null; ask: () => void } | null>(null);
-  useEffect(() => {
-    const next = waiting.current;
-    if (busy || !next) return;
-    waiting.current = null;
-    if (next.street === street) next.ask();
-  }, [busy, street]);
-
-  return (ask: () => void) => {
-    if (busy) waiting.current = { street, ask };
-    else ask();
-  };
 }
 
 /** The keys of a solo game, for as long as this is mounted. */
@@ -136,20 +115,13 @@ export function MatchScreen(props: MatchScreenProps) {
   const [readyKey, setReadyKey] = useState<string | null>(null);
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const [pin, setPin] = useState<{ key: string | null; at: LatLng } | null>(null);
-  // What was last asked of the server and in which phase, to tell whose an error is.
-  const [asked, setAsked] = useState<{ what: Request; in: string }>();
   const phaseKey = match ? [match.matchId, match.roundNo, match.phase].join() : '';
   const reported = useRef(new Set<string>());
-  const whenFree = useWhenFree(busy, key);
-
-  function ask(what: Request, call: () => void) {
-    setAsked({ what, in: phaseKey });
-    call();
-  }
-  const isLatest = (what: Request) =>
-    asked?.what === what && asked.in === phaseKey;
-  const errorOf = (what: Request) =>
-    actionError && isLatest(what) ? actionErrorText(actionError) : null;
+  const requests = useRequests({ busy, actionError, phase: phaseKey, street: key });
+  const errorOf = (kind: RequestKind) => {
+    const code = requests.errorOf(kind);
+    return code && actionErrorText(code);
+  };
 
   const view = useStreetView(key !== null && key === street?.key ? street.round : null, {
     onReady: () => setReadyKey(key),
@@ -158,7 +130,7 @@ export function MatchScreen(props: MatchScreenProps) {
       const notFound = error instanceof PanoError && error.kind === 'not_found';
       if (key === null || !notFound || !playing || reported.current.has(key)) return;
       reported.current.add(key);
-      ask('report', () => whenFree(actions.reportBad));
+      requests.ask('report', actions.reportBad);
     },
   });
 
@@ -179,7 +151,7 @@ export function MatchScreen(props: MatchScreenProps) {
 
   function submit() {
     if (!placed || guessed) return;
-    ask('guess', () => whenFree(() => actions.guess(placed)));
+    requests.ask('guess', () => actions.guess(placed));
   }
 
   const roundRef = useRef<HTMLHeadingElement>(null);
@@ -306,10 +278,10 @@ export function MatchScreen(props: MatchScreenProps) {
                 me={me}
                 isHost={lobby.hostId === me}
                 hostName={host?.nickname ?? 'the host'}
-                returning={busy && isLatest('rematch')}
+                returning={requests.isUnderWay('rematch')}
                 error={errorOf('rematch')}
                 headingRef={headingRef}
-                onRematch={() => ask('rematch', () => whenFree(actions.rematch))}
+                onRematch={() => requests.ask('rematch', actions.rematch)}
                 onLeave={actions.leave}
               />
             )}
@@ -334,7 +306,7 @@ export function MatchScreen(props: MatchScreenProps) {
             reactions={reactions}
             nameOf={nameOf}
             note={errorOf('react')}
-            onReact={(kind) => ask('react', () => actions.react(kind))}
+            onReact={(kind) => requests.ask('react', () => actions.react(kind))}
           />
         </div>
       )}
@@ -344,7 +316,7 @@ export function MatchScreen(props: MatchScreenProps) {
         <GuessPanel
           bounds={setting.map.bounds}
           guess={placed}
-          submitting={busy && isLatest('guess')}
+          submitting={requests.isUnderWay('guess')}
           waitingFor={guessed ? WAITING : undefined}
           hidden={!playing}
           buttonTestId="match-guess"
