@@ -49,9 +49,20 @@ there for long. Behind a proxy, set `HTTPS_PROXY` and `SSL_CERT_FILE`.
 
 - The same inputs always give the same file. A new Overture release gives a completely different set,
   with new ids.
-- The quotas give about 387 locations on average, because one location counts towards every map it
-  is in. The tests ask for at least 400. `RANDOM_SEED` in `build_seeds.py` was picked because it gives
-  401 with the release above. With another release the total will probably be lower, so raise a quota
-  or try other random seeds.
+- One location counts towards every map it is in, so the total changes a little with `RANDOM_SEED`.
+  With the release above, every random seed from 0 to 19 gives between 470 and 485 locations. The
+  tests ask for at least 430. If a later release falls below that, raise a quota instead of looking
+  for a lucky random seed.
 - The bounds of the official maps are copied from `src/data/maps.ts`. If they change there, change
   them in all three scripts.
+
+## Which roads are left out
+
+`is_public_street` in `build_seeds.py` decides. Two of its rules need explaining:
+
+- Overture records a one-way street as an access restriction that denies one direction. Those streets
+  stay. So do roads whose restrictions cover only other modes, such as buses or bicycles, or only
+  vehicles over a size or weight.
+- A road goes when a restriction denies cars in both directions, or allows them only for some people
+  or purposes (private, permit holders, customers, destination, delivery, farm, forestry). It goes even
+  if the restriction covers only part of the segment or part of the day.
