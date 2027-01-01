@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { lazy } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../api/context';
+import { OnlineProvider } from '../online/OnlineProvider';
 import { fakeApi } from '../test/helpers';
 import { App } from './App';
 
@@ -18,7 +19,9 @@ beforeEach(() => {
   window.location.hash = '#/game/abc';
   render(
     <ApiProvider api={fakeApi()}>
-      <App />
+      <OnlineProvider api={null}>
+        <App />
+      </OnlineProvider>
     </ApiProvider>,
   );
 });

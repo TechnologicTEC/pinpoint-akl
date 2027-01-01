@@ -1,3 +1,5 @@
+import type { Badge } from './onlineTypes';
+
 export type LatLng = { lat: number; lng: number };
 export type Bounds = { south: number; west: number; north: number; east: number };
 export type Movement = 'move' | 'nomove' | 'nmpz';
@@ -28,6 +30,8 @@ export interface ResultMapProps {
 
 export type GameSettings = { movement: Movement; timeLimitS: number | null; rounds: number };
 
+export type GameMode = 'classic' | 'daily' | 'challenge' | 'streak';
+
 export type MapInfo = {
   slug: string;
   name: string;
@@ -35,9 +39,17 @@ export type MapInfo = {
   bounds: Bounds;
   scaleM: number;
   locationCount: number;
+  online?: boolean; // true when games on it are saved on the server
 };
 
-export type GameHandle = { gameId: string; map: MapInfo; settings: GameSettings };
+export type GameHandle = {
+  gameId: string;
+  map: MapInfo;
+  settings: GameSettings;
+  // Only the server says these.
+  mode?: GameMode;
+  challengeSlug?: string | null;
+};
 
 export type RoundInfo = {
   roundNo: number;
@@ -66,6 +78,10 @@ export type GameSummary = {
   totalScore: number;
   rounds: GuessResult[];
   finishedAt: string;
+  // Only the server says these.
+  xpGained?: number;
+  newBadges?: Badge[];
+  streak?: number | null; // null unless it was a streak game
 };
 
 export interface GameApi {
@@ -85,7 +101,16 @@ export type GameErrorCode =
   | 'wrong_round'
   | 'game_finished'
   | 'game_not_finished'
-  | 'no_locations';
+  | 'no_locations'
+  | 'not_signed_in'
+  | 'invalid_guess'
+  | 'unknown_challenge'
+  | 'already_played'
+  | 'not_allowed'
+  | 'invalid_nickname'
+  | 'nickname_taken'
+  | 'rate_limited'
+  | 'server_unavailable'; // the client's own: the server could not be reached or made no sense
 
 export class GameError extends Error {
   constructor(

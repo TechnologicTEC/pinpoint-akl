@@ -8,7 +8,7 @@ describe('readConfig', () => {
       backend: 'local',
       googleMapsApiKey: null,
       supabaseUrl: null,
-      supabaseAnonKey: null,
+      supabasePublishableKey: null,
     });
   });
 
@@ -26,15 +26,20 @@ describe('readConfig', () => {
     ).toBe('mock');
   });
 
-  it('uses Supabase only when both the URL and key are set', () => {
-    expect(readConfig({ VITE_BACKEND: 'supabase' }).backend).toBe('local');
-    expect(
-      readConfig({
-        VITE_BACKEND: 'supabase',
-        VITE_SUPABASE_URL: 'u',
-        VITE_SUPABASE_ANON_KEY: 'a',
-      }).backend,
-    ).toBe('supabase');
+  it('backend is supabase only with VITE_BACKEND=supabase, a URL and a publishable key', () => {
+    const env = {
+      VITE_BACKEND: 'supabase',
+      VITE_SUPABASE_URL: 'u',
+      VITE_SUPABASE_PUBLISHABLE_KEY: 'k',
+    };
+    expect(readConfig(env)).toMatchObject({
+      backend: 'supabase',
+      supabaseUrl: 'u',
+      supabasePublishableKey: 'k',
+    });
+    for (const name of Object.keys(env)) {
+      expect(readConfig({ ...env, [name]: '' }).backend).toBe('local');
+    }
   });
 
   it('treats blank values as absent', () => {

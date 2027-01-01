@@ -2,13 +2,16 @@ import { render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ApiProvider } from '../../api/context';
 import { App } from '../../app/App';
+import { OnlineProvider } from '../../online/OnlineProvider';
 import { fakeApi, TEST_MAPS } from '../../test/helpers';
 
 function renderAt(hash: string) {
   window.location.hash = hash;
   return render(
     <ApiProvider api={fakeApi({ listMaps: () => Promise.resolve(TEST_MAPS) })}>
-      <App />
+      <OnlineProvider api={null}>
+        <App />
+      </OnlineProvider>
     </ApiProvider>,
   );
 }

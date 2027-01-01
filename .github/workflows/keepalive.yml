@@ -1,0 +1,28 @@
+name: Keep alive
+
+# A server on the free plan is paused after a week without requests.
+on:
+  schedule:
+    - cron: '17 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: grep -E '^VITE_[A-Z_]+=' deploy/site.env >> "$GITHUB_ENV"
+      - name: Ping the server, when one is configured
+        run: |
+          if [ -z "$VITE_SUPABASE_URL" ]; then
+            echo 'No server is configured.'
+            exit 0
+          fi
+          curl --fail --silent --show-error --request POST \
+            --header "apikey: $VITE_SUPABASE_PUBLISHABLE_KEY" \
+            --header 'Content-Type: application/json' \
+            --data '{}' \
+            "$VITE_SUPABASE_URL/rest/v1/rpc/ping"
