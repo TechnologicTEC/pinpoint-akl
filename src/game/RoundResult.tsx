@@ -1,4 +1,5 @@
 import type { CSSProperties, Ref } from 'react';
+import { Link } from 'react-router';
 import { formatDistance, formatScore } from '../lib/format';
 import type { GuessResult } from '../lib/types';
 import { Button } from '../ui';
@@ -74,19 +75,31 @@ export function RoundResult({ result, totalRounds, timedOut, nextRef, onNext }: 
         {formatPoints(result.score)}
       </p>
       <p className="mt-1 text-ink-muted">Total so far: {formatScore(result.totalScore)}</p>
-      <Button
-        ref={nextRef}
-        size="lg"
-        data-testid="next-button"
-        className="mt-4 w-full"
-        onClick={(event) => {
-          // On a phone this button comes up where the guess button was. The second click of a
-          // double click on that one must not skip the result.
-          if (event.detail <= 1) onNext();
-        }}
-      >
-        {result.finished ? 'See final score' : 'Next round'}
-      </Button>
+      {/* On a phone these come up where the guess button was. The second click of a double click
+          on that one must neither skip the result nor leave the game. */}
+      <div className="mt-4 flex items-center gap-6">
+        <Button
+          ref={nextRef}
+          size="lg"
+          data-testid="next-button"
+          className="flex-1"
+          onClick={(event) => {
+            if (event.detail <= 1) onNext();
+          }}
+        >
+          {result.finished ? 'See final score' : 'Next round'}
+        </Button>
+        <Link
+          to="/play"
+          data-testid="result-leave"
+          className="py-3 font-bold"
+          onClick={(event) => {
+            if (event.detail > 1) event.preventDefault();
+          }}
+        >
+          Leave game
+        </Link>
+      </div>
     </Roadside>
   );
 }

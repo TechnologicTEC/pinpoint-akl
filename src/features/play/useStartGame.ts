@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useApi } from '../../api/context';
 import { GameError, type GameSettings } from '../../lib/types';
@@ -15,7 +15,8 @@ function failureMessage(error: unknown): string {
 
 /**
  * Creates a game and opens its screen. While one is being created further
- * calls are ignored, so a double press cannot start two games.
+ * calls are ignored, so a double press cannot start two games. A game that is
+ * created after the caller has gone from the screen is not opened.
  */
 export function useStartGame() {
   const api = useApi();
@@ -24,15 +25,23 @@ export function useStartGame() {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   const start = useCallback(
-    (mapSlug: string, settings: GameSettings) => {
+    (mapSlug: string, settings: GameSettings, challengeSlug?: string) => {
       if (inFlight.current) return;
       inFlight.current = true;
       setStarting(true);
       setError(null);
       (async () => {
-        const { gameId } = await api.startGame(mapSlug, settings);
-        await navigate(`/game/${gameId}`);
+        const { gameId } = await api.startGame(mapSlug, settings, challengeSlug);
+        if (mounted.current) await navigate(`/game/${gameId}`);
       })().catch((reason: unknown) => {
         inFlight.current = false;
         setStarting(false);

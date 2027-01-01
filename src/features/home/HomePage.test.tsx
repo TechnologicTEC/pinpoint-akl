@@ -43,7 +43,7 @@ describe('HomePage', () => {
     await user.click(screen.getByTestId('play-now'));
 
     expect(startGame).toHaveBeenCalledTimes(1);
-    expect(startGame).toHaveBeenCalledWith('auckland', DEFAULT_SETTINGS);
+    expect(startGame).toHaveBeenCalledWith('auckland', DEFAULT_SETTINGS, undefined);
     expect(await screen.findByRole('heading', { name: 'Game screen' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/game/g-42');
   });

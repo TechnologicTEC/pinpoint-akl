@@ -18,6 +18,8 @@ export type SoloState =
       submitting: boolean;
     }
   | { phase: 'result'; game: GameHandle; result: GuessResult }
+  // The round was answered in another tab. Nothing more is fetched until the player asks.
+  | { phase: 'elsewhere'; game: GameHandle }
   | { phase: 'summary'; summary: GameSummary }
   | { phase: 'error'; code: GameErrorCode | 'unexpected'; message: string };
 
@@ -27,6 +29,7 @@ export type SoloEvent =
   | { type: 'GUESS_MOVED'; guess: LatLng }
   | { type: 'SUBMIT_STARTED' }
   | { type: 'RESULT'; result: GuessResult }
+  | { type: 'ANSWERED_ELSEWHERE' }
   | { type: 'SUMMARY_LOADED'; summary: GameSummary }
   | { type: 'FAILED'; code: GameErrorCode | 'unexpected'; message: string };
 
@@ -55,6 +58,8 @@ export function soloReducer(state: SoloState, event: SoloEvent): SoloState {
       return guessing && !guessing.submitting ? { ...guessing, submitting: true } : state;
     case 'RESULT':
       return guessing ? { phase: 'result', game: guessing.game, result: event.result } : state;
+    case 'ANSWERED_ELSEWHERE':
+      return guessing ? { phase: 'elsewhere', game: guessing.game } : state;
     case 'SUMMARY_LOADED':
       return over ? state : { phase: 'summary', summary: event.summary };
     case 'FAILED':

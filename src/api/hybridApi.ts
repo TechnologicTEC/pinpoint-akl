@@ -1,7 +1,7 @@
 import { GameError, type GameApi, type GameErrorCode, type MapInfo } from '../lib/types';
 
 // Server game ids are UUIDs; the local backend's are 10 letters and digits.
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Why the server may fail to start a game that the local backend can still deal.
 const FALLBACK_CODES: readonly GameErrorCode[] = [

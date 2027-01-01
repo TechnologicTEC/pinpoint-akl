@@ -15,7 +15,7 @@ type SummaryProps = { summary: GameSummary; playAgainRef: Ref<HTMLButtonElement>
  * next game opens: `useStartGame` starts one game in its lifetime.
  */
 export function Summary({ summary, playAgainRef }: SummaryProps) {
-  const { map, settings, rounds, totalScore } = summary;
+  const { map, settings, rounds, totalScore, xpGained, newBadges = [] } = summary;
   const { start, starting, error } = useStartGame();
 
   return (
@@ -67,6 +67,25 @@ export function Summary({ summary, playAgainRef }: SummaryProps) {
           / {formatScore(rounds.length * MAX_ROUND_SCORE)}
         </span>
       </p>
+      {/* Only the server counts these. */}
+      {xpGained !== undefined && (
+        <p data-testid="summary-xp" className="mt-1 font-bold tabular-nums">
+          +{formatScore(xpGained)} XP
+        </p>
+      )}
+      {newBadges.length > 0 && (
+        <ul aria-label="New badges" className="mt-2 flex flex-wrap gap-2">
+          {newBadges.map(({ slug, name }) => (
+            <li
+              key={slug}
+              data-testid="summary-badge"
+              className="rounded-control border border-selected px-3 py-1 text-sm font-bold"
+            >
+              New badge: {name}
+            </li>
+          ))}
+        </ul>
+      )}
       {error && <Alert className="mt-3">{error}</Alert>}
       <div className="mt-4 flex items-center gap-6">
         <Button
@@ -79,7 +98,12 @@ export function Summary({ summary, playAgainRef }: SummaryProps) {
         >
           {starting ? 'Starting…' : 'Play again'}
         </Button>
-        <Link to="/play" data-testid="change-map" className="py-3 font-bold">
+        <Link
+          to="/play"
+          state={{ mapSlug: map.slug, settings }}
+          data-testid="change-map"
+          className="py-3 font-bold"
+        >
           Change map
         </Link>
       </div>

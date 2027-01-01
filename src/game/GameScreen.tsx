@@ -4,14 +4,14 @@ import type { GameHandle, ResultMapProps, RoundInfo } from '../lib/types';
 import { ResultMap } from '../map';
 import { PanoView } from '../pano';
 import { cx } from '../ui';
-import { GameErrorNotice } from './GameErrorNotice';
+import { ElsewhereNotice, GameErrorNotice } from './GameErrorNotice';
 import { GuessPanel } from './GuessPanel';
 import { Hud } from './Hud';
 import { LoadingCover } from './LoadingCover';
 import { RoundResult } from './RoundResult';
 import type { SoloState } from './soloMachine';
 import { Summary } from './Summary';
-import { describeFinalScore, describeResult, FINDING_STREET } from './text';
+import { ANSWERED_ELSEWHERE, describeFinalScore, describeResult, FINDING_STREET } from './text';
 import { useGameKeys } from './useGameKeys';
 import { useSoloGame } from './useSoloGame';
 import { useStreetView } from './useStreetView';
@@ -19,8 +19,8 @@ import { useStreetView } from './useStreetView';
 const NO_ROUNDS: ResultMapProps['rounds'] = [];
 
 function gameIn(state: SoloState): GameHandle | null {
-  if (state.phase === 'guessing' || state.phase === 'result') return state.game;
-  return state.phase === 'summary' ? state.summary : null;
+  if (state.phase === 'summary') return state.summary;
+  return state.phase === 'loading' || state.phase === 'error' ? null : state.game;
 }
 
 function roundsToShow(state: SoloState): ResultMapProps['rounds'] {
@@ -39,6 +39,7 @@ function announcementFor(state: SoloState, timedOut: boolean): string | null {
   // is new then, and only a change to one that is already there is read out.
   if (state.phase === 'guessing') return state.panoReady ? null : FINDING_STREET;
   if (state.phase === 'result') return describeResult(state.result, timedOut);
+  if (state.phase === 'elsewhere') return ANSWERED_ELSEWHERE;
   return state.phase === 'summary' ? describeFinalScore(state.summary) : null;
 }
 
@@ -53,7 +54,7 @@ function announcementFor(state: SoloState, timedOut: boolean): string | null {
 export function GameScreen() {
   const { gameId = '' } = useParams();
   const navigate = useNavigate();
-  const { state, moveGuess, submit, next, panoReady, panoFailed } = useSoloGame(gameId);
+  const { state, moveGuess, submit, timeUp, next, panoReady, panoFailed } = useSoloGame(gameId);
   const guessing = state.phase === 'guessing' ? state : null;
   const reviewing = state.phase === 'result' || state.phase === 'summary';
 
@@ -76,7 +77,7 @@ export function GameScreen() {
   const [expiredRound, setExpiredRound] = useState<RoundInfo | null>(null);
   const expire = useEffectEvent(() => {
     setExpiredRound(guessing?.round ?? null);
-    submit();
+    timeUp();
   });
   const runningRound = guessing && !guessing.submitting ? guessing.round : null;
   useEffect(() => {
@@ -90,7 +91,7 @@ export function GameScreen() {
 
   const roundRef = useRef<HTMLHeadingElement>(null);
   const guessRef = useRef<HTMLButtonElement>(null);
-  const onwardRef = useRef<HTMLButtonElement>(null); // next round, or play again
+  const onwardRef = useRef<HTMLButtonElement>(null); // next round, continue or play again
   const homeRef = useRef<HTMLAnchorElement>(null);
 
   useGameKeys({
@@ -186,6 +187,9 @@ export function GameScreen() {
         </div>
       )}
 
+      {state.phase === 'elsewhere' && (
+        <ElsewhereNotice continueRef={onwardRef} onContinue={next} />
+      )}
       {state.phase === 'error' && <GameErrorNotice error={state} homeRef={homeRef} />}
     </main>
   );

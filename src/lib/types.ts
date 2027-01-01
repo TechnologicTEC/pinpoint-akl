@@ -79,6 +79,8 @@ export type GameSummary = {
   rounds: GuessResult[];
   finishedAt: string;
   // Only the server says these.
+  mode?: GameMode;
+  challengeSlug?: string | null;
   xpGained?: number;
   newBadges?: Badge[];
   streak?: number | null; // null unless it was a streak game

@@ -8,11 +8,13 @@ function locationCount(count: number): string {
 type MapCardProps = {
   map: MapInfo;
   selected: boolean;
+  /** Games on it are not saved on the server. */
+  localOnly: boolean;
   onSelect: () => void;
 };
 
 /** One map in the picker: where it is, what it is called and how much there is to play. */
-export function MapCard({ map, selected, onSelect }: MapCardProps) {
+export function MapCard({ map, selected, localOnly, onSelect }: MapCardProps) {
   return (
     <ChoiceCard selected={selected} onClick={onSelect} data-testid={`map-card-${map.slug}`}>
       <span className="flex items-start gap-4">
@@ -21,6 +23,11 @@ export function MapCard({ map, selected, onSelect }: MapCardProps) {
           <span className="block text-lg leading-tight font-extrabold">{map.name}</span>
           <span className="mt-1 block text-sm text-ink-muted">{map.description}</span>
           <span className="mt-2 block text-sm font-bold">{locationCount(map.locationCount)}</span>
+          {localOnly && (
+            <span className="mt-1 block text-sm text-ink-muted">
+              Not on the leaderboards yet. This game stays in this browser.
+            </span>
+          )}
         </span>
       </span>
     </ChoiceCard>

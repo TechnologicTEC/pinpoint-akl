@@ -42,6 +42,7 @@ const states = {
   guessing: { phase: 'guessing', game, round, guess: null, panoReady: false, submitting: false },
   submitting: { phase: 'guessing', game, round, guess, panoReady: true, submitting: true },
   result: { phase: 'result', game, result },
+  elsewhere: { phase: 'elsewhere', game },
   summary: { phase: 'summary', summary },
   error: { phase: 'error', code: 'unexpected', message: 'Something broke.' },
 } satisfies Record<string, SoloState>;
@@ -52,6 +53,7 @@ const events = {
   GUESS_MOVED: { type: 'GUESS_MOVED', guess },
   SUBMIT_STARTED: { type: 'SUBMIT_STARTED' },
   RESULT: { type: 'RESULT', result },
+  ANSWERED_ELSEWHERE: { type: 'ANSWERED_ELSEWHERE' },
   SUMMARY_LOADED: { type: 'SUMMARY_LOADED', summary },
   FAILED: { type: 'FAILED', code: 'unknown_game', message: 'Game not found.' },
 } satisfies Record<string, SoloEvent>;
@@ -110,6 +112,16 @@ describe('soloReducer', () => {
     });
   });
 
+  it('waits when the round turns out to be answered elsewhere, until the game is loaded', () => {
+    const waiting = soloReducer(states.submitting, events.ANSWERED_ELSEWHERE);
+    expect(waiting).toEqual({ phase: 'elsewhere', game });
+    expect(soloReducer(waiting, events.ROUND_LOADED)).toMatchObject({
+      phase: 'guessing',
+      round: nextRound,
+    });
+    expect(soloReducer(waiting, events.SUMMARY_LOADED)).toEqual({ phase: 'summary', summary });
+  });
+
   it('starts the round afresh when its location is replaced', () => {
     const replacement = { ...round, target: { lat: -36.8, lng: 174.7 } };
     expect(
@@ -133,16 +145,33 @@ describe('soloReducer', () => {
   });
 
   it.each<[keyof typeof states, (keyof typeof events)[]]>([
-    ['loading', ['PANO_READY', 'GUESS_MOVED', 'SUBMIT_STARTED', 'RESULT']],
+    ['loading', ['PANO_READY', 'GUESS_MOVED', 'SUBMIT_STARTED', 'RESULT', 'ANSWERED_ELSEWHERE']],
     ['submitting', ['PANO_READY']], // it is showing already
-    ['result', ['PANO_READY', 'GUESS_MOVED', 'SUBMIT_STARTED', 'RESULT']],
+    ['result', ['PANO_READY', 'GUESS_MOVED', 'SUBMIT_STARTED', 'RESULT', 'ANSWERED_ELSEWHERE']],
+    ['elsewhere', ['PANO_READY', 'GUESS_MOVED', 'SUBMIT_STARTED', 'RESULT', 'ANSWERED_ELSEWHERE']],
     [
       'summary',
-      ['ROUND_LOADED', 'PANO_READY', 'GUESS_MOVED', 'SUBMIT_STARTED', 'RESULT', 'SUMMARY_LOADED'],
+      [
+        'ROUND_LOADED',
+        'PANO_READY',
+        'GUESS_MOVED',
+        'SUBMIT_STARTED',
+        'RESULT',
+        'ANSWERED_ELSEWHERE',
+        'SUMMARY_LOADED',
+      ],
     ],
     [
       'error',
-      ['ROUND_LOADED', 'PANO_READY', 'GUESS_MOVED', 'SUBMIT_STARTED', 'RESULT', 'SUMMARY_LOADED'],
+      [
+        'ROUND_LOADED',
+        'PANO_READY',
+        'GUESS_MOVED',
+        'SUBMIT_STARTED',
+        'RESULT',
+        'ANSWERED_ELSEWHERE',
+        'SUMMARY_LOADED',
+      ],
     ],
   ])('returns the same state in %s for events that do not apply', (name, ignored) => {
     for (const type of ignored) {
