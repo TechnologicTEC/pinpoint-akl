@@ -1,4 +1,5 @@
 import type { OnlineApi } from '../lib/onlineTypes';
+import type { PartyApi } from '../lib/partyTypes';
 import type { GameApi, MapInfo } from '../lib/types';
 
 const unexpected = (method: string) => (): Promise<never> =>
@@ -36,6 +37,30 @@ export function fakeOnline(overrides: Partial<OnlineApi> = {}): OnlineApi {
     adminLoadSuburbs: unexpected('adminLoadSuburbs'),
     adminSaveChecked: unexpected('adminSaveChecked'),
     adminRecheck: unexpected('adminRecheck'),
+    ...overrides,
+  };
+}
+
+/**
+ * A PartyApi for tests: every method rejects unless the test supplies it. Only subscribe works,
+ * and is never told anything.
+ */
+export function fakeParty(overrides: Partial<PartyApi> = {}): PartyApi {
+  return {
+    createLobby: unexpected('createLobby'),
+    joinLobby: unexpected('joinLobby'),
+    leaveLobby: unexpected('leaveLobby'),
+    updateLobby: unexpected('updateLobby'),
+    setReady: unexpected('setReady'),
+    setTeam: unexpected('setTeam'),
+    startMatch: unexpected('startMatch'),
+    getState: unexpected('getState'),
+    guess: unexpected('guess'),
+    tick: unexpected('tick'),
+    reportBad: unexpected('reportBad'),
+    rematch: unexpected('rematch'),
+    react: unexpected('react'),
+    subscribe: () => () => {},
     ...overrides,
   };
 }

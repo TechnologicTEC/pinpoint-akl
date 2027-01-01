@@ -114,6 +114,18 @@ export type GameErrorCode =
   | 'invalid_nickname'
   | 'nickname_taken'
   | 'rate_limited'
+  | 'unknown_lobby'
+  | 'lobby_full'
+  | 'not_host'
+  | 'not_in_lobby'
+  | 'match_running'
+  | 'not_enough_players'
+  | 'too_many_players'
+  | 'bad_teams'
+  | 'unknown_match'
+  | 'not_in_match'
+  | 'already_guessed'
+  | 'round_over'
   | 'server_unavailable'; // the client's own: the server could not be reached or made no sense
 
 export class GameError extends Error {

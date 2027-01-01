@@ -92,15 +92,18 @@ describe('createRpcClient', () => {
     expect(rpc).toHaveBeenCalledWith('get_game', { p_game_id: 'g' });
   });
 
-  it.each(['unknown_game', 'already_played', 'nickname_taken'] as const)(
-    'an error with message %s becomes that GameError',
-    async (code) => {
-      const { supabase, rpc } = fakeSupabase();
-      rpc.mockResolvedValue({ data: null, error: { message: code, code: 'P0001' } });
+  it.each([
+    'unknown_game',
+    'already_played',
+    'nickname_taken',
+    'unknown_lobby',
+    'round_over',
+  ] as const)('an error with message %s becomes that GameError', async (code) => {
+    const { supabase, rpc } = fakeSupabase();
+    rpc.mockResolvedValue({ data: null, error: { message: code, code: 'P0001' } });
 
-      await expectGameError(createRpcClient(supabase).rpc('get_game'), code);
-    },
-  );
+    await expectGameError(createRpcClient(supabase).rpc('get_game'), code);
+  });
 
   it('a fetch that throws, and an error with an unknown message, become server_unavailable', async () => {
     const { supabase, rpc } = fakeSupabase();
@@ -264,6 +267,17 @@ describe('createSupabase', () => {
       ],
     ]);
     expect(rpc).toHaveBeenCalledWith('ping', { a: 1 });
+  });
+
+  it('gives the lobby channels the same client as the calls', async () => {
+    const client = { rpc: vi.fn().mockResolvedValue({ data: 1, error: null }) };
+    createClient.mockClear().mockReturnValue(client);
+    const supabase = createSupabase('https://example.test', 'key');
+
+    await supabase.rpc('ping');
+
+    await expect(supabase.load()).resolves.toBe(client);
+    expect(createClient).toHaveBeenCalledOnce();
   });
 
   it.each([
