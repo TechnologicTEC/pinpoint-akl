@@ -49,11 +49,12 @@ export function isOfficialPanorama(data: google.maps.StreetViewPanoramaData): bo
 
 function requestFor(
   target: PanoTarget,
+  radiusM: number,
 ): google.maps.StreetViewLocationRequest | google.maps.StreetViewPanoRequest {
   if ('panoId' in target) return { pano: target.panoId };
   return {
     location: { lat: target.lat, lng: target.lng },
-    radius: SEED_RESOLVE_RADIUS_M,
+    radius: radiusM,
     sources: [google.maps.StreetViewSource.GOOGLE, google.maps.StreetViewSource.OUTDOOR],
     preference: google.maps.StreetViewPreference.NEAREST,
   };
@@ -71,14 +72,20 @@ function wait(ms: number): Promise<void> {
   });
 }
 
-/** The ID of the official panorama for a target. Rejects with a PanoError. */
+/**
+ * The ID of the official panorama for a target: for a position, the nearest within `radiusM`.
+ * Rejects with a PanoError.
+ */
 export async function lookupPanorama(
   service: google.maps.StreetViewService,
   target: PanoTarget,
-  { retryDelayMs = RETRY_DELAY_MS }: { retryDelayMs?: number } = {},
+  {
+    retryDelayMs = RETRY_DELAY_MS,
+    radiusM = SEED_RESOLVE_RADIUS_M,
+  }: { retryDelayMs?: number; radiusM?: number } = {},
 ): Promise<string> {
   const { UNKNOWN_ERROR, ZERO_RESULTS } = google.maps.StreetViewStatus;
-  const request = requestFor(target);
+  const request = requestFor(target, radiusM);
 
   for (let attempt = 0; ; attempt += 1) {
     if (keyRejected) throw new PanoError('provider_down');
