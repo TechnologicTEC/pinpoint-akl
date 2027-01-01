@@ -2,17 +2,26 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../api/context';
-import { fakeApi } from '../test/helpers';
+import type { OnlineApi, Profile } from '../lib/onlineTypes';
+import { GameError } from '../lib/types';
+import { OnlineProvider } from '../online/OnlineProvider';
+import { fakeApi, fakeOnline } from '../test/helpers';
 import { App } from './App';
 
-function renderAt(hash: string) {
+function renderAt(hash: string, online: OnlineApi | null = null) {
   window.location.hash = hash;
   return render(
     <ApiProvider api={fakeApi()}>
-      <App />
+      <OnlineProvider api={online}>
+        <App />
+      </OnlineProvider>
     </ApiProvider>,
   );
 }
+
+// Only the nickname is read here.
+const signedIn = () =>
+  fakeOnline({ getProfile: () => Promise.resolve({ nickname: 'Tūī' } as Profile) });
 
 describe('App routing', () => {
   afterEach(() => {
@@ -101,5 +110,128 @@ describe('App navigation', () => {
     await user.click(screen.getByRole('link', { name: 'About and credits' }));
 
     await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 0));
+  });
+});
+
+describe('App features', () => {
+  afterEach(() => {
+    window.location.hash = '';
+  });
+
+  it('links to Play, Daily, Streak and Leaderboards, in that order', () => {
+    renderAt('#/');
+    const links = within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link');
+    expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Play', '#/play'],
+      ['Daily', '#/daily'],
+      ['Streak', '#/streak'],
+      ['Leaderboards', '#/leaderboards'],
+    ]);
+  });
+
+  it('shows the nickname link when online, and it goes to /profile', async () => {
+    const user = userEvent.setup();
+    renderAt('#/', signedIn());
+
+    const link = await screen.findByTestId('nav-profile');
+    expect(link).toHaveTextContent('Tūī');
+    expect(link).toHaveAttribute('href', '#/profile');
+
+    await user.click(link);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Profile' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/profile');
+  });
+
+  it('shows no nickname link and no notice without a server', () => {
+    renderAt('#/');
+    expect(screen.queryByTestId('nav-profile')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('offline-notice')).not.toBeInTheDocument();
+  });
+
+  it('puts the offline notice under the header when the server cannot be reached', async () => {
+    renderAt(
+      '#/',
+      fakeOnline({ getProfile: () => Promise.reject(new GameError('server_unavailable')) }),
+    );
+
+    const notice = await screen.findByTestId('offline-notice');
+    expect(screen.getByRole('banner').nextElementSibling).toBe(notice);
+    expect(screen.queryByTestId('nav-profile')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['/daily', 'Daily challenge'],
+    ['/c/abcd2345', 'Challenge'],
+    ['/streak', 'Suburb Streak'],
+    ['/leaderboards', 'Leaderboards'],
+    ['/profile', 'Profile'],
+    ['/profile/some-id', 'Profile'],
+    ['/admin/pool', 'Location pool'],
+  ])('%s opens a page with its own title', (path, title) => {
+    renderAt(`#${path}`);
+    expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+    expect(screen.getByRole('banner')).toBeInTheDocument();
+    expect(document.title).toBe(`${title} | Pinpoint AKL`);
+  });
+});
+
+// jsdom applies no stylesheet, so a narrow screen is stood for by the class that hides the
+// links below 640 px.
+describe('App menu', () => {
+  afterEach(() => {
+    window.location.hash = '';
+  });
+
+  function menu() {
+    const button = screen.getByRole('button', { name: 'Menu' });
+    const links = document.getElementById(button.getAttribute('aria-controls')!)!;
+    return { button, links };
+  }
+
+  function expectMenu(open: boolean) {
+    const { button, links } = menu();
+    expect(button).toHaveAttribute('aria-expanded', String(open));
+    expect(links.classList.contains('max-sm:hidden')).toBe(!open);
+  }
+
+  it('opens and closes the links with the menu button', async () => {
+    const user = userEvent.setup();
+    renderAt('#/');
+    expect(within(menu().links).getByRole('link', { name: 'Daily' })).toBeInTheDocument();
+    expectMenu(false);
+
+    await user.click(menu().button);
+    expectMenu(true);
+
+    await user.click(menu().button);
+    expectMenu(false);
+  });
+
+  it('closes on Escape, and gives the focus back to the button', async () => {
+    const user = userEvent.setup();
+    renderAt('#/');
+    await user.click(menu().button);
+    await user.tab();
+    expect(screen.getByRole('link', { name: 'Play' })).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+
+    expectMenu(false);
+    expect(menu().button).toHaveFocus();
+  });
+
+  it('closes when a page is opened, and stays closed on the way back', async () => {
+    const user = userEvent.setup();
+    renderAt('#/');
+    await user.click(menu().button);
+
+    await user.click(screen.getByRole('link', { name: 'Daily' }));
+    await screen.findByRole('heading', { level: 1, name: 'Daily challenge' });
+    expectMenu(false);
+
+    window.history.back();
+    await screen.findByRole('heading', { level: 1, name: 'Pinpoint AKL' });
+    expectMenu(false);
   });
 });

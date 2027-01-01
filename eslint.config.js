@@ -18,7 +18,7 @@ export default defineConfig([
     rules: {
       'react-refresh/only-export-components': [
         'error',
-        { allowConstantExport: true, allowExportNames: ['useApi'] },
+        { allowConstantExport: true, allowExportNames: ['useApi', 'useOnline'] },
       ],
     },
   },
