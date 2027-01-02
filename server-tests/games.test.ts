@@ -7,7 +7,14 @@ import { loadSuburbs, makeAdmin, resetPool, seedPool } from './fixtures';
 import { admin, closePools, newUser, overlap, rpc, rpcError } from './helpers';
 
 type Settings = { movement: string; time_limit_s: number | null; rounds: number };
-type MapRow = { slug: string; name: string; bounds: Bounds; scale_m: number; location_count: number };
+type MapRow = {
+  slug: string;
+  name: string;
+  bounds: Bounds;
+  scale_m: number;
+  location_count: number;
+  kind: string;
+};
 type Handle = {
   game_id: string;
   map: MapRow;
@@ -42,6 +49,7 @@ type Summary = Omit<Handle, 'status'> & {
   xp_gained: number;
   new_badges: { slug: string; name: string; description: string }[];
   streak: number | null;
+  medals: { suburb_name: string; medal: string }[];
 };
 type Profile = {
   xp: number;
@@ -49,6 +57,7 @@ type Profile = {
   games_played: number;
   best_score: number;
   badges: { slug: string; awarded_at: string | null }[];
+  medals: { gold: number; silver: number; bronze: number };
 };
 
 const S: Settings = { movement: 'move', time_limit_s: null, rounds: 5 };
@@ -179,6 +188,7 @@ test('every answer has exactly the agreed shape', async () => {
     mode: 'classic',
     challenge_slug: null,
   };
+  expect(map).toMatchObject({ kind: 'official' });
   expect(g).toEqual({ ...handle, status: 'active' });
   const r = await getRound(u, g.game_id);
   expect(r).toEqual({
@@ -213,6 +223,36 @@ test('every answer has exactly the agreed shape', async () => {
     xp_gained: 0,
     new_badges: [{ slug: 'first_game', name: 'First game', description: 'Finish a game.' }],
     streak: null,
+    medals: [],
+  });
+  const profile = await profileOf(u);
+  expect(profile).toEqual({
+    id: u,
+    nickname: expect.any(String),
+    avatar: 0,
+    xp: 0,
+    level: 1,
+    rating: 1000,
+    division: 'silver',
+    best_streak: 0,
+    daily_streak: 0,
+    games_played: 1,
+    best_score: 0,
+    badges: expect.any(Array),
+    medals: { gold: 0, silver: 0, bronze: 0 },
+    is_me: true,
+    is_admin: false,
+    created_at: expect.stringMatching(/\+00:00$/),
+    friendship: null,
+    is_guest: true,
+    friends: 0,
+    friend_requests: 0,
+  });
+  expect(profile.badges[0]).toEqual({
+    slug: 'first_game',
+    name: 'First game',
+    description: 'Finish a game.',
+    awarded_at: expect.stringMatching(/\+00:00$/),
   });
 });
 

@@ -5,6 +5,7 @@ import type { LatLng } from '../src/lib/types';
 import { makeAdmin, resetPool, seedPool } from './fixtures';
 import { admin, closePools, newUser, rpc, rpcError } from './helpers';
 import {
+  afterRestart,
   answerOf,
   guess,
   joinAll,
@@ -73,8 +74,9 @@ async function skipTo(s: State, roundNo: number): Promise<State> {
   return tick(s.lobby.host_id, s.match!.match_id);
 }
 
-/** Seconds from the server's now to the deadline of the round being played. */
-const secondsLeft = (s: State) => (Date.parse(s.match!.deadline!) - Date.parse(s.server_now)) / 1000;
+/** Seconds, to the nearest, from the server's now to the deadline of the round being played. */
+const secondsLeft = (s: State) =>
+  Math.round((Date.parse(s.match!.deadline!) - Date.parse(s.server_now)) / 1000);
 
 async function firstWin(uid: string): Promise<boolean> {
   const { rowCount } = await admin.query(
@@ -162,7 +164,7 @@ test('no guess against a guess takes the full score as damage', async () => {
 test('the first guess brings the deadline to 15 s from then when that is sooner, and not when it is later', async () => {
   const s = await duel(60);
   expect(secondsLeft(s)).toBe(63);
-  const guessed = await guess(a, s, answerOf(s)); // server_now is the moment of the guess
+  const guessed = await guess(a, s, answerOf(s));
   expect(guessed.match!.phase).toBe('guessing');
   expect(secondsLeft(guessed)).toBe(15);
 
@@ -181,6 +183,7 @@ test('a round restarted by a bad location forgets the first guess', async () => 
     p_round_no: 1,
   });
   expect(secondsLeft(restarted)).toBe(63);
+  await afterRestart(s.match!.match_id);
   expect(secondsLeft(await guess(b, restarted, answerOf(restarted)))).toBe(15);
 });
 

@@ -294,6 +294,19 @@ test('two are eliminated a round while more than six remain', async () => {
   expect(places(done)).toEqual([1, 5, 4, 3, 2, 6, 7, 8]);
 });
 
+test('two go out with seven players left and one with six', async () => {
+  for (const [count, out] of [
+    [7, 2],
+    [6, 1],
+  ]) {
+    const players = await newUsers(count);
+    const s = await begin('last_standing', players);
+    const after = await playMetres(s, Object.fromEntries(players.map((uid, i) => [uid, i * 300])));
+    expect(knockedOut(after)).toEqual(players.slice(-out));
+    expect(stillIn(after)).toEqual(players.slice(0, -out));
+  }
+});
+
 test('a player who leaves is eliminated at once and the round goes on', async () => {
   const [a, b, c, d] = await newUsers(4);
   const s = await begin('last_standing', [a, b, c, d]);

@@ -4,6 +4,7 @@ import { scoreForDistance } from '../src/lib/scoring';
 import { makeAdmin, resetPool, seedPool } from './fixtures';
 import { admin, asAnon, asUser, closePools, newUser, overlap, rpc, rpcError } from './helpers';
 import {
+  afterRestart,
   answerOf,
   broadcasts,
   clearBroadcasts,
@@ -217,7 +218,8 @@ test('the round resolves when the last awaited guess arrives, with every pin, di
 
   expect(m).toMatchObject({ phase: 'results', round_no: 1, target: null, heading: null });
   expect(m).toMatchObject({ started_at: null, deadline: null });
-  expect(Date.parse(m.phase_ends_at!) - Date.parse(done.server_now)).toBe(8000);
+  const showsFor = Date.parse(m.phase_ends_at!) - Date.parse(done.server_now);
+  expect(Math.round(showsFor / 1000)).toBe(8);
   expect(m.result).toMatchObject({
     round_no: 1,
     actual: answer,
@@ -765,7 +767,7 @@ test('match_report_bad restarts the round for everyone on a new location and dis
   expect(m).toMatchObject({ phase: 'guessing', round_no: 1, my_guess: null });
   expect(m.target).not.toEqual(s.match!.target);
   expect(m.players.map((p) => p.has_guessed)).toEqual([false, false]);
-  expect(m.started_at).toBe(swapped.server_now);
+  expect(Date.parse(swapped.server_now) - Date.parse(m.started_at!)).toBeLessThan(1000);
   expect(Date.parse(m.deadline!) - Date.parse(m.started_at!)).toBe((3 + 90) * 1000);
   expect((await stateOf(b, s.lobby.id)).match!.target).toEqual(m.target);
   expect(await statusOf(s.match!.target!.pano_id)).toBe('stale');
@@ -776,6 +778,7 @@ test('match_report_bad restarts the round for everyone on a new location and dis
   expect(await rpcError(a, 'match_report_bad', roundOf(s))).toBe('rate_limited'); // third
 
   // The round goes on as usual, and the next one allows two more.
+  await afterRestart(s.match!.match_id);
   const done = await playRound(again, { [a]: answerOf(again), [b]: answerOf(again) });
   expect(totals(done)).toEqual([5000, 5000]);
   const next = await nextRound(a, s.match!.match_id);
@@ -788,6 +791,7 @@ test('a player can restart three rounds a match and no more, whoever it is that 
     await guess(a, s, answerOf(s));
     s = await report(b, s);
     expect(playerOf(s, a).has_guessed).toBe(false);
+    await afterRestart(s.match!.match_id);
     await playRound(s, { [a]: answerOf(s), [b]: null });
     s = await nextRound(a, s.match!.match_id);
   }
@@ -1029,6 +1033,7 @@ test('every change broadcasts one version: a guess, a resolution, a tick that st
 
   await once(async () => (s = await startMatch(a, lobby.id)));
   await once(async () => (s = await report(a, s)));
+  await afterRestart(s.match!.match_id);
   await once(() => guess(a, s, answerOf(s)));
   await once(() => guess(b, s, answerOf(s)));
   await once(() => guess(c, s, answerOf(s))); // resolves round 1

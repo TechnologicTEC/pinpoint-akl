@@ -6,8 +6,16 @@ import {
 } from '@supabase/supabase-js';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
 import { makeAdmin, resetPool, seedPool } from './fixtures';
-import { admin, closePools, newUser, rpc, rpcError } from './helpers';
-import { broadcasts, clearBroadcasts, joinAll, makeLobby, S90, type State } from './party';
+import { admin, asUser, closePools, newUser, rpc, rpcError } from './helpers';
+import {
+  broadcasts,
+  clearBroadcasts,
+  joinAll,
+  makeLobby,
+  pairUp,
+  S90,
+  type State,
+} from './party';
 
 const CHANGED_MS = 5_000; // the longest a broadcast may take to arrive
 const QUIET_MS = 1_000; // long enough that a broadcast would have arrived
@@ -146,6 +154,14 @@ test('send_reaction broadcasts {player_id, kind} as event reaction without bumpi
   expect(s.lobby.version).toBe(1);
 });
 
+test('a reaction carries player_id and kind and nothing else', async () => {
+  const { lobby } = await makeLobby(a);
+  await clearBroadcasts(lobby.id);
+  await rpc(a, 'send_reaction', react(lobby.id, 'gg'));
+  const [{ payload }] = await broadcasts(lobby.id);
+  expect(Object.keys(payload).sort()).toEqual(['id', 'kind', 'player_id']); // id is Realtime's own
+});
+
 test('send_reaction refuses an unknown kind, a non-member, and a second reaction within 2 s', async () => {
   const { lobby } = await makeLobby(a);
   await joinAll(lobby.code, [b]);
@@ -230,4 +246,62 @@ test('a member can track presence on the topic', async () => {
   await expect
     .poll(() => Object.values(watching.presenceState()).flat(), { timeout: CHANGED_MS })
     .toEqual([expect.objectContaining({ player_id: member.uid })]);
+});
+
+test('a signed-in player who is not in the lobby cannot be present in it', async () => {
+  const [member, outsider] = [await signIn(), await signIn()];
+  const { lobby } = await makeLobby(member.uid);
+  const present = channelOf(member.client, lobby.id);
+  present.on('presence', { event: 'sync' }, () => undefined); // asks for presence
+  expect(await subscribe(present)).toBe(REALTIME_SUBSCRIBE_STATES.SUBSCRIBED);
+  expect(await present.track({ player_id: member.uid })).toBe('ok');
+
+  expect(await subscribe(channelOf(outsider.client, lobby.id))).toBe(
+    REALTIME_SUBSCRIBE_STATES.CHANNEL_ERROR,
+  );
+  await sleep(QUIET_MS);
+  expect(Object.values(present.presenceState()).flat()).toEqual([
+    expect.objectContaining({ player_id: member.uid }),
+  ]);
+
+  // Realtime lets a player be present only where they may add a row like this one.
+  const bePresent = (uid: string) =>
+    asUser(uid, async (c) => {
+      const topic = `lobby:${lobby.id}`;
+      await c.query(`select set_config('realtime.topic', $1, true)`, [topic]);
+      await c.query(
+        `insert into realtime.messages (topic, extension, private) values ($1, 'presence', true)`,
+        [topic],
+      );
+    });
+  await bePresent(member.uid);
+  await expect(bePresent(outsider.uid)).rejects.toThrow(/row-level security/);
+});
+
+test('a player can subscribe to their own player topic and to nobody else’s', async () => {
+  const [player, other] = [await signIn(), await signIn()];
+  const topicOf = (client: SupabaseClient, uid: string) =>
+    client.channel(`player:${uid}`, { config: { private: true } });
+
+  const received: string[] = [];
+  const own = topicOf(player.client, player.uid);
+  own.on('broadcast', { event: '*' }, (message) => received.push(message.event));
+  expect(await subscribe(own)).toBe(REALTIME_SUBSCRIBE_STATES.SUBSCRIBED);
+  expect(await subscribe(topicOf(other.client, player.uid))).toBe(
+    REALTIME_SUBSCRIBE_STATES.CHANNEL_ERROR,
+  );
+
+  await pairUp(player.uid, other.uid);
+  await expect.poll(() => received, { timeout: CHANGED_MS }).toEqual(['ranked']);
+});
+
+// Signing in --------------------------------------------------------------------------------------
+
+// The page offers Google sign-in only when this says that it is set up.
+test('the Auth settings say whether Google sign-in is on', async () => {
+  const response = await fetch(`${process.env.API_URL}/auth/v1/settings`, {
+    headers: { apikey: process.env.ANON_KEY! },
+  });
+  const settings = (await response.json()) as { external: Record<string, unknown> };
+  expect(settings.external.google).toBe(false);
 });
