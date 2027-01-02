@@ -28,7 +28,8 @@ const LOCAL_HOSTS = ['localhost', '127.0.0.1'];
 
 /**
  * Whether this copy of the site may save checked places to its server. With sample views the checks
- * are made up, which will do only for a test server on this computer.
+ * are made up, which will do only for a test server on this computer. This goes for the pool and for
+ * the maps that players make.
  */
 export function mayFillPool({
   mapsProvider,

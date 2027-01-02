@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { config, mayFillPool } from '../../app/config';
 import type { OnlineApi } from '../../lib/onlineTypes';
 import type { MapPlace, PanoError } from '../../lib/types';
 import { EditorMap } from '../../map';
@@ -239,38 +240,61 @@ function MapEditor({ api, slug }: { api: OnlineApi; slug: string }) {
   const streetGone = street !== null && !places.some(({ id }) => id === street.place.id);
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-10">
-      <div>
-        <div className="relative isolate h-[50dvh] min-h-72 overflow-hidden rounded-card border border-line lg:h-[60dvh]">
-          <EditorMap
-            bounds={EDITOR_BOUNDS}
-            places={places}
-            draft={pin}
-            selectedId={selectedId}
-            onPick={(at) => void draft.pick(at)}
-            onSelect={draft.select}
-            disabled={map.published || pin !== null}
-          />
+    <>
+      <p className="mb-8 max-w-[56ch] text-lg text-ink-muted">
+        {map.published
+          ? 'This map is on the list, so it’s locked. Take it off the list to change it.'
+          : 'Click the map to add a place where rounds can start. Places need to be at least ' +
+            '30 m apart, and a map can hold 500.'}
+      </p>
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-10">
+        <div>
+          <div className="relative isolate h-[50dvh] min-h-72 overflow-hidden rounded-card border border-line lg:h-[60dvh]">
+            <EditorMap
+              bounds={EDITOR_BOUNDS}
+              places={places}
+              draft={pin}
+              selectedId={selectedId}
+              onPick={(at) => void draft.pick(at)}
+              onSelect={draft.select}
+              disabled={map.published || pin !== null}
+            />
+          </div>
+          <NoticeLine notice={placeNotice} className="mt-3" />
+          {street && <StreetPanel street={street} hidden={streetGone} />}
         </div>
-        <NoticeLine notice={placeNotice} className="mt-3" />
-        {street && <StreetPanel street={street} hidden={streetGone} />}
-      </div>
 
-      <div className="flex min-w-0 flex-col gap-8">
-        <PlaceList
-          places={places}
-          selectedId={selectedId}
-          editable={!map.published}
-          removing={draft.work === 'removing'}
-          onSelect={draft.select}
-          onRemove={draft.remove}
-          onSeeStreet={(place) =>
-            setStreet((had) => ({ place, asked: (had?.asked ?? 0) + 1 }))
-          }
-        />
-        <Settings draft={draft} />
+        <div className="flex min-w-0 flex-col gap-8">
+          <PlaceList
+            places={places}
+            selectedId={selectedId}
+            editable={!map.published}
+            removing={draft.work === 'removing'}
+            onSelect={draft.select}
+            onRemove={draft.remove}
+            onSeeStreet={(place) =>
+              setStreet((had) => ({ place, asked: (had?.asked ?? 0) + 1 }))
+            }
+          />
+          <Settings draft={draft} />
+        </div>
       </div>
-    </div>
+    </>
+  );
+}
+
+/** With sample views the checks are made up, and would fill a real map with streets that are not there. */
+function NoRealChecks() {
+  return (
+    <Alert className="max-w-xl">
+      <p>
+        Maps can’t be edited on sample views. This copy of the site has no Google key, so it can’t
+        check real places.
+      </p>
+      <Link to="/maps" className="inline-flex min-h-11 items-center font-bold">
+        See the maps
+      </Link>
+    </Alert>
   );
 }
 
@@ -280,13 +304,17 @@ export function EditMapPage() {
   return (
     <div className="shell pt-8 pb-16 sm:pt-12">
       <h1>Edit map</h1>
-      <p className="mt-3 max-w-[56ch] text-lg text-ink-muted">
-        Click the map to add a place where rounds can start. Places need to be at least 30 m apart,
-        and a map can hold 500.
-      </p>
-      <div className="mt-8">
-        {/* Another map starts the editor afresh. */}
-        <RequireOnline>{(api) => <MapEditor key={id} api={api} slug={id} />}</RequireOnline>
+      <div className="mt-3">
+        <RequireOnline phase4>
+          {(api) =>
+            mayFillPool(config) ? (
+              // Another map starts the editor afresh.
+              <MapEditor key={id} api={api} slug={id} />
+            ) : (
+              <NoRealChecks />
+            )
+          }
+        </RequireOnline>
       </div>
     </div>
   );

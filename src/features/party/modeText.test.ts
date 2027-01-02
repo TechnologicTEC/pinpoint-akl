@@ -92,6 +92,7 @@ describe('actionErrorText', () => {
     ['not_host', 'Only the host can do that.'],
     ['match_running', 'A match is already running.'],
     ['no_locations', 'That map isn’t ready for online play yet.'],
+    ['unknown_map', 'That map can’t be played any more. Choose another one.'],
     ['rate_limited', 'Slow down a moment.'],
     ['server_unavailable', 'The game server can’t be reached. Check your connection.'],
     ['not_enough_players', 'There aren’t enough players for this mode.'],
