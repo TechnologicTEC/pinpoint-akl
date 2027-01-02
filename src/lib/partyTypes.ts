@@ -13,6 +13,7 @@ export type LobbyInfo = {
   settings: GameSettings;
   status: 'open' | 'in_match' | 'closed';
   version: number; // goes up with every change to the lobby or its match
+  hostAway: boolean; // not heard from for 90 s: another member may take over
 };
 
 export type Member = {
@@ -65,7 +66,7 @@ export type MatchState = {
   mode: PartyMode;
   map: MapInfo;
   settings: GameSettings;
-  status: 'active' | 'finished' | 'abandoned';
+  status: 'active' | 'finished' | 'abandoned'; // settled while the last round's results show
   phase: 'guessing' | 'results' | 'over';
   roundNo: number;
   totalRounds: number | null; // classic only
@@ -120,6 +121,8 @@ export interface PartyApi {
   tick(matchId: string): Promise<PartyState>;
   reportBad(matchId: string, roundNo: number): Promise<PartyState>;
   rematch(lobbyId: string): Promise<PartyState>;
+  /** Makes the player the host in place of one who is away. */
+  claimHost(lobbyId: string): Promise<PartyState>;
   react(lobbyId: string, kind: ReactionKind): Promise<void>;
   /** Listens on the lobby's private topic. Returns a function that stops listening. */
   subscribe(

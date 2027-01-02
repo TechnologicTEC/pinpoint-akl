@@ -1,10 +1,13 @@
 import type { Ref } from 'react';
 import { LeaveButton } from '../../features/party/LobbyView';
+import { WaitingForHost } from '../../features/party/WaitingForHost';
 import { Roadside } from '../../game/Roadside';
 import { Sign } from '../../game/Sign';
+import { formatPoints } from '../../game/text';
 import { formatScore } from '../../lib/format';
 import type { MatchPlayer, MatchState } from '../../lib/partyTypes';
 import { Alert, Button } from '../../ui';
+import { livesText } from './lives';
 import { finalHeadline } from './matchText';
 import { PlayerBadge } from './Scoreboard';
 
@@ -13,27 +16,51 @@ type FinalStandingsProps = {
   me: string;
   isHost: boolean;
   hostName: string;
+  /** The server has not heard from the host for a while. */
+  hostAway: boolean;
+  /** The player has asked to take over as host and it is on its way. */
+  claiming: boolean;
   /** The host has asked for the lobby and it is on its way. */
   returning: boolean;
-  /** Why going back to the lobby did not work. */
+  /** Why going back to the lobby or taking over did not work. */
   error: string | null;
   headingRef: Ref<HTMLHeadingElement>;
   onRematch: () => void;
+  onClaimHost: () => void;
   onLeave: () => Promise<void>;
 };
 
 const placeOf = ({ place }: MatchPlayer) => place ?? Number.MAX_VALUE;
 
+/** What a player's place goes by in the match's mode. */
+function standingOf({ mode, teams }: MatchState, player: MatchPlayer): string {
+  const { left, eliminatedRound, team, health, lives, totalScore } = player;
+  if (mode === 'classic') return formatScore(totalScore);
+  if (eliminatedRound !== null) return `Out in round ${eliminatedRound}`;
+  if (left) return 'Left';
+  if (mode === 'last_standing') return 'Still in';
+  if (mode === 'survival') return livesText(lives ?? 0);
+  const healthLeft = mode === 'team_duel' ? teams?.find((side) => side.team === team)?.health : health;
+  return `${formatScore(healthLeft ?? 0)} health`;
+}
+
+/** What else there is to say of a player: their team, and the points where those do not decide. */
+function detailsOf({ mode }: MatchState, { left, team, totalScore }: MatchPlayer): string {
+  const details = mode === 'classic' ? (left ? ['Left'] : []) : [formatPoints(totalScore)];
+  return [...(team === null ? [] : [`Team ${team}`]), ...details].join(' · ');
+}
+
 /** How the match ended, and the way on from it. */
 export function FinalStandings(props: FinalStandingsProps) {
-  const { match, me, isHost, hostName, returning, error, headingRef, onRematch, onLeave } = props;
+  const { match, me, isHost, hostName, hostAway, claiming, returning, error, headingRef } = props;
+  const { onRematch, onClaimHost, onLeave } = props;
   const { players, winners, xpGained } = match;
 
   return (
     <Roadside
       aria-label="Final standings"
       heading={
-        <h2 ref={headingRef} tabIndex={-1} className="shadow-none outline-none md:text-3xl">
+        <h2 ref={headingRef} tabIndex={-1} className="break-words shadow-none outline-none md:text-3xl">
           {finalHeadline(match, me)}
         </h2>
       }
@@ -42,24 +69,31 @@ export function FinalStandings(props: FinalStandingsProps) {
           <ol role="list" data-testid="match-final" className="divide-y-2 divide-sand-50/25">
             {players
               .toSorted((a, b) => placeOf(a) - placeOf(b))
-              .map(({ playerId, nickname, place, totalScore }) => (
-                <li
-                  key={playerId}
-                  className="flex items-center gap-3 py-2 text-lg leading-tight font-extrabold tabular-nums"
-                >
-                  {place !== null && <span className="w-6 text-right">{place}</span>}
-                  <PlayerBadge match={match} playerId={playerId} />
-                  <p className="min-w-0 flex-1 break-words">
-                    {nickname} {playerId === me && <span className="font-bold">(you)</span>}
-                  </p>
-                  {winners?.includes(playerId) && (
-                    <span className="rounded-md bg-sand-50 px-2 pt-0.5 text-base text-harbour-950">
-                      Winner
-                    </span>
-                  )}
-                  <span>{formatScore(totalScore)}</span>
-                </li>
-              ))}
+              .map((player) => {
+                const { playerId, nickname, place } = player;
+                const details = detailsOf(match, player);
+                return (
+                  <li
+                    key={playerId}
+                    className="flex items-center gap-3 py-2 text-lg leading-tight font-extrabold tabular-nums"
+                  >
+                    {place !== null && <span className="w-6 text-right">{place}</span>}
+                    <PlayerBadge match={match} playerId={playerId} />
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words">
+                        {nickname} {playerId === me && <span className="font-bold">(you)</span>}
+                      </p>
+                      {details && <p className="text-base font-normal">{details}</p>}
+                      {winners?.includes(playerId) && (
+                        <p className="mt-1 w-fit rounded-md bg-sand-50 px-2 pt-0.5 text-base text-harbour-950">
+                          Winner
+                        </p>
+                      )}
+                    </div>
+                    <span className="max-w-24 shrink-0 text-right">{standingOf(match, player)}</span>
+                  </li>
+                );
+              })}
           </ol>
         </Sign>
       }
@@ -74,7 +108,14 @@ export function FinalStandings(props: FinalStandingsProps) {
             Back to lobby
           </Button>
         ) : (
-          <p className="mr-2 text-lg font-bold">Waiting for {hostName}…</p>
+          <WaitingForHost
+            hostName={hostName}
+            hostAway={hostAway}
+            claiming={claiming}
+            onClaim={onClaimHost}
+          >
+            {`Waiting for ${hostName}…`}
+          </WaitingForHost>
         )}
         <LeaveButton leave={onLeave} />
       </div>

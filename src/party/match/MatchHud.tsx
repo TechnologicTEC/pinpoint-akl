@@ -3,6 +3,7 @@ import { Compass } from '../../game/Compass';
 import { Posts, Sign } from '../../game/Sign';
 import type { MatchState } from '../../lib/partyTypes';
 import { cx } from '../../ui';
+import { LeaveParty } from './LeaveParty';
 import { isHurried, roundText } from './matchText';
 import { useSecondsLeft } from './useSecondsLeft';
 
@@ -57,13 +58,15 @@ type MatchHudProps = {
   /** Left out when the player cannot do it. */
   onFaceNorth?: () => void;
   onReturnToStart?: () => void;
+  onLeave: () => Promise<void>;
   /** What hangs under the sign: the mode's own status and the players. */
   children: ReactNode;
 };
 
 /** The round, the clock and the view, on a sign over the road as in a solo game. */
 export function MatchHud(props: MatchHudProps) {
-  const { match, offsetMs, heading, roundRef, onFaceNorth, onReturnToStart, children } = props;
+  const { match, offsetMs, heading, roundRef, children } = props;
+  const { onFaceNorth, onReturnToStart, onLeave } = props;
   const { deadline } = match;
 
   return (
@@ -102,6 +105,7 @@ export function MatchHud(props: MatchHudProps) {
           )}
         </Sign>
       </div>
+      <LeaveParty onLeave={onLeave} />
       {children}
     </div>
   );

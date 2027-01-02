@@ -38,6 +38,7 @@ export function createPartyApi(client: RpcClient, channels: LobbyChannels): Part
     reportBad: (matchId, roundNo) =>
       client.rpc('match_report_bad', { p_match_id: matchId, p_round_no: roundNo }),
     rematch: (lobbyId) => client.rpc('rematch', { p_lobby_id: lobbyId }),
+    claimHost: (lobbyId) => client.rpc('claim_host', { p_lobby_id: lobbyId }),
     react: async (lobbyId, kind) => {
       await client.rpc('send_reaction', { p_lobby_id: lobbyId, p_kind: kind });
     },

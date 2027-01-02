@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { actionErrorText, MODE_NAMES } from '../features/party/modeText';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { actionErrorText, MODE_NAMES, SERVER_LOST } from '../features/party/modeText';
 import { GuessPanel } from '../game/GuessPanel';
 import { LoadingCover } from '../game/LoadingCover';
 import { useGameKeys } from '../game/useGameKeys';
@@ -16,6 +16,7 @@ import {
   describeMatch,
   findPlayer,
   initialOf,
+  MAPS_DOWN,
   NO_STREET,
   NO_STREET_GUESS,
   WAITING,
@@ -36,11 +37,15 @@ type MatchScreenProps = {
   /** Who has the lobby open. */
   onlineIds: string[];
   reactions: Extract<LobbyView, { status: 'ready' }>['reactions'];
+  /** The server does not answer. What is on screen may be out of date. */
+  unreachable: boolean;
   busy: boolean;
   actionError: GameErrorCode | null;
+  /** Why the last reaction was not sent. */
+  reactError: GameErrorCode | null;
   actions: Pick<
     ReturnType<typeof useLobby>['actions'],
-    'guess' | 'reportBad' | 'rematch' | 'react' | 'leave'
+    'guess' | 'reportBad' | 'rematch' | 'claimHost' | 'react' | 'leave'
   >;
   /** The lobby is showing. The panorama and the maps wait here for the next match. */
   hidden?: boolean;
@@ -98,8 +103,8 @@ function GuessKeys(props: Parameters<typeof useGameKeys>[0]) {
  * from then on is only hidden: between rounds, and in the lobby between matches.
  */
 export function MatchScreen(props: MatchScreenProps) {
-  const { state, offsetMs, onlineIds, reactions, busy, actionError, actions } = props;
-  const { hidden = false } = props;
+  const { state, offsetMs, onlineIds, reactions, unreachable, busy, actionError } = props;
+  const { reactError, actions, hidden = false } = props;
   const { lobby, members, match } = state;
   const me = members.find((member) => member.isMe)?.playerId ?? '';
   const host = members.find((member) => member.isHost);
@@ -120,6 +125,9 @@ export function MatchScreen(props: MatchScreenProps) {
 
   const [readyKey, setReadyKey] = useState<string | null>(null);
   const [failedKey, setFailedKey] = useState<string | null>(null);
+  // Google Maps fails for every street, and may say so only once. So it is remembered until it shows
+  // a street or finds that there is none, whichever round it said so in.
+  const [mapsDown, setMapsDown] = useState(false);
   const [pin, setPin] = useState<{ key: string | null; at: LatLng } | null>(null);
   const phaseKey = match ? [match.matchId, match.roundNo, match.phase].join() : '';
   const reported = useRef(new Set<string>());
@@ -130,24 +138,28 @@ export function MatchScreen(props: MatchScreenProps) {
   };
 
   const view = useStreetView(key !== null && key === street?.key ? street.round : null, {
-    onReady: () => setReadyKey(key),
+    onReady: () => {
+      setReadyKey(key);
+      setMapsDown(false);
+    },
     onError: (error) => {
-      setFailedKey(key);
       const notFound = error instanceof PanoError && error.kind === 'not_found';
+      setFailedKey(key);
+      setMapsDown(!notFound);
       if (key === null || !notFound || !playing || reported.current.has(key)) return;
       reported.current.add(key);
       requests.ask('report', actions.reportBad);
     },
   });
 
-  const noStreet = key !== null && failedKey === key;
-  const noStreetText = playing ? NO_STREET_GUESS : NO_STREET;
+  const guessed = guessing?.myGuess ?? null;
+  const noStreet = key !== null && (mapsDown || failedKey === key);
+  const noStreetText = mapsDown ? MAPS_DOWN : playing && !guessed ? NO_STREET_GUESS : NO_STREET;
   const looking = guessing !== null && !noStreet;
   const movement = setting?.settings.movement;
   const returnToStart = looking && movement === 'move' ? view.returnToStart : undefined;
   const faceNorth = looking && movement !== 'nmpz' ? view.faceNorth : undefined;
 
-  const guessed = guessing?.myGuess ?? null;
   const placed = guessed ?? (key !== null && pin?.key === key ? pin.at : null);
   // Once a guess has been needed the map is there for good.
   const [hasGuessMap, setHasGuessMap] = useState(false);
@@ -159,6 +171,22 @@ export function MatchScreen(props: MatchScreenProps) {
     if (!placed || guessed) return;
     requests.ask('guess', () => actions.guess(placed));
   }
+
+  // When the clock runs out the guess is made with the pin that has been placed, as in a solo game.
+  // The server takes it for 2 s more.
+  const deadline = playing && !guessed ? guessing.deadline : null;
+  const timedOut = useRef<string | null>(null);
+  const onTimeUp = useEffectEvent((ended: string) => {
+    if (timedOut.current === ended) return;
+    timedOut.current = ended;
+    if (!requests.isUnderWay('guess')) submit();
+  });
+  useEffect(() => {
+    if (deadline === null) return;
+    const leftMs = Date.parse(deadline) - (Date.now() + offsetMs);
+    const timer = setTimeout(() => onTimeUp(deadline), Math.max(0, leftMs));
+    return () => clearTimeout(timer);
+  }, [deadline, offsetMs]);
 
   const roundRef = useRef<HTMLHeadingElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -179,7 +207,7 @@ export function MatchScreen(props: MatchScreenProps) {
     'A player';
 
   const panel = match ? modePanels[match.mode] : undefined;
-  const guessError = errorOf('guess');
+  const playError = unreachable ? SERVER_LOST : guessed ? null : errorOf('guess');
 
   return (
     <main
@@ -198,7 +226,8 @@ export function MatchScreen(props: MatchScreenProps) {
             {MODE_NAMES[match?.mode ?? lobby.mode]}, {(match ?? lobby).map.name}
           </h1>
           <p role="status" data-testid="match-status" className="sr-only">
-            {match && (noStreet && !guessed ? noStreetText : describeMatch(match, me))}
+            {match &&
+              (noStreet && (mapsDown || !guessed) ? noStreetText : describeMatch(match, me))}
           </p>
         </>
       )}
@@ -242,6 +271,7 @@ export function MatchScreen(props: MatchScreenProps) {
           roundRef={roundRef}
           onFaceNorth={faceNorth}
           onReturnToStart={returnToStart}
+          onLeave={actions.leave}
         >
           {panel && <panel.Status match={guessing} me={me} />}
           <Scoreboard match={guessing} me={me} onlineIds={onlineIds} />
@@ -250,9 +280,9 @@ export function MatchScreen(props: MatchScreenProps) {
               {WATCHING}
             </p>
           )}
-          {guessError && (
+          {playError && (
             <div className="rounded-control bg-page">
-              <Alert>{guessError}</Alert>
+              <Alert>{playError}</Alert>
             </div>
           )}
         </MatchHud>
@@ -276,6 +306,8 @@ export function MatchScreen(props: MatchScreenProps) {
                 offsetMs={offsetMs}
                 headingRef={headingRef}
                 note={panel && <panel.RoundNote match={match} me={me} />}
+                error={unreachable ? SERVER_LOST : null}
+                onLeave={actions.leave}
               />
             )}
             {match?.phase === 'over' && (
@@ -284,10 +316,13 @@ export function MatchScreen(props: MatchScreenProps) {
                 me={me}
                 isHost={lobby.hostId === me}
                 hostName={host?.nickname ?? 'the host'}
+                hostAway={lobby.hostAway}
+                claiming={requests.isUnderWay('claim')}
                 returning={requests.isUnderWay('rematch')}
-                error={errorOf('rematch')}
+                error={unreachable ? SERVER_LOST : (errorOf('rematch') ?? errorOf('claim'))}
                 headingRef={headingRef}
                 onRematch={() => requests.ask('rematch', actions.rematch)}
+                onClaimHost={() => requests.ask('claim', actions.claimHost)}
                 onLeave={actions.leave}
               />
             )}
@@ -315,8 +350,8 @@ export function MatchScreen(props: MatchScreenProps) {
             ref={reactionsRef}
             reactions={reactions}
             nameOf={nameOf}
-            note={errorOf('react')}
-            onReact={(kind) => requests.ask('react', () => actions.react(kind))}
+            note={reactError && actionErrorText(reactError)}
+            onReact={actions.react}
           />
         </div>
       )}

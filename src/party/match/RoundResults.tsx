@@ -4,6 +4,8 @@ import { Sign } from '../../game/Sign';
 import { formatPoints } from '../../game/text';
 import { formatDistance, formatScore } from '../../lib/format';
 import type { MatchState } from '../../lib/partyTypes';
+import { Alert } from '../../ui';
+import { LeaveParty } from './LeaveParty';
 import { findPlayer, ranked, roundText } from './matchText';
 import { PlayerBadge } from './Scoreboard';
 import { useSecondsLeft } from './useSecondsLeft';
@@ -27,11 +29,15 @@ type RoundResultsProps = {
   headingRef: Ref<HTMLHeadingElement>;
   /** What the mode has to say about the round. */
   note?: ReactNode;
+  /** What has gone wrong meanwhile. */
+  error: string | null;
+  onLeave: () => Promise<void>;
 };
 
 /** How everyone did in the round, best first. The map beside it shows the same. */
-export function RoundResults({ match, me, offsetMs, headingRef, note }: RoundResultsProps) {
-  const { result, phaseEndsAt, roundNo, totalRounds } = match;
+export function RoundResults(props: RoundResultsProps) {
+  const { match, me, offsetMs, headingRef, note, error, onLeave } = props;
+  const { result, phaseEndsAt, status } = match;
 
   return (
     <Roadside
@@ -74,14 +80,19 @@ export function RoundResults({ match, me, offsetMs, headingRef, note }: RoundRes
         </Sign>
       }
     >
-      {phaseEndsAt && (
-        <NextUp
-          key={phaseEndsAt}
-          endsAt={phaseEndsAt}
-          offsetMs={offsetMs}
-          last={roundNo === totalRounds}
-        />
-      )}
+      {error && <Alert className="mb-3">{error}</Alert>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {phaseEndsAt && (
+          <NextUp
+            key={phaseEndsAt}
+            endsAt={phaseEndsAt}
+            offsetMs={offsetMs}
+            // A match is settled as its last round resolves.
+            last={status !== 'active'}
+          />
+        )}
+        <LeaveParty onLeave={onLeave} />
+      </div>
     </Roadside>
   );
 }

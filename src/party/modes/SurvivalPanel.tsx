@@ -1,16 +1,9 @@
-import type { RoundGuess } from '../../lib/partyTypes';
 import { cx } from '../../ui';
-import { findPlayer } from '../match/matchText';
-import { PlayerBadge } from '../match/Scoreboard';
+import { farthestOf, LIVES, livesLost, livesText, lossText } from '../match/lives';
+import { findPlayer, mineFirst } from '../match/matchText';
+import { PlayerBadge, PlayerName } from '../match/Scoreboard';
 import type { ModeProps } from './index';
-
-const LIVES = 3;
-const FARTHEST_FROM_ROUND = 6;
-
-function livesText(lives: number): string {
-  if (lives === 0) return 'No lives';
-  return lives === 1 ? '1 life' : `${lives} lives`;
-}
+import { StandingRoundNote } from './StandingPanel';
 
 /** Three marks, filled for each life left and hollow for each lost. */
 function Lives({ lives }: { lives: number }) {
@@ -30,7 +23,7 @@ function Lives({ lives }: { lives: number }) {
   );
 }
 
-/** Everyone's lives while a round is played. */
+/** Everyone's lives while a round is played, yours first. */
 export function SurvivalStatus({ match, me }: ModeProps) {
   return (
     <ul
@@ -38,14 +31,13 @@ export function SurvivalStatus({ match, me }: ModeProps) {
       aria-label="Lives"
       className="flex max-w-full gap-1 overflow-x-auto p-1 text-sm md:flex-wrap md:justify-center"
     >
-      {match.players.map(({ playerId, nickname, lives }) => (
+      {mineFirst(match.players, me).map(({ playerId, nickname, lives }) => (
         <li
           key={playerId}
           className="flex shrink-0 items-center gap-2 rounded-control bg-sunken/90 px-2 py-1 text-ink"
         >
           <span className="flex gap-1">
-            <span className="max-w-24 truncate font-extrabold">{nickname}</span>
-            {playerId === me && <span className="text-ink-muted max-md:sr-only">(you)</span>}
+            <PlayerName nickname={nickname} isMe={playerId === me} className="max-w-24" />
           </span>
           <Lives lives={lives ?? 0} />
         </li>
@@ -76,24 +68,11 @@ function RightOrWrong({ right }: { right: boolean }) {
   );
 }
 
-const reach = ({ distanceM }: RoundGuess) => distanceM ?? Infinity; // no guess is the farthest
-
-/**
- * Who lost a life for the farthest pin. The snapshot does not say why a life went, but the
- * farthest pin among those still in always costs one, so it is the farthest of those that did.
- */
-function farthestOf(roundNo: number, guesses: RoundGuess[]): string[] {
-  if (roundNo < FARTHEST_FROM_ROUND) return [];
-  const lost = guesses.filter((guess) => guess.lifeLost);
-  const farthest = Math.max(...lost.map(reach));
-  return lost.filter((guess) => reach(guess) === farthest).map((guess) => guess.playerId);
-}
-
-/** Where the street was, and who knew. The map beside it draws the suburb. */
-export function SurvivalRoundNote({ match }: ModeProps) {
+/** Where the street was, who knew and what it cost. The map beside it draws the suburb. */
+export function SurvivalRoundNote({ match, me }: ModeProps) {
   const { result } = match;
   if (!result) return null;
-  const farthest = farthestOf(result.roundNo, result.guesses);
+  const farthest = farthestOf(result);
 
   return (
     <div className="mt-3">
@@ -102,19 +81,27 @@ export function SurvivalRoundNote({ match }: ModeProps) {
           That was {result.actualSuburb.name}.
         </p>
       )}
-      <ul role="list" aria-label="Right or wrong suburb" className="mt-2 flex flex-wrap gap-1.5">
-        {result.guesses.map(({ playerId, correct }) => (
-          <li
-            key={playerId}
-            data-testid="suburb-mark"
-            className="flex items-center gap-1.5 rounded-control bg-sunken/90 py-1 pr-2 pl-1.5 font-extrabold"
-          >
-            <PlayerBadge match={match} playerId={playerId} />
-            <span className="break-all">{findPlayer(match, playerId)?.nickname}</span>
-            <RightOrWrong right={correct === true} />
-            {farthest.includes(playerId) && <span className="font-bold">farthest pin</span>}
-          </li>
-        ))}
+      <StandingRoundNote match={match} me={me} />
+      <ul role="list" aria-label="Suburbs and lives" className="mt-2 flex flex-wrap gap-1.5">
+        {result.guesses.map((guess) => {
+          const { playerId, correct } = guess;
+          const player = findPlayer(match, playerId);
+          const lost = livesLost(result, guess);
+          return (
+            <li
+              key={playerId}
+              data-testid="suburb-mark"
+              className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-control bg-sunken/90 py-1 pr-2.5 pl-1.5"
+            >
+              <PlayerBadge match={match} playerId={playerId} />
+              <span className="font-extrabold break-all">{player?.nickname}</span>
+              <RightOrWrong right={correct === true} />
+              {farthest.includes(playerId) && <span className="font-bold">farthest pin</span>}
+              {lost > 0 && <span className="font-bold">loses {lossText(lost)}</span>}
+              <Lives lives={player?.lives ?? 0} />
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

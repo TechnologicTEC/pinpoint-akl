@@ -18,12 +18,13 @@ export const MODE_RULES: Record<PartyMode, string> = {
     'The first guess puts the other player on a short countdown, and later rounds hit harder.',
   team_duel:
     'Two teams start with 6,000 health each, and a team scores as well as its best guess. ' +
-    'The lower score in a round costs that team health, and later rounds hit harder.',
+    'The lower score in a round costs that team health, the first guess puts everyone else on a ' +
+    'short countdown, and later rounds hit harder.',
   last_standing:
     'Each round the lowest scorer is out, or the lowest two while more than six remain. ' +
     'The last player in wins.',
   survival:
-    'You have three lives, and a pin outside the right suburb costs one. ' +
+    'You have three lives, and a pin outside the right suburb, or no pin at all, costs one. ' +
     'From round 6 the farthest pin costs a life too, and the last player in wins.',
 };
 
@@ -48,10 +49,20 @@ export function startBlocker({ lobby, members }: PartyState): string | null {
 const ERRORS: Partial<Record<GameErrorCode | 'unexpected', string>> = {
   not_host: 'Only the host can do that.',
   match_running: 'A match is already running.',
+  not_enough_players: 'There aren’t enough players for this mode.',
+  too_many_players: 'There are too many players for this mode.',
+  bad_teams: 'Each team needs a player.',
+  lobby_full: 'That party is full.',
   no_locations: 'That map isn’t ready for online play yet.',
   rate_limited: 'Slow down a moment.',
   server_unavailable: 'The game server can’t be reached. Check your connection.',
 };
+
+/** While the server does not answer, in the lobby and in a match. */
+export const SERVER_LOST = 'The game server can’t be reached. Trying again…';
+/** Where the server answers but its live channel is blocked, as on some office networks. */
+export const NO_LIVE_UPDATES =
+  'Live updates aren’t getting through, so changes may take a few seconds to show.';
 
 /** What to tell the player when the server would not do something. */
 export function actionErrorText(code: GameErrorCode | 'unexpected'): string {

@@ -172,10 +172,15 @@ describe('LobbySettings, for the host', () => {
     await user.selectOptions(select('Rounds'), '3');
     expect(select('Rounds')).toHaveValue('3');
 
-    // A second choice while the first is on its way would be lost, so it is not taken.
-    await user.selectOptions(select('Rounds'), '8');
+    // A second choice while the first is on its way builds on it. The lobby sends it after the first.
+    await user.selectOptions(select('Round time'), '2 min');
+    expect(select('Round time')).toHaveValue('120');
     expect(select('Rounds')).toHaveValue('3');
-    expect(sent).toHaveBeenCalledOnce();
+    expect(sent).toHaveBeenLastCalledWith('classic', 'auckland', {
+      ...SETTINGS,
+      rounds: 3,
+      timeLimitS: 120,
+    });
 
     await user.click(screen.getByRole('button', { name: 'refused' }));
     expect(select('Rounds')).toHaveValue('5');

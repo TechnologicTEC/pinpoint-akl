@@ -25,6 +25,24 @@ describe('Scoreboard', () => {
     expect(screen.getAllByText('has guessed')).toHaveLength(1);
   });
 
+  it('has you first, whatever the order, and as “You” where a name would be cut short', () => {
+    render(<Scoreboard match={matchState()} me="p4" onlineIds={ALL} />);
+
+    const names = screen.getAllByTestId('match-player').map((row) => row.textContent);
+    expect(names.map((name) => /Tūī|Kererū|Ruru|Weka/.exec(name)?.[0])).toEqual([
+      'Weka',
+      'Tūī',
+      'Kererū',
+      'Ruru',
+    ]);
+    // One of the two shows, by the width of the screen.
+    expect(screen.getByText('You')).toHaveClass('md:hidden');
+    expect(screen.getByText('Weka')).toHaveClass('max-md:hidden');
+    // The colours go by the match's own order, as on the map.
+    const badge = within(screen.getAllByTestId('match-player')[0]).getByText('W');
+    expect(badge.style.backgroundColor).toBe('var(--color-player-4)');
+  });
+
   it('says who has left, who is out and who is away', () => {
     const players = [
       player(1),

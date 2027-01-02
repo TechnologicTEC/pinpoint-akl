@@ -1,4 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MatchHud } from './MatchHud';
 import { iso, matchState, START } from './testMatch';
@@ -6,16 +8,18 @@ import { iso, matchState, START } from './testMatch';
 beforeEach(() => void vi.useFakeTimers({ now: START }));
 afterEach(() => void vi.useRealTimers());
 
+const onLeave = () => Promise.resolve();
 const hud = (overrides = {}, offsetMs = 0) => (
-  <MatchHud match={matchState(overrides)} offsetMs={offsetMs} heading={90} roundRef={null}>
+  <MatchHud match={matchState(overrides)} offsetMs={offsetMs} heading={90} roundRef={null} onLeave={onLeave}>
     <p>The scoreboard</p>
   </MatchHud>
 );
+const show = (ui: ReactElement) => render(ui, { wrapper: MemoryRouter });
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 describe('MatchHud', () => {
   it('shows the round, the way faced and what is put under them', () => {
-    render(hud({ roundNo: 2 }));
+    show(hud({ roundNo: 2 }));
 
     expect(screen.getByTestId('match-round')).toHaveTextContent(/^Round 2 of 5$/);
     expect(screen.getByTestId('compass')).toHaveAccessibleName(/^Facing east/);
@@ -23,7 +27,7 @@ describe('MatchHud', () => {
   });
 
   it('counts down once a second to none', async () => {
-    render(hud());
+    show(hud());
     const clock = screen.getByTestId('match-clock');
     expect(clock).toHaveTextContent(/^0:30$/);
 
@@ -37,7 +41,7 @@ describe('MatchHud', () => {
   });
 
   it('says once that ten seconds are left', async () => {
-    render(hud());
+    show(hud());
     expect(screen.queryByText('Ten seconds left')).not.toBeInTheDocument();
     await advance(20_000);
     expect(screen.getByTestId('match-clock')).toHaveTextContent(/^10$/);
@@ -45,7 +49,7 @@ describe('MatchHud', () => {
   });
 
   it('a changed deadline updates the clock', async () => {
-    const { rerender } = render(hud());
+    const { rerender } = show(hud());
     await advance(500);
 
     rerender(hud({ deadline: iso(START + 15_500) }));
@@ -55,7 +59,7 @@ describe('MatchHud', () => {
 
   it('the clock is right with the device clock 40 s fast', () => {
     vi.setSystemTime(START + 40_000);
-    render(hud({}, -40_000));
+    show(hud({}, -40_000));
     expect(screen.getByTestId('match-clock')).toHaveTextContent(/^0:30$/);
   });
 
@@ -63,7 +67,7 @@ describe('MatchHud', () => {
     'turns the clock to the accent colour once a guess has shortened a %s round',
     (mode) => {
       const startedAt = iso(START);
-      const { rerender } = render(hud({ mode, startedAt, deadline: iso(START + 93_000) }));
+      const { rerender } = show(hud({ mode, startedAt, deadline: iso(START + 93_000) }));
       expect(screen.getByTestId('match-clock')).not.toHaveClass('bg-accent');
 
       rerender(hud({ mode, startedAt, deadline: iso(START + 15_000) }));
@@ -72,14 +76,14 @@ describe('MatchHud', () => {
   );
 
   it('keeps that colour in the last ten seconds', async () => {
-    render(hud({ mode: 'duel', startedAt: iso(START), deadline: iso(START + 15_000) }));
+    show(hud({ mode: 'duel', startedAt: iso(START), deadline: iso(START + 15_000) }));
     await advance(6_000);
     expect(screen.getByTestId('match-clock')).toHaveTextContent(/^9$/);
     expect(screen.getByTestId('match-clock')).toHaveClass('bg-accent');
   });
 
   it('leaves the clock of another mode as it was', () => {
-    render(hud({ startedAt: iso(START), deadline: iso(START + 15_000) }));
+    show(hud({ startedAt: iso(START), deadline: iso(START + 15_000) }));
     expect(screen.getByTestId('match-clock')).not.toHaveClass('bg-accent');
   });
 });

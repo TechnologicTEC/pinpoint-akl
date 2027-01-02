@@ -1,11 +1,13 @@
 // The words of a live match.
 import { formatPoints } from '../../game/text';
 import type { MatchPlayer, MatchState, ReactionKind, RoundGuess } from '../../lib/partyTypes';
+import { lossText, livesLost, livesText } from './lives';
 
 export const WAITING = 'Waiting for the others…';
 export const WATCHING = 'You’re watching this round.';
 export const NO_STREET = 'Street View has nothing to show here.';
 export const NO_STREET_GUESS = `${NO_STREET} Pin your best guess.`;
+export const MAPS_DOWN = 'Google Maps couldn’t load. Check your connection, then reload the page.';
 
 export const REACTIONS: [ReactionKind, string][] = [
   ['wave', 'Wave'],
@@ -48,6 +50,11 @@ export function findPlayer(match: MatchState, playerId: string): MatchPlayer | u
   return match.players.find((player) => player.playerId === playerId);
 }
 
+/** The player at the screen first, where a narrow strip always shows them. The others keep their order. */
+export function mineFirst(players: MatchPlayer[], me: string): MatchPlayer[] {
+  return players.toSorted((a, b) => Number(b.playerId === me) - Number(a.playerId === me));
+}
+
 /** Whether the player takes part in this round. Anyone else in the lobby watches. */
 export function canGuess(match: MatchState, me: string): boolean {
   return match.iAmIn && findPlayer(match, me)?.eliminatedRound == null;
@@ -69,19 +76,41 @@ export function ranked(guesses: RoundGuess[]): RoundGuess[] {
   return guesses.toSorted((a, b) => b.score - a.score || distance(a) - distance(b));
 }
 
-function describeResults({ result }: MatchState, me: string): string {
+/** Who the round put out, the player at the screen as 'You’re out.' */
+function describeOut(match: MatchState, me: string): string[] {
+  const out = match.result?.guesses.filter((guess) => guess.eliminated) ?? [];
+  return out.map(({ playerId }) =>
+    playerId === me ? 'You’re out.' : `${findPlayer(match, playerId)?.nickname} is out.`,
+  );
+}
+
+function describeResults(match: MatchState, me: string): string {
+  const { result } = match;
   if (!result) return '';
+  const out = describeOut(match, me);
   const mine = result.guesses.find((guess) => guess.playerId === me);
-  if (!mine) return `Results of round ${result.roundNo}.`;
+  if (!mine) return [`Results of round ${result.roundNo}.`, ...out].join(' ');
   const better = result.guesses.filter((guess) => guess.score > mine.score).length;
   const place = `${ORDINALS[better]} of ${NUMBERS[result.guesses.length - 1]}`;
-  return `Results: you scored ${formatPoints(mine.score)}, ${place}.`;
+  const words = [`Results: you scored ${formatPoints(mine.score)}, ${place}.`];
+  const lives = findPlayer(match, me)?.lives ?? null;
+  if (lives !== null && !mine.eliminated) {
+    const lost = livesLost(result, mine);
+    words.push(
+      lost > 0
+        ? `You lose ${lossText(lost)} and have ${livesText(lives)} left.`
+        : `You have ${livesText(lives)} left.`,
+    );
+  }
+  return [...words, ...out].join(' ');
 }
 
 /** How the match ended. */
 export function finalHeadline(match: MatchState, me: string): string {
-  const { status, players, winners } = match;
-  if (status === 'abandoned') return 'Nobody guessed for two rounds, so the match was called off.';
+  const { status, players, winners, winningTeam } = match;
+  if (status === 'abandoned') return 'Nobody was guessing, so the match was called off.';
+  if (winningTeam !== null)
+    return winners?.includes(me) ? 'Your team won!' : `Team ${winningTeam} won`;
   if (winners?.includes(me)) return 'You won!';
   const names = players
     .filter((player) => winners?.includes(player.playerId))

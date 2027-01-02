@@ -1,7 +1,7 @@
 import { formatScore } from '../../lib/format';
 import type { MatchPlayer, MatchState } from '../../lib/partyTypes';
 import { cx } from '../../ui';
-import { initialOf } from './matchText';
+import { initialOf, mineFirst } from './matchText';
 import { colourFor, indexOfPlayer } from './playerColours';
 
 /** A player's initial in their colour, as it is on their pin. Always beside their name. */
@@ -41,6 +41,20 @@ function GuessedTick() {
   );
 }
 
+type PlayerNameProps = { nickname: string; isMe: boolean; className?: string };
+
+/** A name in a strip of players. A phone has room for a few letters of it, so there you are 'You'. */
+export function PlayerName({ nickname, isMe, className }: PlayerNameProps) {
+  if (!isMe) return <span className={cx('truncate font-extrabold', className)}>{nickname}</span>;
+  return (
+    <>
+      <span className={cx('font-extrabold md:hidden', className)}>You</span>
+      <span className={cx('truncate font-extrabold max-md:hidden', className)}>{nickname}</span>
+      <span className="text-ink-muted max-md:hidden">(you)</span>
+    </>
+  );
+}
+
 type ScoreboardProps = {
   match: MatchState;
   me: string;
@@ -48,7 +62,7 @@ type ScoreboardProps = {
   onlineIds: string[];
 };
 
-/** Everyone in the match, in a strip: their total, and a tick once they have guessed. */
+/** Everyone in the match, in a strip, you first: their total, and a tick once they have guessed. */
 export function Scoreboard({ match, me, onlineIds }: ScoreboardProps) {
   // Without the player's own id in it, the list has not come yet.
   const presenceKnown = onlineIds.includes(me);
@@ -65,7 +79,7 @@ export function Scoreboard({ match, me, onlineIds }: ScoreboardProps) {
       aria-label="Players"
       className="flex max-w-full gap-1 overflow-x-auto p-1 text-sm md:gap-1.5 md:flex-wrap md:justify-center"
     >
-      {match.players.map((player) => {
+      {mineFirst(match.players, me).map((player) => {
         const { playerId, nickname, totalScore, hasGuessed } = player;
         const gone = absence(player);
         const out = player.eliminatedRound !== null;
@@ -81,16 +95,15 @@ export function Scoreboard({ match, me, onlineIds }: ScoreboardProps) {
             </span>
             <div className="leading-tight">
               <p className="flex gap-1">
-                <span
+                <PlayerName
+                  nickname={nickname}
+                  isMe={playerId === me}
                   className={cx(
-                    'max-w-13 truncate md:max-w-28 font-extrabold',
+                    'max-w-13 md:max-w-28',
                     gone && 'text-ink-muted',
                     out && 'line-through',
                   )}
-                >
-                  {nickname}
-                </span>
-                {playerId === me && <span className="text-ink-muted max-md:sr-only">(you)</span>}
+                />
               </p>
               <p className="tabular-nums">
                 {formatScore(totalScore)}

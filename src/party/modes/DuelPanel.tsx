@@ -52,8 +52,9 @@ function HealthBars({ match, me, damage = null }: ModeProps & { damage?: Damage 
           yours={side.yours}
           health={side.health}
           members={side.members}
+          // What took a side to 0 may be more than it had left, which the snapshot does not say.
           from={
-            damage && isHit(side, damage)
+            damage && side.health > 0 && isHit(side, damage)
               ? Math.min(FULL_HEALTH, side.health + damage.amount)
               : undefined
           }
@@ -67,7 +68,7 @@ function HealthBars({ match, me, damage = null }: ModeProps & { damage?: Damage 
  * Who guessed first, if that has shortened the round. Only the first guess can do that, but a
  * later snapshot does not say which of those who have guessed it was, so the name is kept.
  */
-function useFirstGuesser(match: MatchState): string | undefined {
+function useFirstGuesser(match: MatchState, me: string): string | undefined {
   const { players, deadline } = match;
   const hurried = isHurried(match);
   const [first, setFirst] = useState<{ deadline: string; playerId: string }>();
@@ -76,12 +77,12 @@ function useFirstGuesser(match: MatchState): string | undefined {
     setFirst({ deadline, playerId: guesser.playerId });
   }
   if (!hurried || !first || first.deadline !== deadline) return undefined;
-  return findPlayer(match, first.playerId)?.nickname;
+  return first.playerId === me ? 'You' : findPlayer(match, first.playerId)?.nickname;
 }
 
-/** Both sides' health while a round is played, and the countdown a first guess starts. */
+/** Both sides' health while a round is played, and who has cut it short. */
 export function DuelStatus({ match, me }: ModeProps) {
-  const guesser = useFirstGuesser(match);
+  const guesser = useFirstGuesser(match, me);
   const countdown = match.mode === 'team_duel' ? 20 : 15;
 
   return (
@@ -97,9 +98,9 @@ export function DuelStatus({ match, me }: ModeProps) {
       {/* Always here, so that the line is read out as it appears. */}
       <p
         role="status"
-        className="rounded-control bg-tide-700 px-4 py-1.5 font-bold text-sand-50 empty:sr-only"
+        className="rounded-control bg-tide-700 px-4 py-1.5 text-center font-bold text-sand-50 empty:sr-only"
       >
-        {guesser && `${guesser} has guessed: ${countdown} seconds left`}
+        {guesser && `${guesser} guessed first: the clock was cut to ${countdown} seconds`}
       </p>
     </div>
   );

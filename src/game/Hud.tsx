@@ -1,7 +1,9 @@
-import { useEffect, useEffectEvent, useId, useRef, useState, type Ref } from 'react';
+import { useState, type Ref } from 'react';
 import type { RoundInfo } from '../lib/types';
 import { Compass } from './Compass';
 import { Countdown } from './Countdown';
+import { LeaveQuestion } from './LeaveQuestion';
+import { PLATE, PLATE_BUTTON } from './plate';
 import { Posts, Sign } from './Sign';
 import { formatPoints } from './text';
 
@@ -19,70 +21,6 @@ type HudProps = {
   onReturnToStart?: () => void;
   onLeave: () => void;
 };
-
-const PLATE = 'flex items-stretch divide-x-2 divide-sand-50';
-const PLATE_BUTTON =
-  'min-h-11 px-3 font-extrabold whitespace-nowrap transition-colors duration-150 ' +
-  'first:rounded-l-sm last:rounded-r-sm hover:bg-sand-50/15 active:bg-sand-50/25 sm:px-4';
-
-type LeaveQuestionProps = {
-  onLeave: () => void;
-  /** `hadFocus` says whether the focus was on the question, and so needs somewhere to go. */
-  onStay: (hadFocus: boolean) => void;
-};
-
-function LeaveQuestion({ onLeave, onStay }: LeaveQuestionProps) {
-  const questionId = useId();
-  const groupRef = useRef<HTMLDivElement>(null);
-  const stay = () => onStay(groupRef.current?.contains(document.activeElement) ?? false);
-
-  // Escape works wherever the focus is: it may have gone back to the map.
-  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key === 'Escape') stay();
-  });
-  useEffect(() => {
-    const listener = (event: KeyboardEvent) => onKeyDown(event);
-    window.addEventListener('keydown', listener);
-    return () => window.removeEventListener('keydown', listener);
-  }, []);
-
-  return (
-    <div
-      ref={groupRef}
-      role="group"
-      aria-labelledby={questionId}
-      className={PLATE}
-      onKeyDown={(event) => {
-        // The Enter that asked may still be down. It must not answer as well.
-        if (event.key === 'Enter' && event.repeat) event.preventDefault();
-      }}
-    >
-      <p id={questionId} className="grid place-items-center px-3 text-center leading-tight sm:px-4">
-        Leave this game?
-      </p>
-      <button
-        type="button"
-        data-testid="leave-confirm"
-        onClick={(event) => {
-          // This comes up where "Leave game" was. A double click there must only ask.
-          if (event.detail <= 1) onLeave();
-        }}
-        className={PLATE_BUTTON}
-      >
-        Leave
-      </button>
-      <button
-        type="button"
-        data-testid="leave-cancel"
-        autoFocus
-        onClick={stay}
-        className={PLATE_BUTTON}
-      >
-        Keep playing
-      </button>
-    </div>
-  );
-}
 
 /**
  * Everything about the round and the view, on a sign hung over the road: the top of a street
@@ -126,6 +64,8 @@ export function Hud(props: HudProps) {
         <Sign>
           {asking ? (
             <LeaveQuestion
+              question="Leave this game?"
+              stayText="Keep playing"
               onLeave={onLeave}
               onStay={(hadFocus) => {
                 setRefocusLeave(hadFocus);
