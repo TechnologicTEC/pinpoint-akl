@@ -148,3 +148,15 @@ Tests as reported: lint clean, 80 files 1159/1159 tests, build ok; screenshots o
 - T8 implementer concern: After a reload with two team guesses already in, the named first guesser is the first in match order; the snapshot does not say who was first.
 - T8 implementer concern: When damage exceeds remaining health, the bar falls from health plus amount, which overstates the earlier value.
 - T8 implementer concern: Flaky under full-suite runs, untouched files: one GameScreen title test and one RouteErrorPage test each failed once; later runs passed 1159/1159.
+
+## Task 9 (end-to-end tests and README)
+
+- T9 minor: `chooseSetting` can return while the lobby is still busy, so the next choice is silently dropped (e2e-server/helpers.ts:329).
+- T9 minor: the README's Last One Standing and Suburb Survival summaries misstate the rules (README.md:108).
+- T9 minor: the live checklist never returns to the lobby between Live Classic and the Duel (README.md:145).
+- T9 implementer concern: the deciding round has no results screen in any mode; the match jumps straight to final standings, hiding round scores, last damage and who went out. (Controller ruling: it gets its results phase, as the spec says.)
+- T9 implementer concern: the duel spec lasts two rounds, so the round 5 multiplier is not covered end to end.
+- T9 implementer concern: a pin placed but not submitted is held only in the page and is lost on reload.
+- T9 implementer concern: scripts/stack/wait-ready.mjs now needs Realtime to stay connected for 2 s; the restart could not be reproduced in four resets, so the fix is unproven against it.
+- T9 implementer concern: on desktop in the duel modes, the enlarged guess map covers part of the "<name> has guessed: N seconds left" line and the player strip. The clock stays visible.
+- T9 implementer concern: the host's setting change is dropped if the previous one is still saving (also under Task 6).

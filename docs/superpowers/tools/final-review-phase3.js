@@ -217,6 +217,10 @@ for (const f of all) {
 for (const t of triage) {
   if (t.decision === 'fix-now') toFix.push({ lens: 'triage', severity: 'Minor', title: t.item, location: '(see the item text)', detail: 'Deferred minor from a per-task review, judged worth fixing now: ' + t.reason, verdict: 'confirmed' })
 }
+// Controller rulings (args.rulings: [{ title, location, detail }]) go to the fixer whether or not a reviewer raised them.
+for (const r of (A.rulings || [])) {
+  toFix.push({ lens: 'ruling', severity: 'Important', title: 'Controller ruling: ' + r.title, location: r.location, detail: r.detail, verdict: 'confirmed' })
+}
 log('Findings: ' + all.length + ' raised, ' + all.filter(f => f.verdict === 'confirmed').length + ' confirmed, ' + toFix.length + ' to fix (including ' + triage.filter(t => t.decision === 'fix-now').length + ' triaged minors)')
 
 let fix = null
