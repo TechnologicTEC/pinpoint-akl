@@ -1,6 +1,8 @@
 // Block until Auth, REST and Realtime all answer through the API gateway.
 // `supabase start` and `supabase db reset` return a few seconds before the Realtime websocket
-// accepts connections, so a test that starts at once would fail to subscribe.
+// accepts connections, so a test that starts at once would fail to subscribe. After a reset Realtime
+// can also answer for about half a second while it sets up its own tables, and then restart, so it is
+// ready only once a connection has lasted.
 //
 //   node --env-file=.env.stack scripts/stack/wait-ready.mjs
 
@@ -10,6 +12,7 @@ if (!API_URL || !ANON_KEY) {
   process.exit(1);
 }
 const deadline = Date.now() + Number(process.env.READY_TIMEOUT_MS ?? 60_000);
+const LASTING_MS = 2_000; // longer than Realtime answers for before it restarts
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function httpOk(path) {
@@ -24,7 +27,7 @@ async function httpOk(path) {
   }
 }
 
-/** Join a throwaway public channel over the websocket, as a browser would. */
+/** Join a throwaway public channel over the websocket, as a browser would, and stay in it. */
 function realtimeOk() {
   const url = `${API_URL.replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=${ANON_KEY}&vsn=1.0.0`;
   return new Promise((resolve) => {
@@ -34,8 +37,9 @@ function realtimeOk() {
       resolve(ok);
       socket.close();
     };
-    const timer = setTimeout(() => finish(false), 3000);
+    let timer = setTimeout(() => finish(false), 3000);
     socket.onerror = () => finish(false);
+    socket.onclose = () => finish(false);
     socket.onopen = () =>
       socket.send(
         JSON.stringify({
@@ -49,7 +53,11 @@ function realtimeOk() {
     socket.onmessage = ({ data }) => {
       const message = JSON.parse(data);
       if (message.event === 'phx_reply' && message.ref === '1') {
-        finish(message.payload.status === 'ok');
+        if (message.payload.status !== 'ok') return finish(false);
+        clearTimeout(timer);
+        timer = setTimeout(() => finish(true), LASTING_MS);
+      } else if (message.event === 'phx_error' || message.event === 'phx_close') {
+        finish(false);
       }
     };
   });

@@ -1,9 +1,15 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { getMap } from '../src/data/maps';
 import type { LatLng, PanoTarget } from '../src/lib/types';
 import { latLngToFraction } from '../src/map/project';
 
 export const ROUNDS = 5;
+
+/**
+ * For what a broadcast brings. A party also asks the server for news every 5 s, so what shows within
+ * 2 s, time after time, has come over its private channel.
+ */
+export const expectSoon = expect.configure({ timeout: 2_000 });
 
 /** The address of a game on the server. One kept in the browser has a short id. */
 export const SERVER_GAME = /#\/game\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -82,4 +88,59 @@ export async function playGame(
     await page.getByTestId('next-button').click();
   }
   await expect(page.getByTestId('summary-total')).toBeVisible();
+}
+
+/** A new guest, in a browser of their own, at `address`. */
+export async function newGuest(browser: Browser, address: string): Promise<Page> {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto(address);
+  return page;
+}
+
+/** Starts a party, and gives its code and its invite link. */
+export async function startParty(page: Page): Promise<{ code: string; link: string }> {
+  await page.goto('/#/party');
+  await page.getByTestId('party-create').click();
+  await expect(page).toHaveURL(/#\/party\/[A-HJ-NP-Z2-9]{6}$/);
+  const link = await page.getByLabel('Invite link').inputValue();
+  return { code: link.slice(-6), link };
+}
+
+/** A player's row in the lobby. */
+export function inLobby(page: Page, name: string): Locator {
+  return page.getByTestId('lobby-player').filter({ has: page.getByText(name, { exact: true }) });
+}
+
+/** The page's own player, once the lobby has heard from its channel that they are there. */
+export async function nameInLobby(page: Page): Promise<string> {
+  const me = page.getByTestId('lobby-player').filter({ hasText: '(you)' });
+  await expect(me.getByText('online', { exact: true })).toBeAttached();
+  return (await me.locator('.font-extrabold').textContent())!;
+}
+
+/** Changes one of the lobby's settings, and waits for the server to have taken it. */
+export async function chooseSetting(page: Page, setting: string, choice: string) {
+  const saved = page.waitForResponse(/\/rpc\/update_lobby$/);
+  await page.getByLabel(setting, { exact: true }).selectOption(choice);
+  expect((await saved).ok()).toBe(true);
+}
+
+/** A player's row in the results of a round. */
+export function inResults(page: Page, name: string): Locator {
+  return page.getByTestId('match-result-row').filter({ hasText: name });
+}
+
+/** As far from `place` as the All Auckland map goes, where a guess scores next to nothing. */
+export function farFrom({ lat, lng }: LatLng): LatLng {
+  const { south, north, west, east } = getMap('auckland')!.bounds;
+  return {
+    lat: lat > (south + north) / 2 ? south : north,
+    lng: lng > (west + east) / 2 ? west : east,
+  };
+}
+
+/** Pins a place in the match on screen, and makes that the guess. */
+export async function guessInMatch(page: Page, place: LatLng) {
+  await placePin(page, place);
+  await page.getByTestId('match-guess').click();
 }

@@ -10,7 +10,7 @@ Makaurau, you pin where you think you are on a map, and the closer your pin the 
 The site is for a general audience and is not directed at children.
 
 Anyone can play without signing up. [The server](#the-server) adds leaderboards, a daily challenge,
-challenge links and Suburb Streak.
+challenge links, Suburb Streak and [party play](#party-play).
 
 ## Run it on your computer
 
@@ -105,6 +105,7 @@ Sydney. It adds:
 - a daily challenge: the same streets for everyone, with one go each
 - challenge links, to send someone the same streets
 - Suburb Streak: pick the right suburb as many times in a row as you can
+- parties: up to ten friends on the same streets at the same time
 
 A map goes online once it has 150 checked places. Until then, its games stay in the player's
 browser.
@@ -154,8 +155,38 @@ scheduled workflows in a repository with no changes for 60 days, so after a quie
 
 If the server is paused anyway, or cannot be reached, people can still play solo games. The site
 shows a notice, and those games stay in their browser. Leaderboards, the daily, challenge links,
-Suburb Streak and profiles wait until the server is back. To wake it, open the project in the
+Suburb Streak, parties and profiles wait until the server is back. To wake it, open the project in the
 Supabase dashboard and choose **Restore**.
+
+## Party play
+
+A party is a group of up to ten people who play live, on the same streets at the same time. There is
+nothing new for you to set up: it uses the same server, guest accounts and location pool as the rest
+of the site.
+
+To play, open **Party** and choose **Start a party**. Whoever starts it is the host, who picks the
+mode, the map and the round time, and starts each match. To invite people, either:
+
+- choose **Copy invite link** and send them the link, or
+- read out the six-character party code, which they type in under **Party**.
+
+Nobody has to sign up. Someone who arrives during a match watches it, and plays in the next one. A
+player who reloads the page comes back to the same round.
+
+There are five modes:
+
+- **Live Classic** (2 to 10 players): everyone plays the same rounds, and the highest total wins.
+- **Duel** (2 players): each starts with 6,000 health, the lower score in a round costs health, and
+  whoever runs out loses.
+- **Team Duel** (2 to 6 players): a duel between two teams, where a team scores as well as its best
+  guess.
+- **Last One Standing** (3 to 10 players): the lowest scorer goes out each round until one player is
+  left.
+- **Suburb Survival** (3 to 10 players): everyone has three lives, and a pin in the wrong suburb
+  costs one.
+
+A round ends as soon as everyone has guessed, or when its time runs out. In the two duels, the first
+guess also leaves the others only a short time to make theirs.
 
 ## How publishing works
 
@@ -226,6 +257,18 @@ Once the server is set up and the pool is filled, also check:
   **Challenge a friend**, then **Copy link**. Open the link in another browser: it offers the same
   challenge.
 - **Suburb Streak:** the suburb named after each guess is the one the street is really in.
+
+For party play, use two devices, such as a computer and a phone:
+
+- Start a party on one and open its invite link on the other. Each shows both players within a couple
+  of seconds, without reloading.
+- Play **Live Classic**. A round ends as soon as both of you have guessed, without waiting for the
+  clock.
+- Reload the page on one device in the middle of a round. It returns to the same round, with the
+  clock still running.
+- Play a **Duel** until one of you has no health left. One device says "You won!" and the other names
+  the winner.
+- Choose **Back to lobby** on the host's device. Both devices return to the lobby.
 
 ## Rebuild the location and suburb data
 
