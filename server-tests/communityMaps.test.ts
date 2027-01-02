@@ -986,6 +986,26 @@ test('a place swapped out while others are left does not come back', async () =>
   expect(new Set(seen).size).toBe(4);
 });
 
+test('a place swapped out of a streak does not come back in a later round', async () => {
+  const slug = await makeMap(a);
+  const { game_id } = await rpc<Handle>(b, 'start_streak', { p_map_slug: slug });
+  const dead = (await rpc<Round>(b, 'get_round', { p_game_id: game_id })).target.pano_id;
+  await report(b, game_id);
+  expect((await stored(dead)).status).toBe('verified'); // one player's report is not enough
+
+  for (let n = 1; n <= 4; n += 1) {
+    const { target } = await rpc<Round>(b, 'get_round', { p_game_id: game_id });
+    expect(target.pano_id).not.toBe(dead);
+    const at = positionOf(target.pano_id);
+    const pin = { p_game_id: game_id, p_round_no: n, p_lat: at.lat, p_lng: at.lng };
+    expect(await rpc(b, 'submit_streak_guess', pin)).toMatchObject({
+      correct: true,
+      streak: n,
+      finished: n === 4, // only the dead place is left
+    });
+  }
+});
+
 test('a place goes stale after its maker’s report or two different players’, and then is not dealt', async () => {
   const slug = await makeMap(a, lineOfPlaces(MIDDLE, 7));
   const count = async () => (await getMap(a, slug)).location_count;

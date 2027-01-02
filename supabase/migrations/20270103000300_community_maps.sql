@@ -534,6 +534,101 @@ $$;
 revoke execute on function app.report_bad_location(uuid, int) from public, anon;
 grant execute on function app.report_bad_location(uuid, int) to authenticated;
 
+-- Answer the round being played in a Suburb Streak. The suburb at the pin must be the suburb of the
+-- location. A right answer deals the next round; the game ends on a wrong one, or when the map has no
+-- location left to deal. A place the game has swapped out is never dealt: on a community map one
+-- report can leave it verified, and it is no longer one of the game's rounds. The player's reports
+-- since the game began include all of those, as in app.report_bad_location.
+create or replace function app.submit_streak_guess(
+  p_game_id uuid, p_round_no int, p_lat float8, p_lng float8)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  g app.games := app.own_game(p_game_id);
+  r app.game_rounds;
+  l app.locations;
+  v_guess_suburb text;
+  v_correct boolean;
+  v_streak int;
+  v_next bigint;
+begin
+  if g.mode <> 'streak' then
+    perform app.fail('invalid_settings');
+  end if;
+  g := app.own_game_on_round(p_game_id, p_round_no);
+  if not app.valid_pin(p_lat, p_lng) then
+    perform app.fail('invalid_guess');
+  end if;
+  select * into r from app.game_rounds where game_id = g.id and round_no = g.current_round;
+  -- No one can have seen a round that was never fetched, so a guess at it must not end the streak.
+  if r.started_at is null then
+    perform app.fail('wrong_round');
+  end if;
+
+  select * into l from app.locations where id = r.location_id;
+  v_guess_suburb := app.suburb_at(p_lat, p_lng);
+  v_correct := coalesce(v_guess_suburb = l.suburb_id, false);
+  v_streak := g.current_round - 1 + v_correct::int; -- every round before this one was right
+  update app.game_rounds
+  set guess_lat = p_lat,
+      guess_lng = p_lng,
+      guess_suburb_id = v_guess_suburb,
+      distance_m = app.haversine_m(l.lat, l.lng, p_lat, p_lng),
+      score = 0,
+      guessed_at = now()
+  where game_id = g.id and round_no = g.current_round;
+
+  if v_correct then
+    begin
+      v_next := (app.deal_locations(
+        g.map_id, 1,
+        array(
+          select gr.location_id from app.game_rounds gr where gr.game_id = g.id
+          union
+          select lr.location_id
+          from app.location_reports lr
+          where lr.player_id = g.player_id and lr.reported_at >= g.created_at
+        ), true))[1];
+    exception when raise_exception then
+      v_next := null; -- no_locations
+    end;
+  end if;
+  if v_next is not null then
+    insert into app.game_rounds (game_id, round_no, location_id, heading)
+    values (g.id, g.current_round + 1, v_next, floor(random() * 360)::int);
+    update app.games set streak = v_streak, current_round = current_round + 1 where id = g.id;
+  else
+    update app.games set streak = v_streak where id = g.id;
+    perform app.finish_game(g.id);
+  end if;
+
+  return jsonb_build_object(
+    'round_no', r.round_no,
+    'correct', v_correct,
+    'actual', jsonb_build_object('lat', l.lat, 'lng', l.lng),
+    'guess', jsonb_build_object('lat', p_lat, 'lng', p_lng),
+    'actual_suburb', (
+      select jsonb_build_object('id', s.id, 'name', s.name, 'paths', app.suburb_paths(s.geom))
+      from app.suburbs s
+      where s.id = l.suburb_id
+    ),
+    'guess_suburb', (
+      select jsonb_build_object('id', s.id, 'name', s.name)
+      from app.suburbs s
+      where s.id = v_guess_suburb
+    ),
+    'streak', v_streak,
+    'finished', v_next is null,
+    'best_streak', (select p.best_streak from app.profiles p where p.id = g.player_id)
+  );
+end;
+$$;
+revoke execute on function app.submit_streak_guess(uuid, int, float8, float8) from public, anon;
+grant execute on function app.submit_streak_guess(uuid, int, float8, float8) to authenticated;
+
 -- Restart the round being played at another location, for everyone, when its panorama does not load.
 -- The guesses made so far are dropped. At most twice a round, and three times a match for each player,
 -- as in a solo game: a player could otherwise undo every round that goes against them.
