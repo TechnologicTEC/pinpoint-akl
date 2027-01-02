@@ -1,9 +1,9 @@
 import { useId, useState } from 'react';
 import { formatTimeLimit, MOVEMENT_LABELS } from '../../lib/format';
 import { MODE_LIMITS, type LobbyInfo, type PartyMode } from '../../lib/partyTypes';
-import type { GameSettings, Movement } from '../../lib/types';
+import type { GameSettings, MapInfo, Movement } from '../../lib/types';
 import { Alert, Button, SegmentedControl, Select, type SegmentedOption } from '../../ui';
-import { useMaps } from '../play/useMaps';
+import { useMaps, useMyMaps } from '../play/useMaps';
 import { MODE_NAMES, MODE_RULES } from './modeText';
 
 const MODES = Object.keys(MODE_NAMES) as PartyMode[];
@@ -13,6 +13,14 @@ const MOVEMENT_OPTIONS: SegmentedOption<Movement>[] = (
 // A party's rounds always have a clock, of 10 s to 10 min.
 const TIME_LIMITS_S = [10, 20, 30, 45, 60, 90, 120, 180, 240, 300, 600];
 const ROUND_COUNTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+// A match seldom gets through more places than this. A map with fewer comes with a note.
+const PLENTY_OF_PLACES = 30;
+
+/** What a map's size means for a match on it, or null when it has places enough. */
+function sizeNote({ locationCount }: MapInfo): string | null {
+  if (locationCount >= PLENTY_OF_PLACES) return null;
+  return `This map has ${locationCount} places, so a match on it ends after ${locationCount} rounds at most.`;
+}
 
 type LobbySettingsProps = {
   lobby: LobbyInfo;
@@ -39,6 +47,7 @@ function Terms({ lobby: { mode, map, settings } }: { lobby: LobbyInfo }) {
     ['Round time', formatTimeLimit(settings.timeLimitS)],
     ...(mode === 'classic' ? [['Rounds', settings.rounds]] : []),
   ];
+  const note = sizeNote(map);
   return (
     <>
       <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-5 gap-y-1">
@@ -50,6 +59,7 @@ function Terms({ lobby: { mode, map, settings } }: { lobby: LobbyInfo }) {
         ))}
       </dl>
       <p className="mt-3 text-sm text-ink-muted">{MODE_RULES[mode]}</p>
+      {note && <p className="mt-3 text-sm text-ink-muted">{note}</p>}
     </>
   );
 }
@@ -58,9 +68,11 @@ type Choice = { mode: PartyMode; mapSlug: string; settings: GameSettings };
 
 function Controls({ lobby, busy, onChange }: Omit<LobbySettingsProps, 'isHost'>) {
   const { loading, failed, maps, retry } = useMaps();
+  const { maps: myMaps, failed: myMapsFailed } = useMyMaps();
   const modeId = useId();
   const rulesId = useId();
   const mapId = useId();
+  const mapNoteId = useId();
   const movementId = useId();
   const timeId = useId();
   const roundsId = useId();
@@ -80,9 +92,9 @@ function Controls({ lobby, busy, onChange }: Omit<LobbySettingsProps, 'isHost'>)
 
   const onlineMaps = maps.filter((map) => map.online);
   // The lobby's own map is there to be named, whatever has loaded.
-  const mapOptions = onlineMaps.some((map) => map.slug === lobby.map.slug)
-    ? onlineMaps
-    : [lobby.map, ...onlineMaps];
+  const listed = [...onlineMaps, ...myMaps].some((map) => map.slug === lobby.map.slug);
+  const mapOptions = listed ? onlineMaps : [lobby.map, ...onlineMaps];
+  const shownMap = [lobby.map, ...onlineMaps, ...myMaps].find((map) => map.slug === mapSlug);
   const { timeLimitS } = settings;
   const timeLimits =
     timeLimitS === null || TIME_LIMITS_S.includes(timeLimitS)
@@ -123,6 +135,7 @@ function Controls({ lobby, busy, onChange }: Omit<LobbySettingsProps, 'isHost'>)
       <Select
         id={mapId}
         className="mt-2"
+        aria-describedby={mapNoteId}
         value={mapSlug}
         onChange={(event) => choose({ mapSlug: event.target.value })}
       >
@@ -131,7 +144,20 @@ function Controls({ lobby, busy, onChange }: Omit<LobbySettingsProps, 'isHost'>)
             {map.name}
           </option>
         ))}
+        {myMaps.length > 0 && (
+          <optgroup label="Your maps">
+            {myMaps.map((map) => (
+              <option key={map.slug} value={map.slug}>
+                {map.name}
+              </option>
+            ))}
+          </optgroup>
+        )}
       </Select>
+      <div id={mapNoteId} aria-live="polite" className="text-sm text-ink-muted">
+        {shownMap && sizeNote(shownMap) && <p className="mt-2">{sizeNote(shownMap)}</p>}
+        {myMapsFailed && <p className="mt-2">Your own maps didn’t load.</p>}
+      </div>
       {loading && (
         <p role="status" className="mt-2 text-sm text-ink-muted">
           Loading maps…

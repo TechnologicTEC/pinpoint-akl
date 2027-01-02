@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import type { Profile } from '../../lib/onlineTypes';
 import { useOnline } from '../../online/OnlineProvider';
 import { RequireOnline } from '../../online/RequireOnline';
 import { Alert, Button } from '../../ui';
 import { MapCard } from '../play/MapCard';
-import { useMaps } from '../play/useMaps';
-import { DEFAULT_MAP_SLUG } from '../play/useStartGame';
+import { SentMapCard } from '../play/SentMapCard';
+import { useMapChoice, useMaps } from '../play/useMaps';
 import { useStartStreak } from './useStartStreak';
 
 /** The player's best streak, the maps to play on and the button that starts. */
@@ -16,9 +16,8 @@ function StreakStart({ profile }: { profile: Profile }) {
 
   const { loading, failed, maps, retry } = useMaps();
   const { start, starting, error } = useStartStreak();
-  const [chosenSlug, setChosenSlug] = useState(DEFAULT_MAP_SLUG);
   const onlineMaps = maps.filter((map) => map.online);
-  const selected = onlineMaps.find((map) => map.slug === chosenSlug) ?? onlineMaps[0];
+  const { sent, selected, choose } = useMapChoice(onlineMaps);
 
   return (
     <>
@@ -28,6 +27,11 @@ function StreakStart({ profile }: { profile: Profile }) {
         Choose a map
       </h2>
       <div className="mt-4 max-lg:[&_button]:scroll-mb-28">
+        <SentMapCard
+          sent={sent}
+          selected={sent.status === 'ready' && selected === sent.map}
+          onSelect={choose}
+        />
         {loading && (
           <p role="status" className="text-ink-muted">
             Loading maps…
@@ -41,12 +45,12 @@ function StreakStart({ profile }: { profile: Profile }) {
             </Button>
           </Alert>
         )}
-        {!loading && !failed && !selected && (
+        {!loading && !failed && onlineMaps.length === 0 && (
           <p className="text-ink-muted">
             No map is ready for Suburb Streak right now. Check back soon.
           </p>
         )}
-        {selected && (
+        {onlineMaps.length > 0 && (
           <div
             role="group"
             aria-labelledby="streak-map"
@@ -58,7 +62,7 @@ function StreakStart({ profile }: { profile: Profile }) {
                 map={map}
                 selected={map === selected}
                 localOnly={false}
-                onSelect={() => setChosenSlug(map.slug)}
+                onSelect={() => choose(map.slug)}
               />
             ))}
           </div>

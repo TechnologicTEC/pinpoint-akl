@@ -5,7 +5,7 @@ import type { ChallengeInfo, OnlineApi } from '../../lib/onlineTypes';
 import { MAX_ROUND_SCORE } from '../../lib/scoring';
 import { GameError, type GameSettings } from '../../lib/types';
 import { RequireOnline } from '../../online/RequireOnline';
-import { Alert, Button, Card, CopyLinkField, MapLocator } from '../../ui';
+import { Alert, Button, Card, CopyLinkField, focusHeading, MapLocator } from '../../ui';
 import { useStartGame } from '../play/useStartGame';
 import { ResultsBoard } from './ResultsBoard';
 import { shareLink } from './shareLink';
@@ -161,6 +161,7 @@ export function ChallengeView({ api, slug, intro, playLabel, playTestId }: Chall
             onClick={() => {
               setOutcome(null);
               reload();
+              focusHeading(); // this button goes at once
             }}
           >
             Try again

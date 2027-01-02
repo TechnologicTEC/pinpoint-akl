@@ -14,13 +14,18 @@ import {
 } from '../../lib/types';
 import { OnlineProvider, useOnline } from '../../online/OnlineProvider';
 import { deferred, fakeApi, fakeOnline, TEST_MAPS } from '../../test/helpers';
+import { communityMap, PLAYER } from '../maps/testMaps';
 import PlayPage from './PlayPage';
 
 const started: GameHandle = { gameId: 'g-7', map: TEST_MAPS[0], settings: DEFAULT_SETTINGS };
 
 const LOCAL_NOTE = 'Not on the leaderboards yet. This game stays in this browser.';
 
-function renderPlay(overrides: Partial<GameApi> = {}, online: OnlineApi | null = null) {
+function renderPlay(
+  overrides: Partial<GameApi> = {},
+  online: OnlineApi | null = null,
+  address = '/play',
+) {
   const api = fakeApi({
     listMaps: vi.fn<GameApi['listMaps']>().mockResolvedValue(TEST_MAPS),
     startGame: vi.fn<GameApi['startGame']>().mockResolvedValue(started),
@@ -32,7 +37,7 @@ function renderPlay(overrides: Partial<GameApi> = {}, online: OnlineApi | null =
       { path: '/play', element: <PlayPage /> },
       { path: '/game/:gameId', element: <h1>Game screen</h1> },
     ],
-    { initialEntries: ['/play'] },
+    { initialEntries: [address] },
   );
   render(
     <ApiProvider api={api}>
@@ -192,7 +197,7 @@ describe('PlayPage', () => {
     expect(router.state.location.pathname).toBe('/game/g-7');
   });
 
-  it('offers the timer choices Off, 30 s, 60 s, 2 min and 5 min', async () => {
+  it('offers the timer choices Off, 30 s, 1 min, 2 min and 5 min', async () => {
     const { api, user } = renderPlay();
     await screen.findByTestId('map-card-auckland');
     const timer = screen.getByTestId('timer-select');
@@ -201,7 +206,7 @@ describe('PlayPage', () => {
     expect(options.map((option) => option.textContent)).toEqual([
       'Off',
       '30 s',
-      '60 s',
+      '1 min',
       '2 min',
       '5 min',
     ]);
@@ -301,6 +306,38 @@ describe('PlayPage', () => {
     expect(await screen.findByTestId('map-card-auckland')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(listMaps).toHaveBeenCalledTimes(2);
+    // The button has gone, and the focus with it.
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  });
+
+  it('asks for the maps again once connected, when the list it holds was made without the server', async () => {
+    const profile = deferred<Profile>();
+    const onlineMaps = TEST_MAPS.map((map) => ({ ...map, online: true }));
+    const listMaps = vi
+      .fn<GameApi['listMaps']>()
+      .mockResolvedValueOnce(TEST_MAPS.map((map) => ({ ...map, online: false })))
+      .mockResolvedValue(onlineMaps);
+    renderPlay({ listMaps }, fakeOnline({ getProfile: () => profile.promise }));
+    await screen.findByTestId('map-card-auckland');
+    expect(listMaps).toHaveBeenCalledTimes(1);
+
+    await act(async () => profile.resolve(PLAYER));
+
+    expect(listMaps).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(LOCAL_NOTE)).not.toBeInTheDocument();
+  });
+
+  it('does not ask again once connected when the server had already answered', async () => {
+    const profile = deferred<Profile>();
+    const listMaps = vi
+      .fn<GameApi['listMaps']>()
+      .mockResolvedValue(TEST_MAPS.map((map) => ({ ...map, online: true })));
+    renderPlay({ listMaps }, fakeOnline({ getProfile: () => profile.promise }));
+    await screen.findByTestId('map-card-auckland');
+
+    await act(async () => profile.resolve(PLAYER));
+
+    expect(listMaps).toHaveBeenCalledTimes(1);
   });
 
   it('reaches every control with Tab, in reading order', async () => {
@@ -422,8 +459,8 @@ describe('PlayPage', () => {
 
   // The daily's limit is 180 s, and the server allows any from 10 to 600.
   it.each([
-    [180, '3 min', ['Off', '30 s', '60 s', '2 min', '3 min', '5 min']],
-    [45, '45 s', ['Off', '30 s', '45 s', '60 s', '2 min', '5 min']],
+    [180, '3 min', ['Off', '30 s', '1 min', '2 min', '3 min', '5 min']],
+    [45, '45 s', ['Off', '30 s', '45 s', '1 min', '2 min', '5 min']],
   ])('shows and keeps a sent time limit of %i s as "%s"', async (timeLimitS, label, labels) => {
     const { api, router, user } = renderPlay();
     const settings = { movement: 'move', timeLimitS, rounds: 5 } as const;
@@ -456,5 +493,125 @@ describe('PlayPage', () => {
 
     expect(router.state.location.pathname).toBe('/');
     expect(screen.getByRole('heading', { name: 'Home page' })).toBeInTheDocument();
+  });
+});
+
+describe('PlayPage, sent with a community map', () => {
+  const onlineMaps = TEST_MAPS.map((map) => ({ ...map, online: true }));
+  const volcanoes = communityMap({ slug: 'k7m2p9qx', name: 'Volcano loop' });
+  const ADDRESS = '/play?map=k7m2p9qx';
+
+  function renderSent(
+    online: Partial<OnlineApi> = {},
+    { address = ADDRESS, ...games }: Partial<GameApi> & { address?: string } = {},
+  ) {
+    const getMap = vi.fn<OnlineApi['getMap']>().mockResolvedValue(volcanoes);
+    const api = fakeOnline({ getProfile: async () => PLAYER, getMap, ...online });
+    return { getMap, ...renderPlay({ listMaps: async () => onlineMaps, ...games }, api, address) };
+  }
+
+  it('shows it first and chosen, with its maker, and starts it', async () => {
+    const { api, getMap, user } = renderSent();
+
+    const first = await screen.findByTestId('map-card-k7m2p9qx');
+    expect(getMap).toHaveBeenCalledExactlyOnceWith('k7m2p9qx');
+    expect(first).toHaveAttribute('aria-pressed', 'true');
+    expect(first).toHaveTextContent('by Kererū');
+    expect(await screen.findByTestId('map-card-auckland')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getAllByTestId(/^map-card-/)[0]).toBe(first);
+
+    await user.click(screen.getByTestId('start-game'));
+    expect(api.startGame).toHaveBeenCalledWith('k7m2p9qx', DEFAULT_SETTINGS, undefined);
+  });
+
+  it('offers Suburb Streak on it', async () => {
+    renderSent();
+
+    expect(
+      await screen.findByRole('link', { name: 'Play Suburb Streak on this map' }),
+    ).toHaveAttribute('href', '/streak?map=k7m2p9qx');
+  });
+
+  it('challenges a friend to it', async () => {
+    const createChallenge = vi.fn<OnlineApi['createChallenge']>(() => new Promise(() => {}));
+    const { user } = renderSent({ createChallenge });
+
+    await screen.findByTestId('map-card-k7m2p9qx');
+    await user.click(screen.getByTestId('challenge-create'));
+
+    expect(createChallenge).toHaveBeenCalledWith('k7m2p9qx', DEFAULT_SETTINGS);
+  });
+
+  it('takes a community map from the router state too', async () => {
+    const { router } = renderSent({}, { address: '/' });
+    await act(() => router.navigate('/play', { state: { mapSlug: 'k7m2p9qx' } }));
+
+    expect(await screen.findByTestId('map-card-k7m2p9qx')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('chooses an official map named in the address, and asks the server for none', async () => {
+    const { getMap } = renderSent({}, { address: '/play?map=west' });
+
+    expect(await screen.findByTestId('map-card-west')).toHaveAttribute('aria-pressed', 'true');
+    expect(getMap).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing else while it loads', async () => {
+    const map = deferred<typeof volcanoes>();
+    renderSent({ getMap: () => map.promise });
+
+    await screen.findByTestId('map-card-auckland');
+    expect(screen.getByTestId('start-game')).toBeDisabled();
+    expect(card('auckland')).toHaveAttribute('aria-pressed', 'false');
+
+    await act(async () => map.resolve(volcanoes));
+    expect(screen.getByTestId('start-game')).toBeEnabled();
+  });
+
+  it.each([
+    ['unknown', () => Promise.reject(new GameError('unknown_map'))],
+    ['not playable', async () => ({ ...volcanoes, online: false })],
+  ])('says when it has gone (%s), and keeps the official maps', async (_how, getMap) => {
+    renderSent({ getMap });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('That map can’t be played any more.');
+    expect(await screen.findByTestId('map-card-auckland')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByTestId(/^map-card-/)).toHaveLength(8);
+    expect(screen.queryByRole('link', { name: /Suburb Streak/ })).not.toBeInTheDocument();
+  });
+
+  it('says when it doesn’t load, and loads it on a retry with the focus on the heading', async () => {
+    const getMap = vi
+      .fn<OnlineApi['getMap']>()
+      .mockRejectedValueOnce(new GameError('server_unavailable'))
+      .mockResolvedValue(volcanoes);
+    const { user } = renderSent({ getMap });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('That map didn’t load.');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByTestId('map-card-k7m2p9qx')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  });
+
+  it('asks a server from before community maps for none', async () => {
+    const { getMap } = renderSent({ getProfile: async () => ({ nickname: 'Tūī' }) as Profile });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('That map didn’t load.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(getMap).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['rate_limited', 'That’s a lot of games for one day. Try again tomorrow.'],
+    ['server_full', 'The game server is full right now. Try an official map.'],
+    ['unknown_map', 'That map can’t be played any more. Choose another one.'],
+  ] as const)('says why it did not start: %s', async (code, message) => {
+    const { user } = renderSent({}, { startGame: () => Promise.reject(new GameError(code)) });
+    await screen.findByTestId('map-card-k7m2p9qx');
+
+    await user.click(screen.getByTestId('start-game'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
   });
 });
