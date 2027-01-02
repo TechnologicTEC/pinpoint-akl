@@ -62,13 +62,20 @@ const MAP_DEFINITIONS: readonly MapDefinition[] = [
       'The villages and beach roads of Waiheke Island, from Oneroa along to Onetangi and Rocky Bay.',
     bounds: { south: -36.85, west: 174.98, north: -36.75, east: 175.2 },
   },
+  {
+    slug: 'north',
+    name: 'Hibiscus Coast and North',
+    description:
+      'North of Long Bay: Orewa, Silverdale and the Whangaparāoa Peninsula, and inland through Dairy Flat and Wainui to Kaukapakapa.',
+    bounds: { south: -36.68, west: 174.45, north: -36.55, east: 174.86 },
+  },
 ];
 
 function seedsInside(bounds: Bounds): SeedLocation[] {
   return SEED_LOCATIONS.filter((seed) => boundsContains(bounds, seed));
 }
 
-/** The eight official maps. Scale and location count are worked out when the module loads. */
+/** The nine official maps. Scale and location count are worked out when the module loads. */
 export const OFFICIAL_MAPS: readonly MapInfo[] = MAP_DEFINITIONS.map((definition) => ({
   ...definition,
   scaleM: boundsDiagonalM(definition.bounds),

@@ -117,7 +117,7 @@ const map = (
   locationCount,
 });
 
-/** The eight official maps, with distinct counts so a test can tell the cards apart. */
+/** The nine official maps, with distinct counts so a test can tell the cards apart. */
 export const TEST_MAPS: MapInfo[] = [
   map(
     'auckland',
@@ -156,5 +156,12 @@ export const TEST_MAPS: MapInfo[] = [
     'Island roads and vineyards.',
     [-36.85, 174.98, -36.75, 175.2],
     9,
+  ),
+  map(
+    'north',
+    'Hibiscus Coast and North',
+    'Bays and back roads past Long Bay.',
+    [-36.68, 174.45, -36.55, 174.86],
+    17,
   ),
 ];

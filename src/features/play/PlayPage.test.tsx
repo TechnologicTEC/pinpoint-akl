@@ -111,7 +111,7 @@ describe('PlayPage', () => {
     await screen.findByTestId('map-card-auckland');
 
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    expect(screen.getAllByTestId(/^map-card-/)).toHaveLength(8);
+    expect(screen.getAllByTestId(/^map-card-/)).toHaveLength(9);
     for (const map of TEST_MAPS) {
       const mapCard = within(card(map.slug));
       expect(mapCard.getByText(map.name)).toBeInTheDocument();
@@ -395,7 +395,7 @@ describe('PlayPage', () => {
     renderPlay({ listMaps: async () => mixedMaps }, fakeOnline({ getProfile }));
     await screen.findByTestId('map-card-auckland');
 
-    await waitFor(() => expect(screen.getAllByText(LOCAL_NOTE)).toHaveLength(6));
+    await waitFor(() => expect(screen.getAllByText(LOCAL_NOTE)).toHaveLength(7));
     for (const map of mixedMaps) {
       const note = within(card(map.slug)).queryByText(LOCAL_NOTE);
       if (map.online) expect(note).not.toBeInTheDocument();
@@ -576,7 +576,7 @@ describe('PlayPage, sent with a community map', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('That map can’t be played any more.');
     expect(await screen.findByTestId('map-card-auckland')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getAllByTestId(/^map-card-/)).toHaveLength(8);
+    expect(screen.getAllByTestId(/^map-card-/)).toHaveLength(9);
     expect(screen.queryByRole('link', { name: /Suburb Streak/ })).not.toBeInTheDocument();
   });
 
