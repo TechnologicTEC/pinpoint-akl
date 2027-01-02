@@ -226,6 +226,19 @@ describe('LobbyView: Start while the match is being made', () => {
     await user.click(start);
     expect(start).not.toHaveAttribute('aria-busy');
   });
+
+  it('says that a press would be ignored while something else is under way', () => {
+    const { show } = renderLobby();
+    const start = screen.getByTestId('lobby-start');
+    expect(start).not.toHaveAttribute('aria-disabled');
+
+    show({ busy: true });
+    expect(start).toHaveAttribute('aria-disabled', 'true');
+    expect(start).toBeEnabled(); // it keeps the focus if it has it
+
+    show({ busy: false });
+    expect(start).not.toHaveAttribute('aria-disabled');
+  });
 });
 
 describe('LobbyView: inviting friends', () => {

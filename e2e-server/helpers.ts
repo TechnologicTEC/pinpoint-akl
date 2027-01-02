@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { admin } from '../server-tests/helpers';
 import { getMap } from '../src/data/maps';
-import type { LatLng, PanoTarget } from '../src/lib/types';
+import type { Bounds, LatLng, PanoTarget } from '../src/lib/types';
 import { latLngToFraction } from '../src/map/project';
 
 export const ROUNDS = 5;
@@ -69,21 +69,22 @@ export async function answer(page: Page): Promise<LatLng> {
   return { lat, lng };
 }
 
-/**
- * Puts the pin on `place` of the map the game is on. A pixel of the All Auckland map is about 100 m,
- * and a browser rounds a click to whole pixels, so after a real click the pin is moved to the exact
- * spot by a made-up one.
- */
-export async function placePin(page: Page, place: LatLng, mapSlug = 'auckland') {
-  const touch = test.info().project.use.hasTouch;
-  const map = page.getByTestId('mock-map');
-  if (touch) await page.getByRole('button', { name: 'Open map' }).tap();
-  else await map.hover(); // the map grows under the pointer
-  await map.click({ trial: true }); // waits for it to stop moving
-  if (touch) await map.tap();
-  else await map.click();
-  await expect(page.getByTestId('guess-pin')).toBeVisible();
+/** What a map shows. The server works it out for a community map, from its places. */
+async function boundsOf(mapSlug: string): Promise<Bounds> {
+  const official = getMap(mapSlug);
+  if (official) return official.bounds;
+  const { rows } = await admin.query<Bounds>(
+    'select south, west, north, east from app.maps where slug = $1',
+    [mapSlug],
+  );
+  return rows[0];
+}
 
+/**
+ * Clicks the exact spot of `place` on a sample map that shows `bounds`. A pixel of the All Auckland map
+ * is about 100 m, and a browser rounds a real click to whole pixels, so this one is made up.
+ */
+export async function clickPlace(map: Locator, bounds: Bounds, place: LatLng) {
   await map.evaluate(
     (element, { x, y }) => {
       const box = element.getBoundingClientRect();
@@ -94,8 +95,22 @@ export async function placePin(page: Page, place: LatLng, mapSlug = 'auckland') 
       });
       element.dispatchEvent(click);
     },
-    latLngToFraction(getMap(mapSlug)!.bounds, place),
+    latLngToFraction(bounds, place),
   );
+}
+
+/** Puts the pin on `place` of the map the game is on: a real click, and then one on the exact spot. */
+export async function placePin(page: Page, place: LatLng, mapSlug = 'auckland') {
+  const touch = test.info().project.use.hasTouch;
+  const map = page.getByTestId('mock-map');
+  if (touch) await page.getByRole('button', { name: 'Open map' }).tap();
+  else await map.hover(); // the map grows under the pointer
+  await map.click({ trial: true }); // waits for it to stop moving
+  if (touch) await map.tap();
+  else await map.click();
+  await expect(page.getByTestId('guess-pin')).toBeVisible();
+
+  await clickPlace(map, await boundsOf(mapSlug), place);
 }
 
 /**
@@ -144,11 +159,15 @@ export async function nameInLobby(page: Page): Promise<string> {
   return (await me.locator('.font-extrabold').textContent())!;
 }
 
-/** Changes one of the lobby's settings, and waits for the server to have taken it. */
+/**
+ * Changes one of the lobby's settings, and waits for the server to have taken it and for the lobby to
+ * be ready for the next thing: it does one at a time, and ignores a press of Start until then.
+ */
 export async function chooseSetting(page: Page, setting: string, choice: string) {
   const saved = page.waitForResponse(/\/rpc\/update_lobby$/);
   await page.getByLabel(setting, { exact: true }).selectOption(choice);
   expect((await saved).ok()).toBe(true);
+  await expect(page.getByTestId('lobby-start')).not.toHaveAttribute('aria-disabled');
 }
 
 /** A player's row in the results of a round. */
