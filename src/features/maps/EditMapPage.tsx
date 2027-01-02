@@ -17,7 +17,7 @@ type Draft = ReturnType<typeof useMapDraft>;
 function NoticeLine({ notice, className }: { notice: Notice; className?: string }) {
   return (
     <>
-      <p role="status" className={cx('empty:hidden', className)}>
+      <p role="status" className={cx('empty:m-0', className)}>
         {notice?.kind === 'status' && notice.text}
       </p>
       {notice?.kind === 'problem' && <Alert className={className}>{notice.text}</Alert>}

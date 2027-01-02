@@ -107,6 +107,21 @@ describe('EditMapPage, adding places', () => {
     expect(document.body).not.toHaveTextContent('pano-9');
   });
 
+  it('keeps its status lines in the page while they are empty, so that the first words are read out', async () => {
+    street.verify.mockReturnValue(deferred<string | null>().promise);
+    await open();
+    const lines = screen.getAllByRole('status').filter((line) => !line.textContent);
+    expect(lines).toHaveLength(2); // one under the map, one in the settings
+    // A line that is not rendered is no live region: an empty one only gives up its margin.
+    for (const line of lines) {
+      expect(line).toHaveClass('empty:m-0');
+      expect(line).not.toHaveClass('empty:hidden');
+    }
+
+    clickMap(0.3, 0.6);
+    expect(await screen.findByText('Checking for Street View…')).toBe(lines[0]);
+  });
+
   it('two quick clicks make one check', async () => {
     street.verify.mockReturnValue(new Promise(() => {}));
     await open();
