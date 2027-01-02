@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
+import { config, mayFillPool } from '../../app/config';
 import type { OnlineApi } from '../../lib/onlineTypes';
 import { GameError } from '../../lib/types';
 import { RequireOnline } from '../../online/RequireOnline';
@@ -13,6 +14,7 @@ import {
   type TextProblem,
 } from './mapText';
 import { MapTextFields } from './MapTextFields';
+import { NoRealChecks } from './NoRealChecks';
 
 function failureText(error: unknown): string {
   if (error instanceof GameError && error.code === 'rate_limited') {
@@ -88,14 +90,21 @@ function NewMapForm({ api }: { api: OnlineApi }) {
 }
 
 export function NewMapPage() {
+  // A map made where its places can't be checked could be neither edited nor deleted.
+  const mayFill = mayFillPool(config);
+
   return (
     <div className="shell pt-8 pb-16 sm:pt-12">
       <h1>New map</h1>
-      <p className="mt-3 max-w-[46ch] text-lg text-ink-muted">
-        Give your map a name, then pick its places. Nobody else sees it until you publish it.
-      </p>
-      <div className="mt-8">
-        <RequireOnline phase4>{(api) => <NewMapForm api={api} />}</RequireOnline>
+      {mayFill && (
+        <p className="mt-3 max-w-[46ch] text-lg text-ink-muted">
+          Give your map a name, then pick its places. Nobody else sees it until you publish it.
+        </p>
+      )}
+      <div className={mayFill ? 'mt-8' : 'mt-3'}>
+        <RequireOnline phase4>
+          {(api) => (mayFill ? <NewMapForm api={api} /> : <NoRealChecks />)}
+        </RequireOnline>
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ import { PanoView } from '../../pano';
 import { Alert, Button, Card, CopyLinkField, cx, LoadFailed } from '../../ui';
 import { mapLink, publishBlocker } from './mapText';
 import { MapTextFields } from './MapTextFields';
+import { NoRealChecks } from './NoRealChecks';
 import { PlaceList } from './PlaceList';
 import { EDITOR_BOUNDS, useMapDraft, type Notice } from './useMapDraft';
 
@@ -280,21 +281,6 @@ function MapEditor({ api, slug }: { api: OnlineApi; slug: string }) {
         </div>
       </div>
     </>
-  );
-}
-
-/** With sample views the checks are made up, and would fill a real map with streets that are not there. */
-function NoRealChecks() {
-  return (
-    <Alert className="max-w-xl">
-      <p>
-        Maps can’t be edited on sample views. This copy of the site has no Google key, so it can’t
-        check real places.
-      </p>
-      <Link to="/maps" className="inline-flex min-h-11 items-center font-bold">
-        See the maps
-      </Link>
-    </Alert>
   );
 }
 

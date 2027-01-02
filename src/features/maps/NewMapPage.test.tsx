@@ -1,13 +1,23 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CommunityMap, OnlineApi } from '../../lib/onlineTypes';
 import { GameError } from '../../lib/types';
 import { OnlineProvider } from '../../online/OnlineProvider';
 import { deferred, fakeOnline } from '../../test/helpers';
 import { NewMapPage } from './NewMapPage';
 import { draftMap, PLAYER } from './testMaps';
+
+const config = vi.hoisted(() => ({ mapsProvider: 'mock', supabaseUrl: '' }));
+vi.mock('../../app/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../app/config')>()),
+  config,
+}));
+
+beforeEach(() => {
+  Object.assign(config, { mapsProvider: 'mock', supabaseUrl: 'http://127.0.0.1:54321' });
+});
 
 function renderNew(createMap: OnlineApi['createMap'] = async () => draftMap()) {
   const create = vi.fn(createMap);
@@ -39,6 +49,20 @@ describe('NewMapPage', () => {
     );
     expect(screen.getByRole('heading', { level: 1, name: 'New map' })).toBeInTheDocument();
     expect(screen.getByTestId('online-required')).toBeInTheDocument();
+  });
+
+  it('offers no form on a deploy on sample views, which could not fill the map', async () => {
+    config.supabaseUrl = 'https://abc.supabase.co';
+    const { create } = renderNew();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Maps can’t be edited on sample views.',
+    );
+    expect(screen.getByRole('link', { name: 'See the maps' })).toHaveAttribute('href', '/maps');
+    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create map' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Give your map a name/)).not.toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('makes one map from the name and description, and opens its editor', async () => {
