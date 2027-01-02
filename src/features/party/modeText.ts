@@ -21,11 +21,12 @@ export const MODE_RULES: Record<PartyMode, string> = {
     'The lower score in a round costs that team health, the first guess puts everyone else on a ' +
     'short countdown, and later rounds hit harder.',
   last_standing:
-    'Each round the lowest scorer is out, or the lowest two while more than six remain. ' +
-    'The last player in wins.',
+    'Each round the lowest scorer is out, or the lowest two while more than six remain, and ' +
+    'a level score goes against the later guess. The last player in wins.',
   survival:
     'You have three lives, and a pin outside the right suburb, or no pin at all, costs one. ' +
-    'From round 6 the farthest pin costs a life too, and the last player in wins.',
+    'From round 6 the farthest pin costs a life too, the closest pin survives a round that would ' +
+    'put everyone out, and the last player in wins.',
 };
 
 /** Why the host cannot start a match with the players there are, or null when they can. */
@@ -55,6 +56,18 @@ const ERRORS: Partial<Record<GameErrorCode | 'unexpected', string>> = {
   lobby_full: 'That party is full.',
   no_locations: 'That map isn’t ready for online play yet.',
   rate_limited: 'Slow down a moment.',
+  server_full:
+    'The game server is full just now, so nothing new can be started or added. Try again later.',
+  unknown_player: 'That player can’t be found.',
+  too_many_friends: 'The most friends a player can have is 100.',
+  invalid_name:
+    'That name or description can’t be used. ' +
+    'Names have 3 to 40 letters, numbers, spaces and simple punctuation.',
+  invalid_place: 'That spot can’t be used. Pick one inside Auckland.',
+  place_too_close: 'That’s within 30 m of another place on this map.',
+  map_full: 'This map is full: 500 places is the most it can hold.',
+  not_enough_places: 'A map needs five working places before it can be published.',
+  map_published: 'Take the map off the list before you change it.',
   server_unavailable: 'The game server can’t be reached. Check your connection.',
 };
 

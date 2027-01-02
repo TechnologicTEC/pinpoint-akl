@@ -3,7 +3,7 @@ import { snakeize } from './camelize';
 import type { RpcClient } from './client';
 import type { LobbyChannels } from './realtime';
 
-/** Lobbies and matches: one function on the server for each method, and a channel to listen on. */
+/** Lobbies and matches: one function on the server for each method, and channels to listen on. */
 export function createPartyApi(client: RpcClient, channels: LobbyChannels): PartyApi {
   return {
     createLobby: (mode, mapSlug, settings) =>
@@ -37,11 +37,13 @@ export function createPartyApi(client: RpcClient, channels: LobbyChannels): Part
     tick: (matchId) => client.rpc('match_tick', { p_match_id: matchId }),
     reportBad: (matchId, roundNo) =>
       client.rpc('match_report_bad', { p_match_id: matchId, p_round_no: roundNo }),
+    reportDown: (matchId) => client.rpc('match_report_down', { p_match_id: matchId }),
     rematch: (lobbyId) => client.rpc('rematch', { p_lobby_id: lobbyId }),
     claimHost: (lobbyId) => client.rpc('claim_host', { p_lobby_id: lobbyId }),
     react: async (lobbyId, kind) => {
       await client.rpc('send_reaction', { p_lobby_id: lobbyId, p_kind: kind });
     },
     subscribe: (lobbyId, handlers) => channels.open(lobbyId, () => channels.playerId(), handlers),
+    subscribePlayer: (handlers) => channels.openPlayer(() => channels.playerId(), handlers),
   };
 }

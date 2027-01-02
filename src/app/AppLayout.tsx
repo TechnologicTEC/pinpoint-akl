@@ -9,6 +9,9 @@ const PAGES = [
   { to: '/daily', label: 'Daily' },
   { to: '/streak', label: 'Streak' },
   { to: '/party', label: 'Party' },
+  { to: '/ranked', label: 'Ranked' },
+  { to: '/maps', label: 'Maps' },
+  { to: '/explore', label: 'Explore' },
   { to: '/leaderboards', label: 'Leaderboards' },
 ];
 
@@ -16,7 +19,7 @@ const NAV_LINK =
   'inline-flex min-h-11 items-center rounded-sm px-1 font-bold text-ink no-underline ' +
   'decoration-selected decoration-2 underline-offset-8 hover:underline aria-[current=page]:underline';
 
-/** The links across the header or, below 640 px, in a menu that drops from it. */
+/** The links across the header or, below 1,024 px, in a menu that drops from it. */
 function MainNav() {
   const online = useOnline();
   const { key } = useLocation();
@@ -46,7 +49,7 @@ function MainNav() {
       <Button
         ref={buttonRef}
         variant="secondary"
-        className="sm:hidden"
+        className="lg:hidden"
         aria-expanded={open}
         aria-controls={linksId}
         onClick={() => setMenu({ open: !open, at: key })}
@@ -57,29 +60,30 @@ function MainNav() {
         id={linksId}
         role="list"
         className={cx(
-          'flex sm:items-center sm:gap-2 md:gap-5',
-          'max-sm:absolute max-sm:inset-x-0 max-sm:top-full max-sm:z-30 max-sm:flex-col',
-          'max-sm:border-y max-sm:border-line max-sm:bg-surface max-sm:px-4 max-sm:py-2 max-sm:shadow-raised',
-          !open && 'max-sm:hidden',
+          'flex lg:items-center lg:gap-2 xl:gap-5',
+          'max-lg:absolute max-lg:inset-x-0 max-lg:top-full max-lg:z-30 max-lg:flex-col',
+          'max-lg:border-y max-lg:border-line max-lg:bg-surface max-lg:py-2 max-lg:shadow-raised',
+          'max-lg:px-[clamp(1rem,4vw,2rem)]', // as the shell has
+          !open && 'max-lg:hidden',
         )}
       >
         {PAGES.map(({ to, label }) => (
           <li key={to}>
-            <NavLink to={to} className={cx(NAV_LINK, 'max-sm:flex')}>
+            <NavLink to={to} className={cx(NAV_LINK, 'max-lg:flex')}>
               {label}
             </NavLink>
           </li>
         ))}
         {online.status === 'online' && (
-          <li className="max-sm:border-t max-sm:border-line">
+          <li className="max-lg:border-t max-lg:border-line">
             {/* `end`: another player's profile is not this page. */}
             <NavLink
               to="/profile"
               end
               data-testid="nav-profile"
-              className={cx(NAV_LINK, 'max-sm:flex')}
+              className={cx(NAV_LINK, 'max-lg:flex')}
             >
-              <span className="truncate sm:max-w-16 md:max-w-28 lg:max-w-none">
+              <span className="truncate lg:max-w-48 xl:max-w-none">
                 {online.profile.nickname}
               </span>
             </NavLink>

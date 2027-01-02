@@ -3,12 +3,18 @@ import { AboutPage } from '../features/about/AboutPage';
 import { PoolPage } from '../features/admin/PoolPage';
 import { ChallengePage } from '../features/challenge/ChallengePage';
 import { DailyPage } from '../features/daily/DailyPage';
+import { ExplorePage } from '../features/explore/ExplorePage';
+import { FriendsPage } from '../features/friends/FriendsPage';
 import { HomePage } from '../features/home/HomePage';
 import { LeaderboardsPage } from '../features/leaderboards/LeaderboardsPage';
+import { EditMapPage } from '../features/maps/EditMapPage';
+import { MapsPage } from '../features/maps/MapsPage';
+import { NewMapPage } from '../features/maps/NewMapPage';
 import { PartyHomePage } from '../features/party/PartyHomePage';
 import { PartyPage } from '../features/party/PartyPage';
 import { PlayPage } from '../features/play/PlayPage';
 import { ProfilePage } from '../features/profile/ProfilePage';
+import { RankedPage } from '../features/ranked/RankedPage';
 import { StreakPage } from '../features/streak/StreakPage';
 import { GameScreen } from '../game/GameScreen';
 import { AppLayout } from './AppLayout';
@@ -28,6 +34,12 @@ const pages: RouteObject[] = [
       { path: '/c/:slug', element: <ChallengePage />, handle: titled('Challenge') },
       { path: '/streak', element: <StreakPage />, handle: titled('Suburb Streak') },
       { path: '/party', element: <PartyHomePage />, handle: titled('Party') },
+      { path: '/ranked', element: <RankedPage />, handle: titled('Ranked duels') },
+      { path: '/maps', element: <MapsPage />, handle: titled('Maps') },
+      { path: '/maps/new', element: <NewMapPage />, handle: titled('New map') },
+      { path: '/maps/:id/edit', element: <EditMapPage />, handle: titled('Edit map') },
+      { path: '/explore', element: <ExplorePage />, handle: titled('Explore') },
+      { path: '/friends', element: <FriendsPage />, handle: titled('Friends') },
       { path: '/leaderboards', element: <LeaderboardsPage />, handle: titled('Leaderboards') },
       { path: '/profile/:id?', element: <ProfilePage />, handle: titled('Profile') },
       { path: '/admin/pool', element: <PoolPage />, handle: titled('Location pool') },

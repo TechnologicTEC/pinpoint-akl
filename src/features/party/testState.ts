@@ -48,6 +48,7 @@ export function partyState({
       status: 'open',
       version: 1,
       hostAway: false,
+      ranked: false,
       ...lobby,
     },
     members,

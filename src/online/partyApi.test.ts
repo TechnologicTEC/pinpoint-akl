@@ -17,12 +17,13 @@ function setup() {
   const stop = vi.fn();
   const channels = {
     open: vi.fn<LobbyChannels['open']>().mockReturnValue(stop),
+    openPlayer: vi.fn<LobbyChannels['openPlayer']>().mockReturnValue(stop),
     playerId: vi.fn<LobbyChannels['playerId']>().mockResolvedValue('p1'),
   };
   return { api: createPartyApi({ rpc: rpc as RpcClient['rpc'] }, channels), rpc, channels, stop };
 }
 
-type RpcMethod = Exclude<keyof PartyApi, 'subscribe'>;
+type RpcMethod = Exclude<keyof PartyApi, 'subscribe' | 'subscribePlayer'>;
 
 // Keyed by method, so that the compiler rejects a table that leaves one out.
 const CONTRACT: {
@@ -51,6 +52,7 @@ const CONTRACT: {
   ],
   tick: [['m1'], 'match_tick', { p_match_id: 'm1' }],
   reportBad: [['m1', 4], 'match_report_bad', { p_match_id: 'm1', p_round_no: 4 }],
+  reportDown: [['m1'], 'match_report_down', { p_match_id: 'm1' }],
   rematch: [['l1'], 'rematch', { p_lobby_id: 'l1' }],
   claimHost: [['l1'], 'claim_host', { p_lobby_id: 'l1' }],
   react: [['l1', 'gg'], 'send_reaction', { p_lobby_id: 'l1', p_kind: 'gg' }],
@@ -77,6 +79,20 @@ describe('createPartyApi', () => {
 
     expect(channels.open).toHaveBeenCalledExactlyOnceWith('l1', expect.any(Function), handlers);
     await expect(channels.open.mock.calls[0][1]()).resolves.toBe('p1');
+    expect(rpc).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+    unsubscribe();
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('subscribePlayer opens the own channel of the player of the session', async () => {
+    const { api, rpc, channels, stop } = setup();
+    const handlers = { onInbox: vi.fn(), onRanked: vi.fn() };
+
+    const unsubscribe = api.subscribePlayer(handlers);
+
+    expect(channels.openPlayer).toHaveBeenCalledExactlyOnceWith(expect.any(Function), handlers);
+    await expect(channels.openPlayer.mock.calls[0][0]()).resolves.toBe('p1');
     expect(rpc).not.toHaveBeenCalled();
     expect(stop).not.toHaveBeenCalled();
     unsubscribe();
