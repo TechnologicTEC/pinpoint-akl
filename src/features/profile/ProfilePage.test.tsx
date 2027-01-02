@@ -5,8 +5,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { AppLayout } from '../../app/AppLayout';
 import type { OnlineApi, Profile } from '../../lib/onlineTypes';
 import { GameError } from '../../lib/types';
-import { OnlineProvider } from '../../online/OnlineProvider';
-import { fakeOnline } from '../../test/helpers';
+import { AccountProvider, type AccountApi } from '../../online/account';
+import { OnlineProvider, useOnline } from '../../online/OnlineProvider';
+import { PartyProvider } from '../../party/context';
+import { fakeOnline, fakeParty } from '../../test/helpers';
 import { ProfilePage } from './ProfilePage';
 
 const profile = (overrides: Partial<Profile> = {}): Profile => ({
@@ -35,6 +37,17 @@ const profile = (overrides: Partial<Profile> = {}): Profile => ({
 
 const other = profile({ id: 'them', nickname: 'Kākā', isMe: false });
 
+// What a server of Phase 4 says besides.
+const ranked = {
+  rating: 1124,
+  division: 'gold',
+  medals: { gold: 2, silver: 1, bronze: 14 },
+  friendship: null,
+  isGuest: true,
+  friends: 3,
+  friendRequests: 0,
+} satisfies Partial<Profile>;
+
 /** A server with the caller and one other player. */
 function server(overrides: Partial<OnlineApi> = {}) {
   return fakeOnline({
@@ -44,21 +57,36 @@ function server(overrides: Partial<OnlineApi> = {}) {
       return Promise.reject(new GameError('not_allowed'));
     },
     myGames: () => Promise.resolve([]),
+    getInbox: () => Promise.resolve({ requests: 0, invites: [] }),
     ...overrides,
   });
 }
 
-function renderAt(path: string, api: OnlineApi | null = server()) {
+/** Fetches the caller's profile again, as the site does when a new guest takes their place. */
+function Refresh() {
+  return <button onClick={useOnline().refreshProfile}>Refresh</button>;
+}
+
+function renderAt(
+  path: string,
+  api: OnlineApi | null = server(),
+  account: AccountApi | null = null,
+) {
   render(
     <OnlineProvider api={api}>
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route element={<AppLayout />}>
-            <Route path="/profile/:id?" element={<ProfilePage />} />
-          </Route>
-        </Routes>
-        <Link to="/profile/them">To the other player</Link>
-      </MemoryRouter>
+      <AccountProvider api={account}>
+        <PartyProvider api={fakeParty()}>
+          <MemoryRouter initialEntries={[path]}>
+            <Routes>
+              <Route element={<AppLayout />}>
+                <Route path="/profile/:id?" element={<ProfilePage />} />
+              </Route>
+            </Routes>
+            <Link to="/profile/them">To the other player</Link>
+            <Refresh />
+          </MemoryRouter>
+        </PartyProvider>
+      </AccountProvider>
     </OnlineProvider>,
   );
   return userEvent.setup();
@@ -151,6 +179,89 @@ describe('ProfilePage', () => {
     expect(screen.queryByText(/lives in this browser/)).not.toBeInTheDocument();
     expect(screen.queryByTestId('game-list')).not.toBeInTheDocument();
     expect(myGames).not.toHaveBeenCalled();
+  });
+
+  it('shows the rating, the division and the medals', async () => {
+    renderAt('/profile', server({ getProfile: () => Promise.resolve(profile(ranked)) }));
+    await nickname('Tūī');
+
+    expect(stat('Rating')).toHaveTextContent('1,124');
+    expect(stat('Division')).toHaveTextContent('Gold');
+    const medals = screen.getByRole('list', { name: 'Suburb medals' });
+    expect(within(medals).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      '2 gold',
+      '1 silver',
+      '14 bronze',
+    ]);
+    expect(screen.getByRole('link', { name: 'See your suburb map' })).toHaveAttribute(
+      'href',
+      '/explore',
+    );
+  });
+
+  it('leads the caller to their friends, and another player’s page to neither', async () => {
+    const getProfile: OnlineApi['getProfile'] = (id) =>
+      Promise.resolve(
+        id ? { ...other, ...ranked, friendship: 'none', friends: null } : profile(ranked),
+      );
+    const user = renderAt('/profile', server({ getProfile }));
+    await nickname('Tūī');
+    expect(screen.getByRole('link', { name: 'Your friends (3)' })).toHaveAttribute(
+      'href',
+      '/friends',
+    );
+    expect(screen.queryByTestId('friend-add')).not.toBeInTheDocument();
+    expect(screen.getByTestId('account-card')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('link', { name: 'To the other player' }));
+    await nickname('Kākā');
+
+    expect(screen.getByTestId('friend-add')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Your friends/ })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('account-card')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'See your own medals' })).toHaveAttribute(
+      'href',
+      '/explore',
+    );
+  });
+
+  it('shows none of these when the server says nothing of them', async () => {
+    renderAt('/profile');
+    await nickname('Tūī');
+
+    expect(screen.queryByText('Rating')).not.toBeInTheDocument();
+    expect(screen.queryByText('Division')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Suburb medals' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Your friends/ })).not.toBeInTheDocument();
+  });
+
+  it('offers a guest to keep their progress with Google', async () => {
+    const account: AccountApi = {
+      googleReady: () => Promise.resolve(true),
+      keepProgress: vi.fn<AccountApi['keepProgress']>().mockResolvedValue(),
+      switchAccount: vi.fn<AccountApi['switchAccount']>(),
+      signOut: vi.fn<AccountApi['signOut']>(),
+      takeOutcome: () => Promise.resolve(null),
+    };
+    const api = server({ getProfile: () => Promise.resolve(profile(ranked)) });
+    const user = renderAt('/profile', api, account);
+
+    await user.click(await screen.findByTestId('account-keep'));
+
+    expect(account.keepProgress).toHaveBeenCalledOnce();
+  });
+
+  it('starts again when the player has become a new guest', async () => {
+    let me = profile();
+    const api = server({ getProfile: () => Promise.resolve(me) });
+    const user = renderAt('/profile', api);
+    await nickname('Tūī');
+
+    me = profile({ id: 'guest', nickname: 'Ruru' });
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    expect(await nickname('Ruru')).toBeInTheDocument();
+    expect(screen.getByTestId('nickname-input')).toHaveValue('Ruru');
   });
 
   it('starts again when another address is opened', async () => {

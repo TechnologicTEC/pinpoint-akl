@@ -228,6 +228,49 @@ describe('createRpcClient', () => {
       expect(signInAnonymously).toHaveBeenCalledTimes(2);
     });
 
+    it('says so when a new guest takes the rejected player’s place, once', async () => {
+      const { supabase, rpc } = fakeSupabase();
+      const onNewPlayer = vi.fn();
+      const client = createRpcClient(supabase, { onNewPlayer });
+      await client.rpc('ping');
+      expect(onNewPlayer).not.toHaveBeenCalled(); // the first guest takes nobody’s place
+      rpc
+        .mockResolvedValueOnce({ data: null, error: DENIED })
+        .mockResolvedValueOnce({ data: null, error: DENIED });
+
+      await Promise.all([client.rpc('a'), client.rpc('b')]);
+      await client.rpc('c');
+
+      expect(onNewPlayer).toHaveBeenCalledOnce();
+    });
+
+    it('says so too when the new guest could only be signed in by a later call', async () => {
+      const { supabase, signInAnonymously, rpc } = fakeSupabase();
+      const onNewPlayer = vi.fn();
+      const client = createRpcClient(supabase, { onNewPlayer });
+      await client.rpc('ping');
+      rpc.mockResolvedValueOnce({ data: null, error: DENIED });
+      signInAnonymously.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await expectGameError(client.rpc('a'), 'server_unavailable');
+      expect(onNewPlayer).not.toHaveBeenCalled();
+
+      await client.rpc('b');
+
+      expect(onNewPlayer).toHaveBeenCalledOnce();
+    });
+
+    it('says nothing when the player’s own session is good after all', async () => {
+      const { supabase, getSession, rpc } = fakeSupabase();
+      getSession.mockResolvedValue({ data: { session: {} } });
+      const onNewPlayer = vi.fn();
+      const client = createRpcClient(supabase, { onNewPlayer });
+      rpc.mockResolvedValueOnce({ data: null, error: DENIED });
+
+      await client.rpc('a');
+
+      expect(onNewPlayer).not.toHaveBeenCalled();
+    });
+
     it('repeats it only once', async () => {
       const { supabase, rpc } = fakeSupabase();
       rpc.mockResolvedValue({ data: null, error: DENIED });
@@ -238,10 +281,33 @@ describe('createRpcClient', () => {
     });
   });
 
+  it('waits for what must come before it looks for a session, and signs in no guest', async () => {
+    const { supabase, getSession, signInAnonymously, rpc } = fakeSupabase();
+    const before = deferred<void>();
+    const client = createRpcClient(supabase, { before: before.promise });
+    const call = client.rpc('ping');
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(getSession).not.toHaveBeenCalled();
+
+    getSession.mockResolvedValue({ data: { session: {} } });
+    before.resolve();
+    await call;
+
+    expect(signInAnonymously).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledOnce();
+  });
+
+  it('goes on as usual when what came before it failed', async () => {
+    const { supabase } = fakeSupabase();
+    const client = createRpcClient(supabase, { before: Promise.reject(new Error('no')) });
+
+    await expect(client.rpc('ping')).resolves.toBe(true);
+  });
+
   it('says when the server has answered, and not when it has failed', async () => {
     const { supabase, rpc } = fakeSupabase();
     const onAnswer = vi.fn();
-    const client = createRpcClient(supabase, onAnswer);
+    const client = createRpcClient(supabase, { onAnswer });
     rpc.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     await expectGameError(client.rpc('ping'), 'server_unavailable');
     expect(onAnswer).not.toHaveBeenCalled();
@@ -281,12 +347,39 @@ describe('createSupabase', () => {
         'https://example.test',
         'key',
         {
-          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+          auth: {
+            persistSession: true,
+            autoRefreshToken: true,
+            detectSessionInUrl: false,
+            flowType: 'pkce',
+          },
           global: { fetch: expect.any(Function) },
         },
       ],
     ]);
     expect(rpc).toHaveBeenCalledWith('ping', { a: 1 });
+  });
+
+  it('passes the trips to Google on to that client', async () => {
+    const auth = {
+      linkIdentity: vi.fn().mockResolvedValue({ error: null }),
+      signInWithOAuth: vi.fn().mockResolvedValue({ error: null }),
+      exchangeCodeForSession: vi.fn().mockResolvedValue({ error: null }),
+      signOut: vi.fn().mockResolvedValue({ error: null }),
+    };
+    createClient.mockReturnValue({ auth });
+    const supabase = createSupabase('https://example.test', 'key');
+    const google = { provider: 'google', options: { redirectTo: 'https://a.test/' } } as const;
+
+    await supabase.auth.linkIdentity(google);
+    await supabase.auth.signInWithOAuth(google);
+    await supabase.auth.exchangeCodeForSession('abc');
+    await supabase.auth.signOut({ scope: 'local' });
+
+    expect(auth.linkIdentity).toHaveBeenCalledWith(google);
+    expect(auth.signInWithOAuth).toHaveBeenCalledWith(google);
+    expect(auth.exchangeCodeForSession).toHaveBeenCalledWith('abc');
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
   });
 
   it('gives the lobby channels the same client as the calls', async () => {

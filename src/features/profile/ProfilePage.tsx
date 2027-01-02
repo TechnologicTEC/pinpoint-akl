@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { formatScore } from '../../lib/format';
-import type { OnlineApi, Profile } from '../../lib/onlineTypes';
+import type { Division, OnlineApi, Profile } from '../../lib/onlineTypes';
 import { GameError } from '../../lib/types';
 import { useOnline } from '../../online/OnlineProvider';
 import { RequireOnline } from '../../online/RequireOnline';
 import { Alert, Button, Card, cx } from '../../ui';
+import { FriendButton } from '../friends/FriendButton';
+import { AccountCard } from './AccountCard';
 import { BadgeGrid } from './BadgeGrid';
 import { GameList } from './GameList';
 import { levelProgress } from './level';
@@ -19,6 +21,16 @@ const AVATAR_COLOURS = [
   'bg-ink text-on-selected',
   'bg-surface-raised text-ink',
 ];
+
+const DIVISIONS: Record<Division, string> = {
+  bronze: 'Bronze',
+  silver: 'Silver',
+  gold: 'Gold',
+  platinum: 'Platinum',
+  diamond: 'Diamond',
+};
+
+const MEDALS = ['gold', 'silver', 'bronze'] as const;
 
 const days = (count: number) => `${count} ${count === 1 ? 'day' : 'days'}`;
 
@@ -67,6 +79,8 @@ function Numbers({ profile }: { profile: Profile }) {
     ['Best suburb streak', formatScore(profile.bestStreak)],
     ['Daily streak', days(profile.dailyStreak)],
   ];
+  if (profile.rating !== undefined) numbers.push(['Rating', formatScore(profile.rating)]);
+  if (profile.division) numbers.push(['Division', DIVISIONS[profile.division]]);
   return (
     <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3 lg:grid-cols-5">
       {numbers.map(([label, value]) => (
@@ -77,6 +91,29 @@ function Numbers({ profile }: { profile: Profile }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+/** How many suburbs the player has a medal of each kind in. */
+function Medals({ medals, isMe }: { medals: NonNullable<Profile['medals']>; isMe: boolean }) {
+  return (
+    <>
+      <h2 className="mt-10 mb-4">Suburb medals</h2>
+      <ul role="list" aria-label="Suburb medals" className="flex flex-wrap gap-3">
+        {MEDALS.map((medal) => (
+          <li
+            key={medal}
+            className="min-w-24 rounded-card border border-line bg-surface px-5 py-3 text-ink-muted"
+          >
+            <span className="text-2xl font-black text-ink">{formatScore(medals[medal])}</span> {medal}
+          </li>
+        ))}
+      </ul>
+      {/* The map there is always the caller's own. */}
+      <Link to="/explore" className="mt-2 inline-flex min-h-11 items-center rounded-sm font-bold">
+        {isMe ? 'See your suburb map' : 'See your own medals'}
+      </Link>
+    </>
   );
 }
 
@@ -130,6 +167,15 @@ function PlayerProfile({ api, id }: { api: OnlineApi; id: string | undefined }) 
   return (
     <>
       <Header profile={profile} />
+      <div className="mt-4 empty:hidden">
+        {profile.isMe
+          ? typeof profile.friends === 'number' && (
+              <Link to="/friends" className="inline-flex min-h-11 items-center rounded-sm font-bold">
+                Your friends ({profile.friends})
+              </Link>
+            )
+          : profile.friendship && <FriendButton player={profile} friendship={profile.friendship} />}
+      </div>
       <Numbers profile={profile} />
 
       {profile.isMe && (
@@ -142,12 +188,13 @@ function PlayerProfile({ api, id }: { api: OnlineApi; id: string | undefined }) 
               setProfile(renamed); // the header
             }}
           />
-          <p className="mt-3 max-w-[46ch] text-sm text-ink-muted">
-            You’re playing as a guest, so your progress lives in this browser. Clearing its data
-            starts you afresh.
-          </p>
+          <div className="mt-6">
+            <AccountCard isGuest={profile.isGuest} nickname={profile.nickname} />
+          </div>
         </div>
       )}
+
+      {profile.medals && <Medals medals={profile.medals} isMe={profile.isMe} />}
 
       <h2 className="mt-10 mb-4">Badges</h2>
       <BadgeGrid badges={profile.badges} />
@@ -169,8 +216,8 @@ export function ProfilePage() {
       <h1>Profile</h1>
       <div className="mt-6">
         <RequireOnline>
-          {/* The key starts the page again for each address. */}
-          {(api) => <PlayerProfile key={id ?? ''} api={api} id={id} />}
+          {/* The key starts the page again for each address, and for a new guest. */}
+          {(api, me) => <PlayerProfile key={`${me.id} ${id ?? ''}`} api={api} id={id} />}
         </RequireOnline>
       </div>
     </div>

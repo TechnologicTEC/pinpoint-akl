@@ -37,15 +37,18 @@ const OnlineContext = createContext<Online | null>(null);
 
 /**
  * Finds out whether the server can be reached, by asking it who the player is. After that it hears
- * through `link` when another call finds the server lost, or answering again.
+ * through `link` when another call finds the server lost, or answering again, and through
+ * `watchNewPlayer` when the server has rejected the player's session and made them a new guest.
  */
 export function OnlineProvider({
   api,
   link,
+  watchNewPlayer,
   children,
 }: {
   api: OnlineApi | null;
   link?: ServerLink;
+  watchNewPlayer?: (listener: () => void) => () => void;
   children: ReactNode;
 }) {
   const [connection, setConnection] = useState<Connection>({ status: 'connecting' });
@@ -97,6 +100,7 @@ export function OnlineProvider({
       () => {}, // the profile it has will do
     );
   }, [api, online]);
+  useEffect(() => watchNewPlayer?.(refreshProfile), [watchNewPlayer, refreshProfile]);
 
   const value = useMemo<Online>(() => {
     const actions = { retry, setProfile, refreshProfile };
