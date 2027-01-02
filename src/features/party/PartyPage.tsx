@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, useLocation, useParams } from 'react-router';
+import { pageTitle } from '../../lib/pageTitle';
 import type { GameErrorCode } from '../../lib/types';
 import { useOnline } from '../../online/OnlineProvider';
 import { RequireOnline } from '../../online/RequireOnline';
 import { useLobby } from '../../party/useLobby';
-import { Alert, Button, Wordmark } from '../../ui';
+import { Alert, Button, focusHeading, Wordmark } from '../../ui';
 import { LobbyView } from './LobbyView';
 import { actionErrorText } from './modeText';
 
@@ -15,7 +16,16 @@ const MatchScreen = lazy(() =>
 );
 
 /** The page around the lobby. It is outside the site's layout, so it has a header of its own. */
-function Frame({ children }: { children: ReactNode }) {
+function Frame({
+  title = 'Party',
+  onBuilt,
+  children,
+}: {
+  title?: string;
+  onBuilt: () => void;
+  children: ReactNode;
+}) {
+  useEffect(onBuilt, [onBuilt]);
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="shell flex h-16 shrink-0 items-center">
@@ -27,7 +37,7 @@ function Frame({ children }: { children: ReactNode }) {
         </Link>
       </header>
       <main className="shell flex-1 pt-8 pb-16">
-        <h1>Party</h1>
+        <h1>{title}</h1>
         <div className="mt-6">{children}</div>
       </main>
     </div>
@@ -68,9 +78,14 @@ function JoinFailure({
   );
 }
 
+/** Whether the ranked queue has opened the page, for the match it has just found. */
+const isFoundMatch = (state: unknown) => (state as { found?: unknown } | null)?.found === true;
+
 /** Joins the party and shows its lobby, or its match once there is one. */
-function Party({ code, onRetry }: { code: string; onRetry: () => void }) {
+function Party(props: { code: string; onRetry: () => void; onFrameBuilt: () => void }) {
+  const { code, onRetry, onFrameBuilt } = props;
   const { view, busy, actionError, reactError, actions } = useLobby(code);
+  const found = isFoundMatch(useLocation().state);
   // Fetched on the way into the lobby, to be there when the match starts.
   useEffect(() => {
     loadMatchScreen().catch(() => {}); // it is asked for again when it is needed
@@ -80,6 +95,17 @@ function Party({ code, onRetry }: { code: string; onRetry: () => void }) {
   const inMatch =
     ready !== null && (ready.state.match !== null || ready.state.lobby.status !== 'open');
 
+  // The route's own title is for a party. It is back before the next page gives its own.
+  const isRanked = ready?.state.lobby.ranked === true;
+  useEffect(() => {
+    if (!isRanked) return;
+    const before = document.title;
+    document.title = pageTitle('Ranked duel');
+    return () => {
+      document.title = before;
+    };
+  }, [isRanked]);
+
   // The match screen is made for the first match. After that it stays behind the lobby, with the
   // panorama and the maps in it, which Google would bill again for the next match.
   const [hasPlayed, setHasPlayed] = useState(false);
@@ -88,10 +114,10 @@ function Party({ code, onRetry }: { code: string; onRetry: () => void }) {
   return (
     <>
       {!inMatch && (
-        <Frame>
+        <Frame title={found ? 'Ranked duel' : undefined} onBuilt={onFrameBuilt}>
           {view.status === 'joining' && (
             <p role="status" className="text-ink-muted">
-              Joining the party…
+              {found ? 'Opponent found. Starting your match…' : 'Joining the party…'}
             </p>
           )}
           {view.status === 'failed' && <JoinFailure code={view.code} onRetry={onRetry} />}
@@ -137,12 +163,27 @@ export function PartyPage() {
   const [reached, setReached] = useState(false);
   if (!reached && status === 'online') setReached(true);
 
+  // The focus is on the heading as the page opens. When the frame is built again, after a match or
+  // another try, whatever had the focus has gone, and it starts from the heading again.
+  const hasFrame = useRef(false);
+  const onFrameBuilt = useCallback(() => {
+    if (hasFrame.current) focusHeading();
+    hasFrame.current = true;
+  }, []);
+
   if (!reached) {
     return (
-      <Frame>
+      <Frame onBuilt={onFrameBuilt}>
         <RequireOnline>{() => null}</RequireOnline>
       </Frame>
     );
   }
-  return <Party key={`${code} ${attempt}`} code={code} onRetry={() => setAttempt((n) => n + 1)} />;
+  return (
+    <Party
+      key={`${code} ${attempt}`}
+      code={code}
+      onRetry={() => setAttempt((count) => count + 1)}
+      onFrameBuilt={onFrameBuilt}
+    />
+  );
 }

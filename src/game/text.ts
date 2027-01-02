@@ -1,4 +1,5 @@
 import { formatDistance, formatScore } from '../lib/format';
+import type { Badge } from '../lib/onlineTypes';
 import { MAX_ROUND_SCORE, PERFECT_RADIUS_M } from '../lib/scoring';
 import type { GameHandle, GameMode, GameSummary, GuessResult } from '../lib/types';
 import { bearingDeg, compassPoint } from './bearing';
@@ -47,8 +48,27 @@ export function describeResult(result: GuessResult, timedOut: boolean): string {
   return `${clock}${describePlace(result)}. ${formatPoints(result.score)}.`;
 }
 
-/** The end of the game, for a screen reader: 'Final score: 5,903 out of 25,000.' */
-export function describeFinalScore({ rounds, totalScore }: GameSummary): string {
+/** 'New badge: First game.' for each. */
+export function describeBadges(badges: Badge[]): string[] {
+  return badges.map(({ name }) => `New badge: ${name}.`);
+}
+
+/** 'Medals this game: gold in Ponsonby, bronze in Epsom' */
+export function describeMedals(medals: NonNullable<GameSummary['medals']>): string {
+  const each = medals.map(({ suburbName, medal }) => `${medal} in ${suburbName}`);
+  return `Medals this game: ${each.join(', ')}`;
+}
+
+/**
+ * The end of the game and what it earned, for a screen reader: 'Final score: 5,903 out of 25,000.
+ * New badge: First game. Medals this game: silver in Epsom.'
+ */
+export function describeFinalScore(summary: GameSummary): string {
+  const { rounds, totalScore, newBadges = [], medals = [] } = summary;
   const most = rounds.length * MAX_ROUND_SCORE;
-  return `Final score: ${formatScore(totalScore)} out of ${formatScore(most)}.`;
+  return [
+    `Final score: ${formatScore(totalScore)} out of ${formatScore(most)}.`,
+    ...describeBadges(newBadges),
+    ...(medals.length > 0 ? [`${describeMedals(medals)}.`] : []),
+  ].join(' ');
 }

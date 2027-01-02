@@ -133,7 +133,7 @@ describe('App features', () => {
     window.location.hash = '';
   });
 
-  it('links to Play, Daily, Streak, Party and Leaderboards, in that order', () => {
+  it('has the eight links in order', () => {
     renderAt('#/');
     const links = within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link');
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
@@ -141,6 +141,9 @@ describe('App features', () => {
       ['Daily', '#/daily'],
       ['Streak', '#/streak'],
       ['Party', '#/party'],
+      ['Ranked', '#/ranked'],
+      ['Maps', '#/maps'],
+      ['Explore', '#/explore'],
       ['Leaderboards', '#/leaderboards'],
     ]);
   });
@@ -157,6 +160,18 @@ describe('App features', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Profile' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/profile');
+  });
+
+  // The site goes live before the server's Phase 4 functions: until then a profile has no rating
+  // and no friends. The fake server rejects every other call.
+  it('puts only the nickname after the links for a profile without friends or rating', async () => {
+    renderAt('#/', signedIn());
+    await screen.findByTestId('nav-profile');
+
+    const links = within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link');
+    expect(links).toHaveLength(9);
+    expect(links[8]).toHaveTextContent(/^Tūī$/);
+    expect(screen.queryByTestId('offline-notice')).not.toBeInTheDocument();
   });
 
   it('shows no nickname link and no notice without a server', () => {
@@ -181,20 +196,27 @@ describe('App features', () => {
     ['/c/abcd2345', 'Challenge'],
     ['/streak', 'Suburb Streak'],
     ['/party', 'Party'],
+    ['/ranked', 'Ranked duels'],
+    ['/maps', 'Maps'],
+    ['/maps/new', 'New map'],
+    ['/maps/abcd2345/edit', 'Edit map'],
+    ['/explore', 'Explore'],
+    ['/friends', 'Friends'],
     ['/leaderboards', 'Leaderboards'],
     ['/profile', 'Profile'],
     ['/profile/some-id', 'Profile'],
     ['/admin/pool', 'Location pool'],
-  ])('%s opens a page with its own title', (path, title) => {
+  ])('%s opens a page with its own title', async (path, title) => {
     renderAt(`#${path}`);
-    expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+    // Some pages are fetched when they are first opened.
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
     expect(screen.getByRole('banner')).toBeInTheDocument();
-    expect(document.title).toBe(`${title} | Pinpoint AKL`);
+    await waitFor(() => expect(document.title).toBe(`${title} | Pinpoint AKL`));
   });
 });
 
 // jsdom applies no stylesheet, so a narrow screen is stood for by the class that hides the
-// links below 640 px.
+// links below 1,024 px.
 describe('App menu', () => {
   afterEach(() => {
     window.location.hash = '';
@@ -209,7 +231,7 @@ describe('App menu', () => {
   function expectMenu(open: boolean) {
     const { button, links } = menu();
     expect(button).toHaveAttribute('aria-expanded', String(open));
-    expect(links.classList.contains('max-sm:hidden')).toBe(!open);
+    expect(links.classList.contains('max-lg:hidden')).toBe(!open);
   }
 
   it('opens and closes the links with the menu button', async () => {
@@ -236,6 +258,21 @@ describe('App menu', () => {
 
     expectMenu(false);
     expect(menu().button).toHaveFocus();
+  });
+
+  it('closes when the focus goes on into the page, or back before it', async () => {
+    const user = userEvent.setup();
+    renderAt('#/');
+    await user.click(menu().button);
+    screen.getByRole('link', { name: 'Leaderboards' }).focus();
+    expectMenu(true);
+    await user.tab();
+    expect(screen.getByTestId('play-now')).toHaveFocus();
+    expectMenu(false);
+
+    await user.click(menu().button);
+    await user.tab({ shift: true });
+    expectMenu(false);
   });
 
   it('closes when a page is opened, and stays closed on the way back', async () => {

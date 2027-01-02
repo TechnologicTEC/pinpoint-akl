@@ -1,11 +1,18 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Bounds, GuessMapProps, LatLng, ResultMapProps } from '../lib/types';
+import type {
+  Bounds,
+  EditorMapProps,
+  GuessMapProps,
+  LatLng,
+  MapPlace,
+  ResultMapProps,
+} from '../lib/types';
 import { loadGoogleMaps } from '../pano/googleLoader';
 import { isKeyRejected } from '../pano/lookup';
-import { GoogleGuessMap, GoogleResultMap } from './GoogleMap';
-import { GuessMap, ResultMap } from './index';
+import { GoogleEditorMap, GoogleGuessMap, GoogleResultMap } from './GoogleMap';
+import { EditorMap, GuessMap, ResultMap } from './index';
 
 vi.mock('../app/config', () => ({
   config: { mapsProvider: 'google', googleMapsApiKey: 'test-key' },
@@ -79,6 +86,20 @@ class FakeMarker {
   setPosition = vi.fn((position: LatLng | null) => {
     this.position = position;
   });
+  setOptions = vi.fn((options: google.maps.MarkerOptions) => {
+    Object.assign(this.options, options);
+  });
+  private clicked: (() => void)[] = [];
+
+  addListener(name: string, listener: () => void) {
+    if (name === 'click') this.clicked.push(listener);
+    return { remove: () => {} };
+  }
+
+  // What Google does when the marker is clicked: the map underneath hears nothing of it.
+  click() {
+    this.clicked.forEach((listener) => listener());
+  }
 
   constructor(public options: google.maps.MarkerOptions) {
     this.map = (options.map as FakeMap | null | undefined) ?? null;
@@ -678,5 +699,341 @@ describe('the map selectors with a Google key', () => {
     expect(await screen.findByTestId('google-result-map')).toBeInTheDocument();
     await waitFor(() => expect(shownMarkers()).toHaveLength(1));
     expect(screen.queryByTestId('mock-result-map')).not.toBeInTheDocument();
+  });
+});
+
+const DANGER = '#ff8b98';
+
+function place(id: number, overrides: Partial<MapPlace> = {}): MapPlace {
+  return { id, lat: -36.5 - id / 10_000, lng: 174.5, suburbName: null, stale: false, ...overrides };
+}
+
+function editorProps(overrides: Partial<EditorMapProps> = {}): EditorMapProps {
+  return {
+    bounds,
+    places: [],
+    draft: null,
+    selectedId: null,
+    onPick: vi.fn(),
+    onSelect: vi.fn(),
+    ...overrides,
+  };
+}
+
+async function renderEditorMap(overrides: Partial<EditorMapProps> = {}) {
+  const props = editorProps(overrides);
+  const view = render(<GoogleEditorMap {...props} />);
+  await waitFor(() => expect(FakeMap.instances).toHaveLength(1));
+  return { props, ...view };
+}
+
+function centreButton() {
+  return screen.getByRole('button', { name: 'Put a place at the centre' });
+}
+
+function markerAt({ lat, lng }: LatLng) {
+  const found = shownMarkers().filter(
+    (marker) => marker.position?.lat === lat && marker.position.lng === lng,
+  );
+  expect(found).toHaveLength(1);
+  return found[0];
+}
+
+const iconOf = (marker: FakeMarker) => marker.options.icon as google.maps.Symbol;
+
+// How often a marker has been changed since it was made.
+const changes = (marker: FakeMarker) =>
+  marker.setMap.mock.calls.length +
+  marker.setOptions.mock.calls.length +
+  marker.setPosition.mock.calls.length;
+
+describe('GoogleEditorMap', () => {
+  beforeEach(() => document.documentElement.style.setProperty('--color-danger', DANGER));
+  afterEach(() => document.documentElement.removeAttribute('style'));
+
+  it('is a plain road map that never offers Street View', async () => {
+    const { props, rerender } = await renderEditorMap();
+    rerender(<GoogleEditorMap {...props} places={[place(1)]} disabled />);
+
+    const options = map().currentOptions();
+    expect(options).toMatchObject({
+      mapTypeId: 'roadmap',
+      disableDefaultUI: true,
+      zoomControl: true,
+      streetViewControl: false,
+      clickableIcons: false,
+    });
+    expect(options.streetView).toBeUndefined();
+    expect(screen.getByTestId('google-editor-map')).toContainElement(map().container);
+  });
+
+  it('keeps one map through a change of every prop', async () => {
+    const { props, rerender } = await renderEditorMap();
+    const onPick = vi.fn();
+    const onSelect = vi.fn();
+    rerender(
+      <GoogleEditorMap
+        {...props}
+        bounds={{ ...bounds, east: 176 }}
+        places={[place(1)]}
+        draft={spot}
+        selectedId={1}
+        onPick={onPick}
+        onSelect={onSelect}
+        disabled
+      />,
+    );
+    rerender(
+      <GoogleEditorMap {...props} onPick={onPick} onSelect={onSelect} places={[place(1)]} />,
+    );
+    map().click(spot);
+    markerAt(place(1)).click();
+
+    expect(FakeMap.instances).toHaveLength(1);
+    expect(onPick).toHaveBeenCalledWith(spot);
+    expect(onSelect).toHaveBeenCalledWith(1);
+    expect(props.onPick).not.toHaveBeenCalled();
+    expect(props.onSelect).not.toHaveBeenCalled();
+  });
+
+  it('sets the view from the bounds once, and again only when they change', async () => {
+    const { props, rerender } = await renderEditorMap();
+    rerender(
+      <GoogleEditorMap {...props} bounds={{ ...bounds }} places={[place(1)]} draft={spot} />,
+    );
+    rerender(<GoogleEditorMap {...props} places={[place(1)]} selectedId={1} />);
+    expect(map().fitBounds).toHaveBeenCalledTimes(1);
+    expect(map().fitBounds.mock.calls[0][0]).toEqual(bounds);
+    expect(map().setCenter).not.toHaveBeenCalled();
+
+    const west = { south: -37, west: 174.4, north: -36.8, east: 174.6 };
+    rerender(<GoogleEditorMap {...props} bounds={west} />);
+    expect(map().fitBounds).toHaveBeenCalledTimes(2);
+    expect(map().fitBounds.mock.calls[1][0]).toEqual(west);
+  });
+
+  it('reports a click on the map as a pick, if it has a position', async () => {
+    const { props } = await renderEditorMap();
+    map().click(null);
+    expect(props.onPick).not.toHaveBeenCalled();
+    map().click(spot);
+    expect(props.onPick).toHaveBeenCalledWith(spot);
+    expect(props.onSelect).not.toHaveBeenCalled();
+    expect(map().currentOptions().draggableCursor).toBe('crosshair');
+  });
+
+  it('selects a clicked place without picking a spot', async () => {
+    const { props } = await renderEditorMap({ places: [place(7), place(8)] });
+    markerAt(place(8)).click();
+
+    expect(props.onSelect).toHaveBeenCalledTimes(1);
+    expect(props.onSelect).toHaveBeenCalledWith(8);
+    expect(props.onPick).not.toHaveBeenCalled();
+  });
+
+  it('draws each place as a disc', async () => {
+    await renderEditorMap({ places: [place(1), place(2)] });
+
+    expect(shownMarkers()).toHaveLength(2);
+    expect(markerAt(place(1)).map).toBe(map());
+    expect(iconOf(markerAt(place(1))).path).toEqual(iconOf(markerAt(place(2))).path);
+    expect(markerAt(place(1)).options.label).toBeFalsy();
+    expect(iconOf(markerAt(place(1))).strokeColor).not.toBe(DANGER);
+  });
+
+  it('names each place after its suburb, for whoever cannot see where it is', async () => {
+    await renderEditorMap({ places: [place(1, { suburbName: 'Ponsonby' }), place(2)] });
+
+    expect(markerAt(place(1)).options.title).toBe('Ponsonby');
+    expect(markerAt(place(2)).options.title).toBe('Outside the suburbs');
+  });
+
+  it('rings a stale place in the danger colour and marks it "!"', async () => {
+    const { props, rerender } = await renderEditorMap({ places: [place(1, { stale: true })] });
+    const marker = markerAt(place(1));
+    expect(iconOf(marker).strokeColor).toBe(DANGER);
+    expect(marker.options.label).toMatchObject({ text: '!' });
+
+    rerender(<GoogleEditorMap {...props} places={[place(1)]} />);
+    expect(iconOf(marker).strokeColor).not.toBe(DANGER);
+    expect(marker.options.label).toBeFalsy();
+  });
+
+  it('draws the selected place larger, changing only the markers concerned', async () => {
+    const places = [place(1), place(2), place(3)];
+    const { props, rerender } = await renderEditorMap({ places, selectedId: 1 });
+    const [first, second, third] = places.map(markerAt);
+    expect(iconOf(first).scale).toBeGreaterThan(iconOf(second).scale ?? 1);
+    expect(first.options.zIndex).toBeGreaterThan(second.options.zIndex!);
+
+    rerender(<GoogleEditorMap {...props} selectedId={2} />);
+    expect(iconOf(second).scale).toBeGreaterThan(iconOf(first).scale ?? 1);
+    expect(changes(third)).toBe(0);
+    expect(FakeMarker.instances).toHaveLength(4); // three places and the draft
+  });
+
+  it('shows the draft as a pin that clicks pass through', async () => {
+    const { props, rerender } = await renderEditorMap({ places: [place(1)] });
+    const disc = iconOf(markerAt(place(1))).path;
+
+    rerender(<GoogleEditorMap {...props} draft={spot} />);
+    const pin = markerAt(spot);
+    expect(iconOf(pin).path).not.toEqual(disc);
+    expect(pin.options.clickable).toBe(false);
+
+    const moved = { lat: -36.9, lng: 174.8 };
+    rerender(<GoogleEditorMap {...props} draft={moved} />);
+    expect(markerAt(moved)).toBe(pin);
+
+    rerender(<GoogleEditorMap {...props} draft={null} />);
+    expect(shownMarkers()).toHaveLength(1);
+  });
+
+  it('with 500 places, adds one more by creating one marker and touching no other', async () => {
+    const places = Array.from({ length: 500 }, (_, index) => place(index + 1));
+    const { props, rerender } = await renderEditorMap({ places });
+    const before = [...FakeMarker.instances];
+    const untouched = before.map(changes);
+
+    rerender(<GoogleEditorMap {...props} places={[...places, place(501)]} />);
+
+    expect(FakeMarker.instances).toHaveLength(before.length + 1);
+    expect(before.map(changes)).toEqual(untouched);
+    expect(shownMarkers()).toHaveLength(501);
+    expect(map().fitBounds).toHaveBeenCalledTimes(1);
+    expect(map().setCenter).not.toHaveBeenCalled();
+  });
+
+  it('removes only the marker of a place taken away', async () => {
+    const places = [place(1), place(2), place(3)];
+    const { props, rerender } = await renderEditorMap({ places });
+    const [first, second, third] = places.map(markerAt);
+
+    rerender(<GoogleEditorMap {...props} places={[places[0], places[2]]} />);
+
+    expect(second.map).toBeNull();
+    expect([changes(first), changes(third)]).toEqual([0, 0]);
+    expect(FakeMarker.instances).toHaveLength(4);
+    expect(map().fitBounds).toHaveBeenCalledTimes(1);
+  });
+
+  it('picks the centre of the map from a button, with the keyboard alone', async () => {
+    const user = userEvent.setup();
+    const { props } = await renderEditorMap();
+    map().panTo(spot);
+
+    await user.tab();
+    expect(centreButton()).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(props.onPick).toHaveBeenCalledTimes(1);
+    expect(props.onPick).toHaveBeenCalledWith(spot);
+    expect(map().container).not.toContainElement(centreButton());
+  });
+
+  it('neither picks nor selects while disabled', async () => {
+    const { props } = await renderEditorMap({ places: [place(1)], disabled: true });
+    map().panTo(spot);
+    map().click(spot);
+    markerAt(place(1)).click();
+    fireEvent.click(centreButton());
+
+    expect(props.onPick).not.toHaveBeenCalled();
+    expect(props.onSelect).not.toHaveBeenCalled();
+    expect(centreButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(map().currentOptions().draggableCursor).toBeNull();
+  });
+
+  it('removes its markers and listeners on unmount', async () => {
+    const { props, unmount } = await renderEditorMap({ places: [place(1)], draft: spot });
+    const built = map();
+    unmount();
+
+    expect(shownMarkers()).toHaveLength(0);
+    expect(clearInstanceListeners).toHaveBeenCalledWith(built);
+    built.click(spot);
+    expect(props.onPick).not.toHaveBeenCalled();
+  });
+});
+
+describe.each([
+  ['guess', () => renderGuessMap(), placeButton],
+  ['editor', () => renderEditorMap(), centreButton],
+])('the crosshair on the Google %s map', (_, renderMap, button) => {
+  const crosshair = () => screen.queryByTestId('map-crosshair');
+
+  // Google puts an element of its own in the container, which is what the keyboard pans.
+  function googlesElement() {
+    const element = document.createElement('div');
+    element.tabIndex = 0;
+    map().container.appendChild(element);
+    return element;
+  }
+
+  it('shows while the button or the map has the keyboard focus, and not otherwise', async () => {
+    const user = userEvent.setup();
+    await renderMap();
+    const inner = googlesElement();
+    expect(crosshair()).not.toBeInTheDocument();
+
+    await user.tab();
+    expect(button()).toHaveFocus();
+    expect(crosshair()).toBeInTheDocument();
+    await user.tab();
+    expect(inner).toHaveFocus();
+    expect(crosshair()).toBeInTheDocument();
+    await user.tab();
+    expect(crosshair()).not.toBeInTheDocument();
+  });
+
+  it('does not show after a click, until a key is used', async () => {
+    const user = userEvent.setup();
+    await renderMap();
+    const inner = googlesElement();
+
+    await user.click(inner);
+    expect(inner).toHaveFocus();
+    expect(crosshair()).not.toBeInTheDocument();
+    await user.keyboard('{Shift>}{/Shift}');
+    expect(crosshair()).not.toBeInTheDocument();
+    await user.keyboard('{ArrowUp}');
+    expect(crosshair()).toBeInTheDocument();
+    await user.click(inner);
+    expect(crosshair()).not.toBeInTheDocument();
+  });
+
+  it('does not show when the focus follows a click made elsewhere, and does after Tab', async () => {
+    const user = userEvent.setup();
+    await renderMap();
+    const inner = googlesElement();
+
+    await user.click(document.body);
+    act(() => inner.focus());
+    expect(crosshair()).not.toBeInTheDocument();
+    act(() => inner.blur());
+    await user.tab();
+    expect(crosshair()).toBeInTheDocument();
+  });
+
+  it('is drawn by us over the map, out of the way of the pointer and of screen readers', async () => {
+    const user = userEvent.setup();
+    await renderMap();
+    await user.tab();
+
+    expect(crosshair()).toHaveAttribute('aria-hidden', 'true');
+    expect(crosshair()).toHaveClass('pointer-events-none');
+    expect(map().container).not.toContainElement(crosshair());
+  });
+});
+
+describe('the editor map selector with a Google key', () => {
+  it('shows the Google editor map', async () => {
+    const props = editorProps();
+    render(<EditorMap {...props} />);
+
+    expect(await screen.findByTestId('google-editor-map')).toBeInTheDocument();
+    await waitFor(() => expect(FakeMap.instances).toHaveLength(1));
+    map().click(spot);
+    expect(props.onPick).toHaveBeenCalledWith(spot);
+    expect(screen.queryByTestId('mock-editor-map')).not.toBeInTheDocument();
   });
 });

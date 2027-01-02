@@ -38,3 +38,22 @@ it('stays on the last round between rounds', () => {
   rerender(null);
   expect(result.current.round).toBe(round);
 });
+
+it('passes on the trail, which a new round empties, and counts the presses', () => {
+  const { result, rerender } = renderHook(
+    (current: RoundInfo | null) => useStreetView(current, callbacks),
+    { initialProps: round },
+  );
+  expect(result.current.trail).toEqual({ canUndo: false, marked: false });
+  const { undoSignal, markSignal } = result.current;
+
+  act(() => result.current.onTrailChange({ canUndo: true, marked: true }));
+  act(() => result.current.stepBack());
+  act(() => result.current.toggleMark());
+  expect(result.current.trail).toEqual({ canUndo: true, marked: true });
+  expect(result.current.undoSignal).toBe(undoSignal + 1);
+  expect(result.current.markSignal).toBe(markSignal + 1);
+
+  rerender({ ...round, roundNo: 2, target: { panoId: 'b' } });
+  expect(result.current.trail).toEqual({ canUndo: false, marked: false });
+});

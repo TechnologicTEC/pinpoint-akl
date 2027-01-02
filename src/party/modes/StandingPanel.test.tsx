@@ -26,10 +26,10 @@ describe('StandingStatus', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/^3 players left$/);
   });
 
-  it('tells an eliminated player that they are watching', () => {
+  it('leaves it to the screen to tell an eliminated player that they are watching', () => {
     render(<StandingStatus match={standing()} me="p3" />);
 
-    expect(screen.getByRole('status')).toHaveTextContent('You’re out. Watching the rest.');
+    expect(screen.getByRole('status')).toHaveTextContent(/^3 players left$/);
   });
 
   it('does not count one who has left', () => {

@@ -5,8 +5,14 @@ import { useOnline } from '../../online/OnlineProvider';
 import { Alert, Button } from '../../ui';
 
 function failureMessage(error: unknown): string {
-  if (error instanceof GameError && error.code === 'rate_limited') {
-    return 'That’s enough challenges for today. Try again tomorrow.';
+  if (error instanceof GameError) {
+    // The server limits challenges on their own, whatever has been played.
+    if (error.code === 'rate_limited') {
+      return 'That’s enough challenges for today. Try again tomorrow.';
+    }
+    if (error.code === 'server_full') {
+      return 'The game server is full right now. You can still play a solo game on an official map.';
+    }
   }
   return 'The challenge wasn’t made. Try again.';
 }

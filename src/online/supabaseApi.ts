@@ -1,5 +1,6 @@
+import { UUID } from '../api/hybridApi';
 import type { OnlineApi } from '../lib/onlineTypes';
-import type { GameApi, RoundInfo } from '../lib/types';
+import { GameError, type GameApi, type RoundInfo } from '../lib/types';
 import { snakeize } from './camelize';
 import type { RpcClient } from './client';
 
@@ -49,7 +50,11 @@ export function createSupabaseApi(client: RpcClient): GameApi & OnlineApi {
     reportBadLocation,
     getSummary: (gameId) => client.rpc('get_summary', { p_game_id: gameId }),
 
-    getProfile: (id) => client.rpc('get_profile', { p_id: id ?? null }),
+    getProfile: async (id) => {
+      // The server would fail at it, where of an id that nobody has it says this.
+      if (id !== undefined && !UUID.test(id)) throw new GameError('not_allowed');
+      return client.rpc('get_profile', { p_id: id ?? null });
+    },
     setNickname: (nickname) => client.rpc('set_nickname', { p_nickname: nickname }),
     myGames: (limit) => client.rpc('my_games', { p_limit: limit }),
     leaderboard: (mapSlug, movement, period) =>
@@ -75,5 +80,47 @@ export function createSupabaseApi(client: RpcClient): GameApi & OnlineApi {
       client.rpc('admin_load_suburbs', { p_features: snakeize(features) }),
     adminSaveChecked: (rows) => client.rpc('admin_save_checked', { p_rows: snakeize(rows) }),
     adminRecheck: (rows) => client.rpc('admin_recheck', { p_rows: snakeize(rows) }),
+
+    explorerProgress: () => client.rpc('explorer_progress'),
+
+    browseMaps: (sort, page) => client.rpc('browse_maps', { p_sort: sort, p_page: page }),
+    myMaps: () => client.rpc('my_maps'),
+    getMap: (slug) => client.rpc('get_map', { p_slug: slug }),
+    createMap: (name, description) =>
+      client.rpc('create_map', { p_name: name, p_description: description }),
+    updateMap: (slug, name, description) =>
+      client.rpc('update_map', { p_slug: slug, p_name: name, p_description: description }),
+    getMapDraft: (slug) => client.rpc('get_map_draft', { p_slug: slug }),
+    addMapPlace: (slug, at, panoId) =>
+      client.rpc('add_map_place', {
+        p_slug: slug,
+        p_lat: at.lat,
+        p_lng: at.lng,
+        p_pano_id: panoId,
+      }),
+    removeMapPlace: (slug, placeId) =>
+      client.rpc('remove_map_place', { p_slug: slug, p_place_id: placeId }),
+    publishMap: (slug, published) =>
+      client.rpc('publish_map', { p_slug: slug, p_published: published }),
+    deleteMap: async (slug) => {
+      await client.rpc('delete_map', { p_slug: slug });
+    },
+    likeMap: (slug, liked) => client.rpc('like_map', { p_slug: slug, p_liked: liked }),
+
+    rankedEnqueue: () => client.rpc('ranked_enqueue'),
+    rankedStatus: () => client.rpc('ranked_status'),
+    rankedCancel: () => client.rpc('ranked_cancel'),
+    rankedBoard: () => client.rpc('ranked_board'),
+
+    friendRequest: (nickname) => client.rpc('friend_request', { p_nickname: nickname }),
+    friendAnswer: (playerId, accept) =>
+      client.rpc('friend_answer', { p_player_id: playerId, p_accept: accept }),
+    friendRemove: (playerId) => client.rpc('friend_remove', { p_player_id: playerId }),
+    getFriends: () => client.rpc('get_friends'),
+    friendInvite: async (playerId) => {
+      await client.rpc('friend_invite', { p_player_id: playerId });
+    },
+    getInbox: () => client.rpc('get_inbox'),
+    dismissInvite: (code) => client.rpc('dismiss_invite', { p_code: code }),
   };
 }

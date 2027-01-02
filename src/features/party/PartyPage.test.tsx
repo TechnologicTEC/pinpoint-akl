@@ -9,7 +9,7 @@ import { GameError } from '../../lib/types';
 import { OnlineProvider } from '../../online/OnlineProvider';
 import { createServerLink, type ServerLink } from '../../online/serverLink';
 import { PartyProvider } from '../../party/context';
-import { matchState, overState } from '../../party/match/testMatch';
+import { matchState, overState, rankedGuessing } from '../../party/match/testMatch';
 import { fakeApi, fakeOnline, fakeParty, TEST_MAPS } from '../../test/helpers';
 import { PartyPage } from './PartyPage';
 import { partyState } from './testState';
@@ -21,6 +21,7 @@ function renderParty(
   overrides: Partial<PartyApi> = {},
   online: OnlineApi | null = signedIn(),
   link?: ServerLink,
+  state?: unknown,
 ) {
   const api = {
     joinLobby: vi.fn<PartyApi['joinLobby']>(async () => partyState()),
@@ -32,7 +33,7 @@ function renderParty(
       { path: '/party', element: <h1>Start or join</h1> },
       { path: '/party/:code', element: <PartyPage /> },
     ],
-    { initialEntries: ['/party/ABC234'] },
+    { initialEntries: [{ pathname: '/party/ABC234', state }] },
   );
   render(
     <ApiProvider api={fakeApi({ listMaps: () => Promise.resolve(TEST_MAPS) })}>
@@ -73,6 +74,15 @@ describe('PartyPage', () => {
     // The same element, so that the focus it was given stays.
     expect(screen.getByRole('heading', { level: 1 })).toBe(heading);
     expect(screen.getByTestId('lobby-ready')).toBeInTheDocument();
+  });
+
+  it('says that an opponent was found when the ranked queue has opened it, not that it is a party', async () => {
+    renderParty({ joinLobby: () => new Promise(() => {}) }, undefined, undefined, { found: true });
+
+    const words = 'Opponent found. Starting your match…';
+    expect(await screen.findByText(words)).toHaveAttribute('role', 'status');
+    expect(screen.getByRole('heading', { level: 1, name: 'Ranked duel' })).toBeInTheDocument();
+    expect(screen.queryByText(/party/i)).not.toBeInTheDocument();
   });
 
   it.each([
@@ -120,6 +130,57 @@ describe('PartyPage', () => {
     expect(screen.queryByTestId('lobby-ready')).not.toBeInTheDocument();
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  it('has a title of its own for a ranked match, and gives the page’s back', async () => {
+    document.title = 'Party | Pinpoint AKL';
+    let changed: (version: number) => void = () => {};
+    renderParty({
+      joinLobby: async () =>
+        partyState({
+          lobby: { status: 'in_match', mode: 'duel', ranked: true },
+          match: rankedGuessing(),
+        }),
+      getState: () => Promise.reject(new GameError('not_in_lobby')),
+      subscribe: (_, { onChanged }) => {
+        changed = onChanged;
+        return () => {};
+      },
+    });
+    await screen.findByRole('heading', { level: 1, name: /^Ranked duel,/ });
+    expect(document.title).toBe('Ranked duel | Pinpoint AKL');
+
+    await act(async () => changed(2));
+    expect(document.title).toBe('Party | Pinpoint AKL');
+  });
+
+  it('leaves the title alone for a party’s match', async () => {
+    document.title = 'Party | Pinpoint AKL';
+    renderParty({ joinLobby: async () => partyState({ match: matchState() }) });
+    await screen.findByTestId('match-screen');
+    expect(document.title).toBe('Party | Pinpoint AKL');
+  });
+
+  it('puts the focus on the heading when the frame is built again', async () => {
+    let changed: (version: number) => void = () => {};
+    const { user } = renderParty({
+      joinLobby: vi
+        .fn<PartyApi['joinLobby']>()
+        .mockResolvedValueOnce(partyState({ match: matchState() }))
+        .mockResolvedValue(partyState()),
+      getState: () => Promise.reject(new GameError('not_in_lobby')),
+      subscribe: (_, { onChanged }) => {
+        changed = onChanged;
+        return () => {};
+      },
+    });
+    await screen.findByTestId('match-round');
+    await act(async () => changed(2)); // out of the party, from another tab say
+    expect(screen.getByRole('heading', { level: 1, name: 'Party' })).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('lobby-ready')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Party' })).toHaveFocus();
   });
 
   it('makes the panorama once for a party, whatever is played after it', async () => {

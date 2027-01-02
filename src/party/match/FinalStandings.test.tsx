@@ -1,12 +1,16 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import type { MatchState } from '../../lib/partyTypes';
 import { FinalStandings } from './FinalStandings';
-import { overState, player } from './testMatch';
+import { overState, player, rankedOver, rankedResult } from './testMatch';
 
 type Props = Parameters<typeof FinalStandings>[0];
+
+function RankedStop() {
+  return <h1>Ranked {JSON.stringify(useLocation().state)}</h1>;
+}
 
 function renderFinal(match: MatchState, overrides: Partial<Props> = {}) {
   const props = { onRematch: vi.fn(), onClaimHost: vi.fn(), onLeave: vi.fn().mockResolvedValue(undefined) };
@@ -31,6 +35,7 @@ function renderFinal(match: MatchState, overrides: Partial<Props> = {}) {
         ),
       },
       { path: '/party', element: <h1>Start or join</h1> },
+      { path: '/ranked', element: <RankedStop /> },
     ],
     { initialEntries: ['/'] },
   );
@@ -187,6 +192,63 @@ describe('FinalStandings', () => {
 
     expect(onLeave).toHaveBeenCalledOnce();
     expect(await screen.findByText('Start or join')).toBeInTheDocument();
+  });
+
+  it('has no ranked line and no way to another opponent after a party’s match', () => {
+    renderFinal(overState({ mode: 'duel' }));
+    expect(screen.queryByTestId('ranked-change')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ranked-again')).not.toBeInTheDocument();
+  });
+
+  describe('of a ranked match', () => {
+    it.each([true, false])('has the change of rating, and nothing of a lobby (host: %s)', (isHost) => {
+      renderFinal(rankedOver(), { isHost, hostAway: true });
+
+      expect(screen.getByTestId('ranked-change')).toHaveTextContent(/^Rating 1,016 \(\+16\)$/);
+      expect(screen.getByText('+200 XP')).toBeInTheDocument();
+      expect(screen.queryByTestId('match-rematch')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('claim-host')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Waiting for|is away|lobby/)).not.toBeInTheDocument();
+    });
+
+    it('goes on to look for another opponent', async () => {
+      const { user } = renderFinal(rankedOver());
+      await user.click(screen.getByTestId('ranked-again'));
+      expect(await screen.findByText('Ranked {"find":true}')).toBeInTheDocument();
+    });
+
+    it('is left for the ranked page', async () => {
+      const { onLeave, user } = renderFinal(rankedOver());
+      await user.click(screen.getByRole('button', { name: 'Leave' }));
+      expect(onLeave).toHaveBeenCalledOnce();
+      expect(await screen.findByText('Ranked null')).toBeInTheDocument();
+    });
+
+    it('marks no winner when it is a draw', () => {
+      renderFinal(rankedOver({ winners: ['p1', 'p2'], ranked: rankedResult([0, 0]) }));
+      expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('It’s a draw');
+      expect(screen.queryByText('Winner')).not.toBeInTheDocument();
+    });
+
+    it('says why a match counts as lost when Street View has failed once too often', () => {
+      const players = [player(1, { left: true, place: 2 }), player(2, { place: 1 })];
+      renderFinal(rankedOver({ winners: ['p2'], players, ranked: rankedResult([-16, 16]) }));
+      expect(screen.getByText(/^Street View wasn’t available for you\./)).toHaveTextContent(
+        'After that, it counts as a loss.',
+      );
+    });
+
+    it('says that a void one has no result, and gives no XP', () => {
+      const ranked = rankedResult([0, 0], { voided: true });
+      renderFinal(rankedOver({ winners: null, xpGained: 0, ranked }));
+
+      expect(
+        screen.getByText('No result. Street View wasn’t available, so nobody’s rating changed.'),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId('ranked-change')).toHaveTextContent(/^Rating 1,000 \(no change\)$/);
+      expect(screen.queryByText(/XP/)).not.toBeInTheDocument();
+      expect(screen.getByTestId('ranked-again')).toBeInTheDocument();
+    });
   });
 
   it('says when going back did not work', () => {

@@ -91,6 +91,30 @@ describe('ChallengePage', () => {
     expect(values).toEqual(['Central Isthmus', 'No moving', '2 min', '5']);
   });
 
+  it('60 s reads 1 min', async () => {
+    const settings = { ...challenge.settings, timeLimitS: 60 };
+    renderChallenge({ getChallenge: async () => ({ ...challenge, settings }) });
+
+    expect(await screen.findByText('1 min')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['rate_limited', 'That’s a lot of games for one day. Try again tomorrow.'],
+    [
+      'server_full',
+      'The game server is full right now. You can still play a solo game on an official map.',
+    ],
+  ] as const)('says why the game did not start: %s', async (code, message) => {
+    const { user } = renderChallenge(
+      {},
+      { startGame: () => Promise.reject(new GameError(code)) },
+    );
+
+    await user.click(await screen.findByTestId('challenge-play'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  });
+
   it.each([
     [0, 'No one has played it yet'],
     [1, '1 player so far'],
@@ -229,6 +253,7 @@ describe('ChallengePage', () => {
 
     expect(await screen.findByTestId('challenge-play')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   });
 
   it('shows the score when the game was finished in another tab', async () => {

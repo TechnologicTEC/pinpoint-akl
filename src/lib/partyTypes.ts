@@ -1,4 +1,5 @@
 // The shapes of live multiplayer, as the client sees them.
+import type { Division } from './onlineTypes';
 import type { GameSettings, LatLng, MapInfo } from './types';
 
 export type PartyMode = 'classic' | 'duel' | 'team_duel' | 'last_standing' | 'survival';
@@ -14,6 +15,7 @@ export type LobbyInfo = {
   status: 'open' | 'in_match' | 'closed';
   version: number; // goes up with every change to the lobby or its match
   hostAway: boolean; // not heard from for 90 s: another member may take over
+  ranked?: boolean; // made by the ranked queue, for one match
 };
 
 export type Member = {
@@ -61,6 +63,17 @@ export type RoundResult = {
   damage: { toPlayer: string | null; toTeam: 1 | 2 | null; amount: number } | null;
 };
 
+/** The ratings from before a ranked match until it is over, and from after it then. */
+export type RankedResult = {
+  voided: boolean;
+  players: {
+    playerId: string;
+    rating: number;
+    division: Division;
+    change: number | null; // null until the match is over, and 0 when it is void
+  }[];
+};
+
 // The times in a snapshot are on the server's clock: see src/party/clock.ts.
 export type MatchState = {
   matchId: string;
@@ -86,6 +99,7 @@ export type MatchState = {
   winners: string[] | null;
   winningTeam: 1 | 2 | null;
   xpGained: number | null; // the caller's, once the match is over
+  ranked?: RankedResult | null; // null for a party's match
 };
 
 export type PartyState = {
@@ -121,6 +135,8 @@ export interface PartyApi {
   guess(matchId: string, roundNo: number, pin: LatLng): Promise<PartyState>;
   tick(matchId: string): Promise<PartyState>;
   reportBad(matchId: string, roundNo: number): Promise<PartyState>;
+  /** Says that Street View is not available. Ranked matches only. */
+  reportDown(matchId: string): Promise<PartyState>;
   rematch(lobbyId: string): Promise<PartyState>;
   /** Makes the player the host in place of one who is away. */
   claimHost(lobbyId: string): Promise<PartyState>;
@@ -135,4 +151,10 @@ export interface PartyApi {
       onStatus?(connected: boolean): void;
     },
   ): () => void;
+  /** Listens on the player's own private topic. Returns a function that stops listening. */
+  subscribePlayer(handlers: {
+    onInbox?(): void; // friend requests or invitations have changed
+    onRanked?(): void; // the queue has found a match
+    onStatus?(connected: boolean): void;
+  }): () => void;
 }

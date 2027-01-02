@@ -14,6 +14,7 @@ type MapRow = {
   bounds: Bounds;
   scale_m: number;
   location_count: number;
+  kind: string;
   online: boolean;
 };
 
@@ -33,6 +34,10 @@ type Profile = {
   is_me: boolean;
   is_admin: boolean;
   created_at: string;
+  friendship: string | null;
+  is_guest: boolean | null;
+  friends: number | null;
+  friend_requests: number | null;
 };
 
 afterAll(closePools);
@@ -134,6 +139,43 @@ test('a new user gets a profile with a generated nickname', async () => {
   ]);
 });
 
+test('a profile has these fields and no others, whoever asks', async () => {
+  const [me, other] = [await newUser(), await newUser()];
+  const fields = [
+    'avatar',
+    'badges',
+    'best_score',
+    'best_streak',
+    'created_at',
+    'daily_streak',
+    'division',
+    'friend_requests',
+    'friends',
+    'friendship',
+    'games_played',
+    'id',
+    'is_admin',
+    'is_guest',
+    'is_me',
+    'level',
+    'medals',
+    'nickname',
+    'rating',
+    'xp',
+  ];
+  const mine = await rpc<Profile>(me, 'get_profile');
+  expect(Object.keys(mine).sort()).toEqual(fields);
+  expect(mine).toMatchObject({ friendship: null, is_guest: true, friends: 0, friend_requests: 0 });
+  const theirs = await rpc<Profile>(me, 'get_profile', { p_id: other });
+  expect(Object.keys(theirs).sort()).toEqual(fields);
+  expect(theirs).toMatchObject({
+    friendship: 'none',
+    is_guest: null,
+    friends: null,
+    friend_requests: null,
+  });
+});
+
 test('every generated nickname is one a player could choose', async () => {
   const bad = await admin.query(
     `select n from (select app.random_nickname() as n from generate_series(1, 5000)) names
@@ -181,7 +223,17 @@ test('list_maps returns the eight official maps in order, none online yet', asyn
   ]);
   expect(maps[0].bounds).toEqual({ south: -37.12, west: 174.45, north: -36.55, east: 175.2 });
   expect(maps[0].scale_m).toBeCloseTo(boundsDiagonalM(maps[0].bounds), 3);
-  expect(maps.every((m) => m.online === false && m.location_count === 0)).toBe(true);
+  for (const map of maps)
+    expect(map).toEqual({
+      slug: expect.any(String),
+      name: expect.any(String),
+      description: expect.any(String),
+      bounds: expect.any(Object),
+      scale_m: expect.any(Number),
+      location_count: 0,
+      kind: 'official',
+      online: false,
+    });
 });
 
 test('the official maps match the ones built into the browser game', async () => {

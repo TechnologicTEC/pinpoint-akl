@@ -1,5 +1,5 @@
 import type { Ref } from 'react';
-import { LeaveButton } from '../../features/party/LobbyView';
+import { useNavigate } from 'react-router';
 import { WaitingForHost } from '../../features/party/WaitingForHost';
 import { Roadside } from '../../game/Roadside';
 import { Sign } from '../../game/Sign';
@@ -7,8 +7,10 @@ import { formatPoints } from '../../game/text';
 import { formatScore } from '../../lib/format';
 import type { MatchPlayer, MatchState } from '../../lib/partyTypes';
 import { Alert, Button } from '../../ui';
+import { LeaveButton } from '../LeaveButton';
 import { livesText } from './lives';
-import { finalHeadline } from './matchText';
+import { downLossText, finalHeadline, isRankedDraw } from './matchText';
+import { RankedResult } from './RankedResult';
 import { PlayerBadge } from './Scoreboard';
 
 type FinalStandingsProps = {
@@ -54,7 +56,9 @@ function detailsOf({ mode }: MatchState, { left, team, totalScore }: MatchPlayer
 export function FinalStandings(props: FinalStandingsProps) {
   const { match, me, isHost, hostName, hostAway, claiming, returning, error, headingRef } = props;
   const { onRematch, onClaimHost, onLeave } = props;
-  const { players, winners, xpGained } = match;
+  const { players, winners, xpGained, ranked } = match;
+  const downLoss = downLossText(match, me);
+  const navigate = useNavigate();
 
   return (
     <Roadside
@@ -84,7 +88,7 @@ export function FinalStandings(props: FinalStandingsProps) {
                         {nickname} {playerId === me && <span className="font-bold">(you)</span>}
                       </p>
                       {details && <p className="text-base font-normal">{details}</p>}
-                      {winners?.includes(playerId) && (
+                      {winners?.includes(playerId) && !isRankedDraw(match) && (
                         <p className="mt-1 w-fit rounded-md bg-sand-50 px-2 pt-0.5 text-base text-harbour-950">
                           Winner
                         </p>
@@ -98,12 +102,22 @@ export function FinalStandings(props: FinalStandingsProps) {
         </Sign>
       }
     >
-      {xpGained !== null && (
-        <p className="mb-3 text-xl font-bold tabular-nums">+{formatScore(xpGained)} XP</p>
-      )}
+      <div className="mb-3 flex flex-wrap items-start gap-x-4 gap-y-1 font-bold tabular-nums empty:hidden md:text-xl">
+        <RankedResult match={match} me={me} />
+        {xpGained !== null && !ranked?.voided && <p>+{formatScore(xpGained)} XP</p>}
+      </div>
+      {downLoss && <p className="mb-3">{downLoss}</p>}
       {error && <Alert className="mb-3">{error}</Alert>}
       <div className="flex flex-wrap items-center gap-3">
-        {isHost ? (
+        {ranked ? (
+          <Button
+            data-testid="ranked-again"
+            // Joining the queue leaves the lobby of a match that is over.
+            onClick={() => void navigate('/ranked', { state: { find: true } })}
+          >
+            Find another match
+          </Button>
+        ) : isHost ? (
           <Button data-testid="match-rematch" busy={returning} onClick={onRematch}>
             Back to lobby
           </Button>
@@ -117,7 +131,11 @@ export function FinalStandings(props: FinalStandingsProps) {
             {`Waiting for ${hostName}…`}
           </WaitingForHost>
         )}
-        <LeaveButton leave={onLeave} />
+        {ranked ? (
+          <LeaveButton leave={onLeave} to="/ranked" label="Leave" />
+        ) : (
+          <LeaveButton leave={onLeave} />
+        )}
       </div>
     </Roadside>
   );

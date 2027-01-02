@@ -25,6 +25,21 @@ export type AuthLike = {
   }>;
 };
 
+export type AuthError = { message: string; code?: string };
+
+export type GoogleTrip = { provider: 'google'; options: { redirectTo: string } };
+
+/** What a Supabase client does to keep a guest's progress with Google. */
+export type GoogleAuth = {
+  auth: {
+    // Both leave the page, unless there is an error.
+    linkIdentity(trip: GoogleTrip): Promise<{ error: AuthError | null }>;
+    signInWithOAuth(trip: GoogleTrip): Promise<{ error: AuthError | null }>;
+    exchangeCodeForSession(code: string): Promise<{ error: AuthError | null }>;
+    signOut(options: { scope: 'local' }): Promise<{ error: AuthError | null }>;
+  };
+};
+
 // A server that takes longer than this counts as out of reach. The owner's pool page sends big
 // batches, and is better off waiting.
 const CALL_LIMIT_MS = 8_000;
@@ -60,6 +75,15 @@ const SERVER_CODES: Record<Exclude<GameErrorCode, 'server_unavailable'>, true> =
   not_in_match: true,
   already_guessed: true,
   round_over: true,
+  server_full: true,
+  unknown_player: true,
+  too_many_friends: true,
+  invalid_name: true,
+  invalid_place: true,
+  place_too_close: true,
+  map_full: true,
+  not_enough_places: true,
+  map_published: true,
 };
 
 function isServerCode(message: string): message is keyof typeof SERVER_CODES {
@@ -77,22 +101,43 @@ function within<T>(limitMs: number, work: Promise<T>): Promise<T> {
   });
 }
 
+type RpcClientOptions = {
+  /** Told each time the server answers a call. */
+  onAnswer?(): void;
+  /** What the first sign-in waits for, however it ends. */
+  before?: Promise<unknown>;
+  /** Told when a new guest has taken the place of a player whose session the server rejected. */
+  onNewPlayer?(): void;
+};
+
 /**
  * Calls the server's functions as a signed-in player, a guest when there is no session yet.
- * Every failure is a GameError. `onAnswer` is told each time the server answers a call.
+ * Every failure is a GameError.
  */
-export function createRpcClient(supabase: AuthLike, onAnswer?: () => void): RpcClient {
+export function createRpcClient(
+  supabase: AuthLike,
+  { onAnswer, before, onNewPlayer }: RpcClientOptions = {},
+): RpcClient {
   // Shared by the calls that start together, so that only one guest is signed in.
   let session: Promise<void> | null = null;
+  // From when the server turns a session away until there is one again.
+  let rejected = false;
+  const ready = before?.catch(() => {});
 
   async function signIn(): Promise<void> {
+    await ready;
     const stored = await supabase.auth.getSession();
-    if (stored.data.session) return;
+    if (stored.data.session) {
+      rejected = false;
+      return;
+    }
     // An error here means there is a session that could not be refreshed just now. Signing in
     // would put a new guest in its place, and that player's games would be lost to them.
     if (stored.error) throw new GameError('server_unavailable', stored.error.message);
     const { error } = await supabase.auth.signInAnonymously();
     if (error) throw new GameError('server_unavailable', error.message);
+    if (rejected) onNewPlayer?.();
+    rejected = false;
   }
 
   function ensureSession(): Promise<void> {
@@ -110,7 +155,10 @@ export function createRpcClient(supabase: AuthLike, onAnswer?: () => void): RpcC
     // supabase-js drops a session that the server rejects, and then calls as nobody. Permission
     // denied (42501) is what nobody gets, and nothing has been done, so the call can be repeated.
     if (answer.error?.code !== '42501' && answer.status !== 401) return answer;
-    if (session === signedIn) session = null;
+    if (session === signedIn) {
+      session = null;
+      rejected = true;
+    }
     await ensureSession();
     return supabase.rpc(fn, args);
   }
@@ -148,15 +196,21 @@ const fetchWithin: typeof fetch = (input, init) => {
 export function createSupabase(
   url: string,
   publishableKey: string,
-): AuthLike & { load(): Promise<SupabaseLike> } {
+): AuthLike & GoogleAuth & { load(): Promise<SupabaseLike> } {
   let loading: Promise<SupabaseClient> | null = null;
 
   function load(): Promise<SupabaseClient> {
     loading ??= import('@supabase/supabase-js')
       .then(({ createClient }) =>
         createClient(url, publishableKey, {
-          // No session is read from the address: the site routes by its hash.
-          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+          auth: {
+            persistSession: true,
+            autoRefreshToken: true,
+            // The site's own code deals with what Google sends back (googleReturn.ts). With PKCE
+            // that is a code in the query, and never a session in the hash, which the router reads.
+            detectSessionInUrl: false,
+            flowType: 'pkce',
+          },
           global: { fetch: fetchWithin },
         }),
       )
@@ -171,6 +225,10 @@ export function createSupabase(
     auth: {
       getSession: async () => (await load()).auth.getSession(),
       signInAnonymously: async () => (await load()).auth.signInAnonymously(),
+      linkIdentity: async (trip) => (await load()).auth.linkIdentity(trip),
+      signInWithOAuth: async (trip) => (await load()).auth.signInWithOAuth(trip),
+      exchangeCodeForSession: async (code) => (await load()).auth.exchangeCodeForSession(code),
+      signOut: async (options) => (await load()).auth.signOut(options),
     },
     rpc: async (fn, args) => (await load()).rpc(fn, args),
     load,

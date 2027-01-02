@@ -1,12 +1,16 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../../api/context';
-import type { LobbyInfo } from '../../lib/partyTypes';
+import type { OnlineApi, Profile } from '../../lib/onlineTypes';
+import type { LobbyInfo, PartyApi, PartyState } from '../../lib/partyTypes';
 import type { GameApi, MapInfo } from '../../lib/types';
 import { OnlineProvider } from '../../online/OnlineProvider';
-import { fakeApi, TEST_MAPS } from '../../test/helpers';
+import { PartyProvider } from '../../party/context';
+import { useLobby } from '../../party/useLobby';
+import { fakeApi, fakeOnline, fakeParty, TEST_MAPS } from '../../test/helpers';
+import { communityMap, PLAYER } from '../maps/testMaps';
 import { LobbySettings } from './LobbySettings';
 import { MODE_NAMES, MODE_RULES } from './modeText';
 import { partyState } from './testState';
@@ -18,15 +22,18 @@ function renderSettings({
   lobby = {},
   isHost = true,
   listMaps = () => Promise.resolve(MAPS),
+  online = null,
 }: {
   lobby?: Partial<LobbyInfo>;
   isHost?: boolean;
   listMaps?: GameApi['listMaps'];
+  online?: OnlineApi | null;
 } = {}) {
   const onChange = vi.fn();
   render(
     <ApiProvider api={fakeApi({ listMaps })}>
-      <OnlineProvider api={null}>
+      <OnlineProvider api={online}>
+        <h1>Party</h1>
         <LobbySettings
           lobby={partyState({ lobby }).lobby}
           isHost={isHost}
@@ -92,6 +99,7 @@ describe('LobbySettings, for the host', () => {
 
     expect(await screen.findByRole('option', { name: 'City Centre' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
   });
 
   it('changes the movement', async () => {
@@ -184,6 +192,105 @@ describe('LobbySettings, for the host', () => {
 
     await user.click(screen.getByRole('button', { name: 'refused' }));
     expect(select('Rounds')).toHaveValue('5');
+  });
+});
+
+describe('LobbySettings, with community maps', () => {
+  const mine = communityMap({ slug: 'mine2222', name: 'Bays & Beaches', isMine: true });
+  const draft = communityMap({ slug: 'draft222', name: 'Half done', published: false, online: false });
+  const theirs = communityMap({ slug: 'theirs22', name: 'Volcano loop', locationCount: 7 });
+  const NOTE = 'This map has 7 places, so a match on it ends after 7 rounds at most.';
+  const withMaps = (overrides: Partial<OnlineApi> = {}) =>
+    fakeOnline({ getProfile: async () => PLAYER, myMaps: async () => [mine, draft], ...overrides });
+
+  it('lists the host’s published maps after the official ones', async () => {
+    const { onChange, user } = renderSettings({ online: withMaps() });
+
+    const group = await screen.findByRole('group', { name: 'Your maps' });
+    await screen.findByRole('option', { name: 'City Centre' });
+    expect(within(group).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Bays & Beaches',
+    ]);
+    expect(options('Map')).toEqual([
+      'All Auckland',
+      'City Centre',
+      'Central Isthmus',
+      'Bays & Beaches',
+    ]);
+    await user.selectOptions(select('Map'), 'mine2222');
+    expect(onChange).toHaveBeenCalledWith('classic', 'mine2222', SETTINGS);
+  });
+
+  it('always names the party’s own map, and says how many rounds a small one gives', async () => {
+    renderSettings({ online: withMaps(), lobby: { map: theirs } });
+    await screen.findByRole('option', { name: 'Bays & Beaches' });
+
+    expect(select('Map')).toHaveDisplayValue('Volcano loop');
+    expect(select('Map')).toHaveAccessibleDescription(NOTE);
+  });
+
+  it('tells everyone else about a small map too, and says nothing of one with 30 places', () => {
+    renderSettings({ isHost: false, lobby: { map: theirs } });
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+
+    renderSettings({ isHost: false, lobby: { map: { ...theirs, locationCount: 30 } } });
+    expect(screen.getAllByText(/ends after/)).toHaveLength(1);
+  });
+
+  it('says when the host’s own maps don’t load, and keeps the official ones', async () => {
+    renderSettings({ online: withMaps({ myMaps: () => Promise.reject(new Error('no')) }) });
+
+    expect(await screen.findByText('Your own maps didn’t load.')).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'City Centre' })).toBeInTheDocument();
+  });
+
+  it('asks a server from before community maps for none', async () => {
+    const myMaps = vi.fn<OnlineApi['myMaps']>();
+    const getProfile = async () => ({ nickname: 'Tūī' }) as Profile;
+    renderSettings({ online: withMaps({ getProfile, myMaps }) });
+    await screen.findByRole('option', { name: 'City Centre' });
+
+    expect(myMaps).not.toHaveBeenCalled();
+  });
+
+  it('keeps a setting changed while the last one is saved, and sends it next', async () => {
+    const state = partyState();
+    const answers: ((value: PartyState) => void)[] = [];
+    const updateLobby = vi.fn<PartyApi['updateLobby']>(
+      () => new Promise((resolve) => answers.push(resolve)),
+    );
+    function Lobby() {
+      const { view, busy, actions } = useLobby('ABC234');
+      if (view.status !== 'ready') return null;
+      return (
+        <LobbySettings lobby={view.state.lobby} isHost busy={busy} onChange={actions.update} />
+      );
+    }
+    render(
+      <ApiProvider api={fakeApi({ listMaps: () => Promise.resolve(MAPS) })}>
+        <OnlineProvider api={null}>
+          <PartyProvider api={fakeParty({ joinLobby: async () => state, updateLobby })}>
+            <Lobby />
+          </PartyProvider>
+        </OnlineProvider>
+      </ApiProvider>,
+    );
+    const user = userEvent.setup();
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Rounds' }), '3');
+    await user.selectOptions(select('Round time'), '2 min');
+    expect(updateLobby).toHaveBeenCalledTimes(1);
+
+    const saved = { ...SETTINGS, rounds: 3 };
+    const answer = partyState({ lobby: { settings: saved, version: 2 } });
+    await act(async () => answers[0](answer));
+
+    expect(updateLobby).toHaveBeenCalledTimes(2);
+    expect(updateLobby).toHaveBeenLastCalledWith('l1', 'classic', 'auckland', {
+      ...saved,
+      timeLimitS: 120,
+    });
+    expect(select('Round time')).toHaveValue('120');
   });
 });
 

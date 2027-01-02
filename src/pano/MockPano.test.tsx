@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { PanoError, type PanoTarget } from '../lib/types';
+import { PanoError, type PanoTarget, type PanoViewProps } from '../lib/types';
 import { PanoView } from './index';
 import { MockPano } from './MockPano';
 
@@ -97,6 +97,64 @@ describe('MockPano', () => {
     rerender(<MockPano target={position} movement="move" resetSignal={2} northSignal={3} />);
     expect(root).toHaveAttribute('data-reset-signal', '2');
     expect(root).toHaveAttribute('data-north-signal', '3');
+  });
+});
+
+describe('MockPano: walking', () => {
+  function walker(overrides: Partial<PanoViewProps> = {}) {
+    const onTrailChange = vi.fn<NonNullable<PanoViewProps['onTrailChange']>>();
+    let props: PanoViewProps = { target: position, movement: 'move', onTrailChange, ...overrides };
+    const { rerender } = render(<MockPano {...props} />);
+    return {
+      walk: () => fireEvent.click(screen.getByTestId('mock-walk')),
+      update: (next: Partial<PanoViewProps>) => {
+        props = { ...props, ...next };
+        rerender(<MockPano {...props} />);
+      },
+      step: () => screen.getByTestId('mock-pano').getAttribute('data-step'),
+      trail: () => onTrailChange.mock.lastCall?.[0],
+    };
+  }
+
+  it('walks on, steps back, and returns to the start and to a mark', () => {
+    const { walk, update, step, trail } = walker();
+    expect(step()).toBe('0');
+    expect(screen.getByTestId('mock-walk')).toHaveAccessibleName('Walk on');
+    walk();
+    update({ markSignal: 1 });
+    walk();
+    expect(step()).toBe('2');
+    expect(trail()).toEqual({ canUndo: true, marked: true });
+
+    update({ undoSignal: 1 });
+    expect(step()).toBe('1');
+    walk();
+    update({ resetSignal: 1 });
+    expect(step()).toBe('0');
+    update({ undoSignal: 2 });
+    expect(step()).toBe('2');
+    update({ markSignal: 2 });
+    expect(step()).toBe('1');
+    expect(trail()).toEqual({ canUndo: true, marked: false });
+  });
+
+  it.each<[string, PanoTarget]>([
+    ['another street', { panoId: 'abc' }],
+    ['a new round on the same street', { ...position }],
+  ])('starts again on %s', (_label, target) => {
+    const { walk, update, step, trail } = walker();
+    walk();
+    update({ target, resetSignal: 1 });
+    expect(step()).toBe('0');
+    expect(trail()).toEqual({ canUndo: false, marked: false });
+  });
+
+  it.each(['nomove', 'nmpz'] as const)('stays put in %s', (movement) => {
+    const { update, step, trail } = walker({ movement });
+    expect(screen.queryByTestId('mock-walk')).not.toBeInTheDocument();
+    update({ undoSignal: 1, markSignal: 1 });
+    expect(step()).toBe('0');
+    expect(trail()).toBeUndefined();
   });
 });
 

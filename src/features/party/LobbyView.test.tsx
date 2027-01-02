@@ -4,9 +4,10 @@ import { useState } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../../api/context';
+import type { OnlineApi, Profile } from '../../lib/onlineTypes';
 import type { GameErrorCode } from '../../lib/types';
 import { OnlineProvider } from '../../online/OnlineProvider';
-import { deferred, fakeApi, TEST_MAPS } from '../../test/helpers';
+import { deferred, fakeApi, fakeOnline, TEST_MAPS } from '../../test/helpers';
 import { LobbyView } from './LobbyView';
 import { AS_GUEST, AS_HOST, member, partyState } from './testState';
 
@@ -21,7 +22,7 @@ const fakeActions = () => ({
   leave: vi.fn(() => Promise.resolve()),
 });
 
-function renderLobby(overrides: Partial<Props> = {}) {
+function renderLobby(overrides: Partial<Props> = {}, online: OnlineApi | null = null) {
   const actions = fakeActions();
   let props: Props = {
     state: partyState(),
@@ -50,7 +51,7 @@ function renderLobby(overrides: Partial<Props> = {}) {
   );
   render(
     <ApiProvider api={fakeApi({ listMaps: () => Promise.resolve(TEST_MAPS) })}>
-      <OnlineProvider api={null}>
+      <OnlineProvider api={online}>
         <RouterProvider router={router} />
       </OnlineProvider>
     </ApiProvider>,
@@ -194,6 +195,83 @@ describe('LobbyView: starting', () => {
   });
 });
 
+describe('LobbyView: Start while the match is being made', () => {
+  it('is busy and keeps the focus, and is ready again if that fails', async () => {
+    const { actions, show, user } = renderLobby();
+    const start = screen.getByTestId('lobby-start');
+    // As the hook does, which is busy from the press.
+    actions.start.mockImplementation(() => show({ busy: true }));
+
+    await user.click(start);
+
+    expect(start).toHaveAttribute('aria-busy', 'true');
+    expect(start).toHaveFocus();
+    expect(start).toBeEnabled();
+    await user.click(start);
+    expect(actions.start).toHaveBeenCalledOnce();
+
+    show({ busy: false, actionError: 'no_locations' });
+    expect(start).not.toHaveAttribute('aria-busy');
+    expect(start).toHaveFocus();
+  });
+
+  it('is not busy while something else is', async () => {
+    const { show, user } = renderLobby();
+
+    show({ busy: true });
+
+    const start = screen.getByTestId('lobby-start');
+    expect(start).not.toHaveAttribute('aria-busy');
+    // A press now is ignored, so it must not look as if a match is being made.
+    await user.click(start);
+    expect(start).not.toHaveAttribute('aria-busy');
+  });
+
+  it('says that a press would be ignored while something else is under way', () => {
+    const { show } = renderLobby();
+    const start = screen.getByTestId('lobby-start');
+    expect(start).not.toHaveAttribute('aria-disabled');
+
+    show({ busy: true });
+    expect(start).toHaveAttribute('aria-disabled', 'true');
+    expect(start).toBeEnabled(); // it keeps the focus if it has it
+
+    show({ busy: false });
+    expect(start).not.toHaveAttribute('aria-disabled');
+  });
+});
+
+describe('LobbyView: inviting friends', () => {
+  const online = () =>
+    fakeOnline({
+      getProfile: async () => ({ id: 'p1', nickname: 'Tūī', friends: 1 }) as Profile,
+      getFriends: async () => ({
+        friends: [{ playerId: 'p9', nickname: 'Weka', level: 3, rating: 1000, division: 'silver' }],
+        incoming: [],
+        outgoing: [],
+      }),
+    });
+
+  it.each([
+    ['the host', AS_HOST],
+    ['a guest', AS_GUEST],
+  ])('offers it to %s', async (_, members) => {
+    renderLobby({ state: partyState({ members }) }, online());
+
+    expect(await screen.findByTestId('invite-friend')).toHaveAccessibleName('Invite Weka');
+  });
+
+  it('shows nothing of it in a ranked lobby', async () => {
+    const api = online();
+    const getFriends = vi.spyOn(api, 'getFriends');
+    renderLobby({ state: partyState({ lobby: { ranked: true } }) }, api);
+    await act(async () => {});
+
+    expect(screen.queryByText('Invite friends')).not.toBeInTheDocument();
+    expect(getFriends).not.toHaveBeenCalled();
+  });
+});
+
 describe('LobbyView: a host who is away', () => {
   it('says so to the others, and lets one of them take over', async () => {
     const state = partyState({ lobby: { hostAway: true }, members: AS_GUEST });
@@ -261,9 +339,7 @@ describe('LobbyView: leaving and trouble', () => {
 
     show({ unreachable: true });
     expect(screen.queryByText(note)).not.toBeInTheDocument();
-    expect(
-      screen.getByText('The game server can’t be reached. Trying again…'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('The game server can’t be reached. Trying again…')).toBeInTheDocument();
   });
 
   it.each<[GameErrorCode, string]>([

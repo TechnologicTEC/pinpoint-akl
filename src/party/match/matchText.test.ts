@@ -1,6 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { describeMatch, finalHeadline, initialOf, ranked, roundText } from './matchText';
-import { guessOf, matchState, overState, player, resultsState, roundResult } from './testMatch';
+import {
+  describeMatch,
+  DOWN_LOSS,
+  downLossText,
+  finalHeadline,
+  initialOf,
+  leavingOf,
+  ranked,
+  roundText,
+} from './matchText';
+import {
+  guessOf,
+  matchState,
+  overState,
+  player,
+  rankedGuessing,
+  rankedOver,
+  rankedResult,
+  rankedResults,
+  resultsState,
+  roundResult,
+} from './testMatch';
 
 describe('the words of a match', () => {
   it('numbers the round, out of the total when there is one', () => {
@@ -106,7 +126,78 @@ describe('the words of a match', () => {
     ],
     ['the player’s team', overState({ winners: ['p1', 'p3'], winningTeam: 1 }), 'Your team won!'],
     ['the other team', overState({ winners: ['p2', 'p4'], winningTeam: 2 }), 'Team 2 won'],
+    ['the player, in a ranked duel', rankedOver(), 'You won!'],
+    ['both, in a ranked duel', rankedOver({ winners: ['p1', 'p2'] }), 'It’s a draw'],
+    [
+      'nobody, in a ranked duel that is void',
+      rankedOver({
+        status: 'abandoned',
+        winners: null,
+        ranked: rankedResult([0, 0], { voided: true }),
+      }),
+      'No result. Street View wasn’t available, so nobody’s rating changed.',
+    ],
   ])('says who won: %s', (_, match, words) => {
     expect(finalHeadline(match, 'p1')).toBe(words);
+  });
+
+  it.each([
+    ['a rise', rankedOver(), 'You won! Your rating is 1,016, up 16.'],
+    [
+      'a fall',
+      rankedOver({ winners: ['p2'], ranked: rankedResult([-16, 16]) }),
+      'Kererū won. Your rating is 984, down 16.',
+    ],
+    [
+      'no change',
+      rankedOver({ winners: ['p1', 'p2'], ranked: rankedResult([0, 0]) }),
+      'It’s a draw. Your rating stays at 1,000.',
+    ],
+    [
+      'another division',
+      rankedOver({
+        ranked: rankedResult(null, {
+          players: [{ playerId: 'p1', rating: 1_104, change: 12, division: 'gold' }],
+        }),
+      }),
+      'You won! Your rating is 1,104, up 12. You’re up to Gold.',
+    ],
+  ])('says out loud what a ranked match did to the rating: %s', (_, match, words) => {
+    expect(describeMatch(match, 'p1')).toBe(`Match over. ${words}`);
+  });
+
+  it('explains a match lost because Street View failed for the player once too often', () => {
+    const lost = rankedOver({
+      winners: ['p2'],
+      players: [player(1, { left: true, place: 2 }), player(2, { place: 1 })],
+      ranked: rankedResult([-16, 16]),
+    });
+    expect(downLossText(lost, 'p1')).toBe(DOWN_LOSS);
+    expect(describeMatch(lost, 'p1')).toBe(
+      `Match over. Kererū won. ${DOWN_LOSS} Your rating is 984, down 16.`,
+    );
+    expect(downLossText(lost, 'p2')).toBeNull();
+    expect(downLossText(rankedOver(), 'p1')).toBeNull();
+    // A party's match says 'Left' of a player who came back to watch.
+    expect(downLossText({ ...lost, ranked: null }, 'p1')).toBeNull();
+    expect(downLossText({ ...lost, phase: 'results' }, 'p1')).toBeNull();
+  });
+
+  const PARTY = { label: 'Leave party', question: 'Leave this party?', to: '/party' };
+  const RANKED = { label: 'Leave match', to: '/ranked' };
+  const AS_LOSS = 'Leave? This match will count as a loss.';
+  it.each([
+    ['a party’s match', matchState(), PARTY],
+    ['a party’s results', resultsState(), PARTY],
+    ['a ranked match', rankedGuessing(), { ...RANKED, question: AS_LOSS }],
+    ['its results', rankedResults(), { ...RANKED, question: AS_LOSS }],
+    // It is settled as its last round resolves, and leaving changes nothing any more.
+    [
+      'its last results',
+      rankedResults({ status: 'finished' }),
+      { ...RANKED, question: 'Leave this match?' },
+    ],
+  ])('says what leaving comes to: %s', (_, match, words) => {
+    expect(leavingOf(match)).toEqual(words);
   });
 });

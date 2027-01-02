@@ -1,12 +1,13 @@
 import { useId, useState } from 'react';
 import type { PartyState } from '../../lib/partyTypes';
 import type { GameErrorCode } from '../../lib/types';
+import { LeaveButton } from '../../party/LeaveButton';
 import type { useLobby } from '../../party/useLobby';
 import { Alert, Button, Card, CopyLinkField } from '../../ui';
+import { InviteFriends } from './InviteFriends';
 import { LobbySettings } from './LobbySettings';
 import { actionErrorText, NO_LIVE_UPDATES, SERVER_LOST, startBlocker } from './modeText';
 import { PlayerList } from './PlayerList';
-import { useLeaveParty } from './useLeaveParty';
 import { WaitingForHost } from './WaitingForHost';
 
 type LobbyViewProps = {
@@ -67,17 +68,6 @@ function notReadyNote(unready: number, mayStart: boolean): string {
   return `${note} ready yet.${mayStart ? ' You can start anyway.' : ''}`;
 }
 
-/** Leaves the party, then goes to the party page. The end of a match has one too. */
-export function LeaveButton({ leave }: { leave: () => Promise<void> }) {
-  const { leaving, go } = useLeaveParty(leave);
-
-  return (
-    <Button variant="secondary" data-testid="lobby-leave" busy={leaving} onClick={go}>
-      {leaving ? 'Leaving…' : 'Leave party'}
-    </Button>
-  );
-}
-
 /** A party between matches: who is here, what will be played and the way to begin. */
 export function LobbyView({
   state,
@@ -106,6 +96,15 @@ export function LobbyView({
   else if (!connected && wasConnected) trouble = 'Reconnecting…';
   else if (channelFailed) trouble = NO_LIVE_UPDATES;
   const hostName = host?.nickname ?? 'the host';
+
+  // Start is busy from its press until the server has answered. Other work leaves it be.
+  const [starting, setStarting] = useState(false);
+  if (starting && !busy) setStarting(false);
+  const start = () => {
+    // While something else is under way the press is ignored, and should not look taken.
+    if (!busy) setStarting(true);
+    actions.start();
+  };
 
   return (
     <>
@@ -141,6 +140,8 @@ export function LobbyView({
               {notReadyNote(unready, isHost && blocker === null)}
             </p>
           </Card>
+
+          <InviteFriends ranked={lobby.ranked} members={members} />
         </div>
 
         <Card as="section">
@@ -152,9 +153,13 @@ export function LobbyView({
                 size="lg"
                 data-testid="lobby-start"
                 className="mt-6 w-full"
-                disabled={blocker !== null}
+                busy={starting}
+                // A disabled button loses the focus, so not while it is busy.
+                disabled={!starting && blocker !== null}
+                // While anything is under way, a press is ignored.
+                aria-disabled={busy || undefined}
                 aria-describedby={blocker ? blockerId : undefined}
-                onClick={actions.start}
+                onClick={start}
               >
                 Start
               </Button>

@@ -56,20 +56,19 @@ export function PlayerList({ members, onlineIds, teams, onTeam }: PlayerListProp
               className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3"
             >
               <div className="flex min-w-0 flex-1 basis-48 items-center gap-3">
-                {presenceKnown && (
-                  <>
-                    {/* Filled when the player is here, hollow when not. */}
-                    <span
-                      aria-hidden="true"
-                      title={online ? 'online' : 'away'}
-                      className={cx(
-                        'size-3 shrink-0 rounded-full border-2',
-                        online ? 'border-selected bg-selected' : 'border-ink-muted',
-                      )}
-                    />
-                    <span className="sr-only">{online ? 'online' : 'away'}</span>
-                  </>
-                )}
+                {/* Filled when the player is here, hollow when not. Its room is kept until that is
+                    known, so that the names and what is under them stay in line. */}
+                <span
+                  aria-hidden="true"
+                  data-testid="presence"
+                  title={presenceKnown ? (online ? 'online' : 'away') : undefined}
+                  className={cx(
+                    'size-3 shrink-0 rounded-full border-2',
+                    !presenceKnown && 'border-transparent',
+                    presenceKnown && (online ? 'border-selected bg-selected' : 'border-ink-muted'),
+                  )}
+                />
+                {presenceKnown && <span className="sr-only">{online ? 'online' : 'away'}</span>}
                 <div className="min-w-0">
                   <p className="flex flex-wrap items-center gap-x-2">
                     <span className="font-extrabold break-all">{nickname}</span>

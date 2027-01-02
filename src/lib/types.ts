@@ -4,6 +4,8 @@ export type LatLng = { lat: number; lng: number };
 export type Bounds = { south: number; west: number; north: number; east: number };
 export type Movement = 'move' | 'nomove' | 'nmpz';
 export type PanoTarget = { panoId: string } | LatLng;
+/** The steps taken from the start of a round, as far as the controls need to know. */
+export type PanoTrail = { canUndo: boolean; marked: boolean };
 
 export interface PanoViewProps {
   target: PanoTarget;
@@ -13,7 +15,10 @@ export interface PanoViewProps {
   onError?: (error: Error) => void; // a PanoError
   resetSignal?: number; // a change returns the view to its start
   northSignal?: number; // a change turns the view to face north
+  undoSignal?: number; // a change takes the last step back
+  markSignal?: number; // a change marks the spot, or goes back to the mark and lifts it
   onHeadingChange?: (heading: number) => void; // for the compass
+  onTrailChange?: (trail: PanoTrail) => void;
 }
 
 export interface GuessMapProps {
@@ -30,9 +35,31 @@ export interface ResultMapProps {
   areas?: { paths: LatLng[][]; color?: string }[];
 }
 
+/** A place on a community map, as its maker sees it. */
+export type MapPlace = {
+  id: number;
+  lat: number;
+  lng: number;
+  suburbName: string | null;
+  stale: boolean; // its panorama has been reported, so it is not dealt
+};
+
+export interface EditorMapProps {
+  bounds: Bounds;
+  places: MapPlace[];
+  draft: LatLng | null; // the spot picked and not yet added
+  selectedId: number | null;
+  onPick: (at: LatLng) => void;
+  onSelect: (id: number) => void;
+  disabled?: boolean;
+}
+
 export type GameSettings = { movement: Movement; timeLimitS: number | null; rounds: number };
 
 export type GameMode = 'classic' | 'daily' | 'challenge' | 'streak';
+
+/** For a player's best round in a suburb. */
+export type Medal = 'bronze' | 'silver' | 'gold';
 
 export type MapInfo = {
   slug: string;
@@ -42,6 +69,7 @@ export type MapInfo = {
   scaleM: number;
   locationCount: number;
   online?: boolean; // true when games on it are saved on the server
+  kind?: 'official' | 'community'; // only the server says
 };
 
 export type GameHandle = {
@@ -86,6 +114,7 @@ export type GameSummary = {
   xpGained?: number;
   newBadges?: Badge[];
   streak?: number | null; // null unless it was a streak game
+  medals?: { suburbName: string; medal: Medal }[]; // this game's best in each suburb
 };
 
 export interface GameApi {
@@ -126,6 +155,15 @@ export type GameErrorCode =
   | 'not_in_match'
   | 'already_guessed'
   | 'round_over'
+  | 'server_full'
+  | 'unknown_player'
+  | 'too_many_friends'
+  | 'invalid_name'
+  | 'invalid_place'
+  | 'place_too_close'
+  | 'map_full'
+  | 'not_enough_places'
+  | 'map_published'
   | 'server_unavailable'; // the client's own: the server could not be reached or made no sense
 
 export class GameError extends Error {

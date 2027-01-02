@@ -1,4 +1,5 @@
-import type { StreakResult } from '../../lib/onlineTypes';
+import type { Badge, StreakResult } from '../../lib/onlineTypes';
+import { describeBadges } from '../text';
 
 export const NO_STREET =
   'Street View has nothing to show here. Pin your best guess, or leave the game.';
@@ -19,8 +20,15 @@ export function describeAnswer(result: StreakResult): string {
   return [verdictText(result), pinText(result)].filter(Boolean).join(' ');
 }
 
-/** The end of the game, for a screen reader. */
-export function describeEnding(result: StreakResult | null, streak: number): string {
-  const final = `Final streak: ${streak}.`;
-  return result ? `${describeAnswer(result)} ${final}` : final;
+/** The end of the game, with the badges it earned once they are known, for a screen reader. */
+export function describeEnding(
+  result: StreakResult | null,
+  streak: number,
+  newBadges: Badge[] = [],
+): string {
+  return [
+    ...(result ? [describeAnswer(result)] : []),
+    `Final streak: ${streak}.`,
+    ...describeBadges(newBadges),
+  ].join(' ');
 }

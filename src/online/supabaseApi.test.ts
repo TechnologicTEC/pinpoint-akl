@@ -119,7 +119,7 @@ describe('createSupabaseApi', () => {
   const CONTRACT: {
     [M in keyof OnlineApi]: [Parameters<OnlineApi[M]>, string, Record<string, unknown>?];
   } = {
-    getProfile: [['p1'], 'get_profile', { p_id: 'p1' }],
+    getProfile: [['00000000-0000-4000-8000-000000000001'], 'get_profile', { p_id: '00000000-0000-4000-8000-000000000001' }],
     setNickname: [['Tūī'], 'set_nickname', { p_nickname: 'Tūī' }],
     myGames: [[5], 'my_games', { p_limit: 5 }],
     leaderboard: [
@@ -158,17 +158,59 @@ describe('createSupabaseApi', () => {
       'admin_recheck',
       { p_rows: [{ id: 9, pano_id: 'p' }] },
     ],
+    explorerProgress: [[], 'explorer_progress'],
+    browseMaps: [['likes', 2], 'browse_maps', { p_sort: 'likes', p_page: 2 }],
+    myMaps: [[], 'my_maps'],
+    getMap: [['abcd2345'], 'get_map', { p_slug: 'abcd2345' }],
+    createMap: [
+      ['West Coast', 'Black sand.'],
+      'create_map',
+      { p_name: 'West Coast', p_description: 'Black sand.' },
+    ],
+    updateMap: [
+      ['abcd2345', 'West Coast', ''],
+      'update_map',
+      { p_slug: 'abcd2345', p_name: 'West Coast', p_description: '' },
+    ],
+    getMapDraft: [['abcd2345'], 'get_map_draft', { p_slug: 'abcd2345' }],
+    addMapPlace: [
+      ['abcd2345', { lat: -36.85, lng: 174.76 }, 'x'],
+      'add_map_place',
+      { p_slug: 'abcd2345', p_lat: -36.85, p_lng: 174.76, p_pano_id: 'x' },
+    ],
+    removeMapPlace: [
+      ['abcd2345', 12],
+      'remove_map_place',
+      { p_slug: 'abcd2345', p_place_id: 12 },
+    ],
+    publishMap: [['abcd2345', true], 'publish_map', { p_slug: 'abcd2345', p_published: true }],
+    deleteMap: [['abcd2345'], 'delete_map', { p_slug: 'abcd2345' }],
+    likeMap: [['abcd2345', false], 'like_map', { p_slug: 'abcd2345', p_liked: false }],
+    rankedEnqueue: [[], 'ranked_enqueue'],
+    rankedStatus: [[], 'ranked_status'],
+    rankedCancel: [[], 'ranked_cancel'],
+    rankedBoard: [[], 'ranked_board'],
+    friendRequest: [['Tūī'], 'friend_request', { p_nickname: 'Tūī' }],
+    friendAnswer: [['p2', false], 'friend_answer', { p_player_id: 'p2', p_accept: false }],
+    friendRemove: [['p2'], 'friend_remove', { p_player_id: 'p2' }],
+    getFriends: [[], 'get_friends'],
+    friendInvite: [['p2'], 'friend_invite', { p_player_id: 'p2' }],
+    getInbox: [[], 'get_inbox'],
+    dismissInvite: [['ABC234'], 'dismiss_invite', { p_code: 'ABC234' }],
   };
+  // The server only says `true` to these.
+  const NO_ANSWER = ['claimAdmin', 'deleteMap', 'friendInvite'];
 
   it.each(Object.entries(CONTRACT))(
     'every OnlineApi method calls the RPC of the contract with its argument names: %s',
     async (method, [args, fn, rpcArgs]) => {
-      const { api, rpc } = setup();
+      const { api, rpc } = setup({ is_me: true });
       const call = api[method as keyof OnlineApi] as (...given: unknown[]) => Promise<unknown>;
 
-      await call(...args);
+      const answer = await call(...args);
 
       expect(rpc.mock.calls).toEqual([rpcArgs ? [fn, rpcArgs] : [fn]]);
+      expect(answer).toEqual(NO_ANSWER.includes(method) ? undefined : { isMe: true });
     },
   );
 
@@ -180,6 +222,13 @@ describe('createSupabaseApi', () => {
     expect(rpc).toHaveBeenCalledWith('get_profile', { p_id: null });
   });
 
+  it('getProfile knows without asking that no player has an id that is not one', async () => {
+    const { api, rpc } = setup();
+
+    await expect(api.getProfile('not-an-id')).rejects.toMatchObject({ code: 'not_allowed' });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it('myGames without a limit leaves it to the server default', async () => {
     const { api, rpc } = setup();
 
@@ -187,11 +236,5 @@ describe('createSupabaseApi', () => {
 
     // An undefined value is left out of the JSON that is sent; a null would override the default.
     expect(rpc).toHaveBeenCalledWith('my_games', { p_limit: undefined });
-  });
-
-  it('claimAdmin resolves with nothing', async () => {
-    const { api } = setup(true);
-
-    await expect(api.claimAdmin('code')).resolves.toBeUndefined();
   });
 });

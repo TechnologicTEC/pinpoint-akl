@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { GameError, type GameHandle } from '../../lib/types';
+import { GameError, type GameErrorCode, type GameHandle } from '../../lib/types';
 
 type FailureMessages = {
   /** The map has nowhere to play. */
   noLocations: string;
   /** Anything else. */
   other: string;
+};
+
+/** What the server says no to in the same words for every kind of game. */
+const REFUSALS: Partial<Record<GameErrorCode, string>> = {
+  rate_limited: 'That’s a lot of games for one day. Try again tomorrow.',
+  server_full:
+    'The game server is full right now. You can still play a solo game on an official map.',
+  unknown_map: 'That map can’t be played any more. Choose another one.',
 };
 
 /**
@@ -42,8 +50,9 @@ export function useOpenNewGame<Args extends unknown[]>(
     })().catch((reason: unknown) => {
       inFlight.current = false;
       setStarting(false);
-      const noLocations = reason instanceof GameError && reason.code === 'no_locations';
-      setError(noLocations ? messages.noLocations : messages.other);
+      const code = reason instanceof GameError ? reason.code : undefined;
+      if (code === 'no_locations') setError(messages.noLocations);
+      else setError((code && REFUSALS[code]) ?? messages.other);
     });
   }
 

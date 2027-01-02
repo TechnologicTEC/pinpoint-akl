@@ -1,18 +1,26 @@
 import { useState } from 'react';
-import { useLocation } from 'react-router';
+import { Link, useLocation } from 'react-router';
+import { formatTimeLimit, MOVEMENT_LABELS } from '../../lib/format';
 import { DEFAULT_SETTINGS, type GameSettings, type Movement } from '../../lib/types';
 import { useOnline } from '../../online/OnlineProvider';
-import { Alert, Button, Card, SegmentedControl, Select, type SegmentedOption } from '../../ui';
+import {
+  Alert,
+  Button,
+  Card,
+  LoadFailed,
+  SegmentedControl,
+  Select,
+  type SegmentedOption,
+} from '../../ui';
 import { ChallengeButton } from '../challenge/ChallengeButton';
 import { MapCard } from './MapCard';
-import { useMaps } from './useMaps';
-import { DEFAULT_MAP_SLUG, useStartGame } from './useStartGame';
+import { SentMapCard } from './SentMapCard';
+import { useMapChoice, useMaps } from './useMaps';
+import { useStartGame } from './useStartGame';
 
-const MOVEMENT_OPTIONS: SegmentedOption<Movement>[] = [
-  { value: 'move', label: 'Moving' },
-  { value: 'nomove', label: 'No moving' },
-  { value: 'nmpz', label: 'Fixed view' },
-];
+const MOVEMENT_OPTIONS: SegmentedOption<Movement>[] = (
+  Object.keys(MOVEMENT_LABELS) as Movement[]
+).map((value) => ({ value, label: MOVEMENT_LABELS[value] }));
 
 const MOVEMENT_EXPLANATIONS: Record<Movement, string> = {
   move: 'Walk the streets, look around and zoom in.',
@@ -21,43 +29,33 @@ const MOVEMENT_EXPLANATIONS: Record<Movement, string> = {
 };
 
 const TIMER_OFF = 'off';
-const TIMER_OPTIONS = [
-  { seconds: null, label: 'Off' },
-  { seconds: 30, label: '30 s' },
-  { seconds: 60, label: '60 s' },
-  { seconds: 120, label: '2 min' },
-  { seconds: 300, label: '5 min' },
-];
+const TIME_LIMITS_S = [null, 30, 60, 120, 300];
 
 /**
  * The choices above, plus the time limit the page was sent with when it is not one of them (the
  * daily's is 180 s). A select with no option for its value shows the first one instead.
  */
-function timerOptionsWith(sent: number | null) {
-  if (sent === null || TIMER_OPTIONS.some(({ seconds }) => seconds === sent)) return TIMER_OPTIONS;
-  const label = sent % 60 === 0 ? `${sent / 60} min` : `${sent} s`;
-  return [...TIMER_OPTIONS, { seconds: sent, label }].sort(
-    (a, b) => (a.seconds ?? 0) - (b.seconds ?? 0),
-  );
+function timeLimitsWith(sent: number | null) {
+  if (TIME_LIMITS_S.includes(sent)) return TIME_LIMITS_S;
+  return [...TIME_LIMITS_S, sent].sort((a, b) => (a ?? 0) - (b ?? 0));
 }
 
-/** What a link to this page may say to have chosen already, in the router's state. */
-type Preset = { mapSlug?: string; settings?: GameSettings } | null;
+/** The settings a link to this page may choose, in the router's state. useMapChoice reads the map. */
+type Preset = { settings?: GameSettings } | null;
 
 export function PlayPage() {
   const { loading, failed, maps, retry } = useMaps();
   const { start, starting, error } = useStartGame();
   const preset = useLocation().state as Preset;
   const settings = preset?.settings ?? DEFAULT_SETTINGS;
-  const [chosenSlug, setChosenSlug] = useState(preset?.mapSlug ?? DEFAULT_MAP_SLUG);
+  const { sent, selected, choose } = useMapChoice(maps);
   const [movement, setMovement] = useState<Movement>(settings.movement);
   const [timeLimitS, setTimeLimitS] = useState<number | null>(settings.timeLimitS);
   // Settled on arrival, like the choice itself.
-  const [timerOptions] = useState(() => timerOptionsWith(settings.timeLimitS));
+  const [timeLimits] = useState(() => timeLimitsWith(settings.timeLimitS));
   // Only with a server are there leaderboards for a map to be missing from.
   const online = useOnline().status === 'online';
 
-  const selected = maps.find((map) => map.slug === chosenSlug) ?? maps[0];
   const chosenSettings = { movement, timeLimitS, rounds: DEFAULT_SETTINGS.rounds };
 
   return (
@@ -71,20 +69,29 @@ export function PlayPage() {
       {/* On a wide screen the settings and the start button share a card. On a narrow one only the
           settings have it, and the button is part of this column, so that it can stick to the
           bottom of the screen all the way down. Whatever takes the focus scrolls clear of it. */}
-      <div className="mt-9 flex flex-col gap-8 max-lg:[&_:is(button,select)]:scroll-mb-28 lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-10">
+      <div className="mt-9 flex flex-col gap-8 max-lg:[&_:is(a,button,select)]:scroll-mb-28 lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-10">
         <div>
+          <SentMapCard
+            sent={sent}
+            selected={sent.status === 'ready' && selected === sent.map}
+            onSelect={choose}
+          >
+            {sent.status === 'ready' && (
+              <Link
+                to={`/streak?map=${sent.map.slug}`}
+                className="mt-1 inline-flex min-h-11 items-center rounded-sm font-bold"
+              >
+                Play Suburb Streak on this map
+              </Link>
+            )}
+          </SentMapCard>
           {loading && (
             <p role="status" className="text-ink-muted">
               Loading maps…
             </p>
           )}
           {failed && (
-            <Alert>
-              <p>The maps didn’t load.</p>
-              <Button variant="secondary" className="mt-3" onClick={retry}>
-                Try again
-              </Button>
-            </Alert>
+            <LoadFailed what="The maps" onRetry={retry} />
           )}
           {!loading && !failed && maps.length === 0 && (
             <p className="text-ink-muted">There are no maps to play yet.</p>
@@ -101,7 +108,7 @@ export function PlayPage() {
                   map={map}
                   selected={map === selected}
                   localOnly={online && !map.online}
-                  onSelect={() => setChosenSlug(map.slug)}
+                  onSelect={() => choose(map.slug)}
                 />
               ))}
             </div>
@@ -149,9 +156,9 @@ export function PlayPage() {
                 setTimeLimitS(event.target.value === TIMER_OFF ? null : Number(event.target.value))
               }
             >
-              {timerOptions.map(({ seconds, label }) => (
-                <option key={label} value={seconds ?? TIMER_OFF}>
-                  {label}
+              {timeLimits.map((seconds) => (
+                <option key={seconds ?? TIMER_OFF} value={seconds ?? TIMER_OFF}>
+                  {formatTimeLimit(seconds)}
                 </option>
               ))}
             </Select>

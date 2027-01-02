@@ -1,12 +1,26 @@
-import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react';
-import type { Bounds, GuessMapProps, LatLng, ResultMapProps } from '../lib/types';
+import { useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
+import type {
+  Bounds,
+  EditorMapProps,
+  GuessMapProps,
+  LatLng,
+  MapPlace,
+  ResultMapProps,
+} from '../lib/types';
+import { cx } from '../ui';
+import { CentreButton, Crosshair } from './controls';
 import { fractionToLatLng, latLngToFraction } from './project';
+import { useKeyboardFocus } from './useKeyboardFocus';
 
 const GUESS_COLOUR = '#d6453d';
 const ANSWER_COLOUR = '#0b1f3a';
 const OUTLINE = '#ffffff';
 const AREA_FILL_OPACITY = 0.3;
-const KEY_STEP = 0.05; // how far one arrow key moves the pin, as a share of the map
+const KEY_STEP = 0.05; // how far one arrow key moves the pin or crosshair, as a share of the map
+
+// A hair less for the map maker's crosshair. In whole steps it would only ever stop at round numbers
+// of degrees, where the made-up Street View has nothing.
+const CROSSHAIR_STEP_SHARE = 0.9996;
 
 // A teal rectangle under a faint grid, eight cells each way.
 const GRID_LINE = 'rgba(255, 255, 255, 0.09) 1px, transparent 1px';
@@ -28,7 +42,25 @@ const ARROWS = new Map([
 
 type Fraction = { x: number; y: number };
 
+const CENTRE: Fraction = { x: 0.5, y: 0.5 };
+
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
+
+// A point one arrow key along, held inside the map.
+const nudge = (from: Fraction, step: Fraction): Fraction => ({
+  x: clamp(from.x + step.x),
+  y: clamp(from.y + step.y),
+});
+
+// Where in the map a click fell. A box with no size, as in a test without layout, counts as
+// clicked in the middle.
+function clickedAt(event: MouseEvent<HTMLDivElement>): Fraction {
+  const box = event.currentTarget.getBoundingClientRect();
+  return {
+    x: box.width > 0 ? (event.clientX - box.left) / box.width : CENTRE.x,
+    y: box.height > 0 ? (event.clientY - box.top) / box.height : CENTRE.y,
+  };
+}
 
 // Where a position sits on the map; one outside the bounds is held at the edge.
 function placeOf(bounds: Bounds, position: LatLng): Fraction {
@@ -96,10 +128,7 @@ export function MockGuessMap({ bounds, guess, onGuessChange, disabled = false }:
 
   function handleClick(event: MouseEvent<HTMLDivElement>) {
     if (disabled) return;
-    const box = event.currentTarget.getBoundingClientRect();
-    // A box with no size, as in a test without layout, counts as clicked in the middle.
-    const x = box.width > 0 ? (event.clientX - box.left) / box.width : 0.5;
-    const y = box.height > 0 ? (event.clientY - box.top) / box.height : 0.5;
+    const { x, y } = clickedAt(event);
     onGuessChange(fractionToLatLng(bounds, x, y));
   }
 
@@ -107,8 +136,8 @@ export function MockGuessMap({ bounds, guess, onGuessChange, disabled = false }:
     const step = ARROWS.get(event.key);
     if (disabled || !step) return;
     event.preventDefault(); // the arrow keys would otherwise scroll the page
-    const from = pin ?? { x: 0.5, y: 0.5 };
-    onGuessChange(fractionToLatLng(bounds, clamp(from.x + step.x), clamp(from.y + step.y)));
+    const { x, y } = nudge(pin ?? CENTRE, step);
+    onGuessChange(fractionToLatLng(bounds, x, y));
   }
 
   return (
@@ -212,6 +241,107 @@ export function MockResultMap({ bounds, rounds, areas = [] }: ResultMapProps) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+function PlaceDisc(props: {
+  at: Fraction;
+  place: MapPlace;
+  selected: boolean;
+  onClick: (event: MouseEvent) => void;
+}) {
+  const { stale } = props.place;
+  return (
+    <svg
+      data-testid="editor-place"
+      aria-hidden="true"
+      viewBox="-11 -11 22 22"
+      onClick={props.onClick}
+      className={cx(
+        'absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer overflow-visible',
+        props.selected ? 'z-10 size-[30px]' : 'size-5',
+      )}
+      style={at(props.at)}
+    >
+      <circle
+        r="8"
+        fill={ANSWER_COLOUR}
+        stroke={stale ? undefined : OUTLINE}
+        className={stale ? 'stroke-danger' : undefined}
+        strokeWidth={stale ? 4 : 2}
+      />
+      {stale && (
+        <text fontSize="11" fontWeight="700" {...MARKER_TEXT}>
+          !
+        </text>
+      )}
+    </svg>
+  );
+}
+
+// Stands in for the map maker's map. The sample map never pans, so the arrow keys move the
+// crosshair instead.
+export function MockEditorMap(props: EditorMapProps) {
+  const { bounds, places, draft, selectedId, onPick, onSelect, disabled = false } = props;
+  const [crosshair, setCrosshair] = useState(CENTRE);
+  const keyboard = useKeyboardFocus();
+
+  function pick({ x, y }: Fraction) {
+    if (!disabled) onPick(fractionToLatLng(bounds, x, y));
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const step = ARROWS.get(event.key);
+    if (disabled || (!step && event.key !== 'Enter')) return;
+    event.preventDefault(); // the arrow keys would otherwise scroll the page
+    if (step) {
+      const { x, y } = step;
+      setCrosshair(
+        nudge(crosshair, { x: x * CROSSHAIR_STEP_SHARE, y: y * CROSSHAIR_STEP_SHARE }),
+      );
+    } else pick(crosshair);
+  }
+
+  return (
+    <div className="absolute inset-0" {...keyboard.handlers}>
+      <CentreButton
+        label="Put a place at the centre"
+        disabled={disabled}
+        onClick={() => pick(crosshair)}
+      />
+      <div
+        data-testid="mock-editor-map"
+        role="application"
+        aria-label="Sample map. Click, or move the crosshair with the arrow keys and press Enter, to pick a spot."
+        aria-disabled={disabled}
+        tabIndex={0}
+        onClick={(event) => pick(clickedAt(event))}
+        onKeyDown={handleKeyDown}
+        className={cx(
+          'absolute inset-0 isolate overflow-hidden select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+          disabled ? 'cursor-default' : 'cursor-crosshair',
+        )}
+        style={SURFACE}
+      >
+        <SampleTag />
+        {places.map((place) => (
+          <PlaceDisc
+            key={place.id}
+            at={placeOf(bounds, place)}
+            place={place}
+            selected={place.id === selectedId}
+            onClick={(event) => {
+              event.stopPropagation(); // not a pick
+              if (!disabled) onSelect(place.id);
+            }}
+          />
+        ))}
+        {draft && (
+          <Pin testId="editor-draft" place={placeOf(bounds, draft)} colour={GUESS_COLOUR} />
+        )}
+      </div>
+      {keyboard.focused && <Crosshair at={crosshair} />}
     </div>
   );
 }

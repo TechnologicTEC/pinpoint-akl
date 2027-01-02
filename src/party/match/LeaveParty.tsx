@@ -1,12 +1,23 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useLeaveParty } from '../../features/party/useLeaveParty';
 import { LeaveQuestion } from '../../game/LeaveQuestion';
-import { PLATE_BUTTON } from '../../game/plate';
+import { PLATE, PLATE_BUTTON } from '../../game/plate';
 import { Sign } from '../../game/Sign';
 
-/** The way out of a party while its match is running. It asks first. */
-export function LeaveParty({ onLeave }: { onLeave: () => Promise<void> }) {
-  const { leaving, go } = useLeaveParty(onLeave);
+type LeavePartyProps = {
+  onLeave: () => Promise<void>;
+  label?: string;
+  question?: string;
+  /** The page to go to afterwards. */
+  to?: string;
+  /** What else is on the sign, beside the button. It makes way for the question. */
+  children?: ReactNode;
+};
+
+/** The way out of a party, or of a ranked match, while the match is running. It asks first. */
+export function LeaveParty(props: LeavePartyProps) {
+  const { onLeave, label = 'Leave party', question = 'Leave this party?', to, children } = props;
+  const { leaving, go } = useLeaveParty(onLeave, to);
   const [asking, setAsking] = useState(false);
   const [refocus, setRefocus] = useState(false);
 
@@ -18,7 +29,7 @@ export function LeaveParty({ onLeave }: { onLeave: () => Promise<void> }) {
         </p>
       ) : asking ? (
         <LeaveQuestion
-          question="Leave this party?"
+          question={question}
           stayText="Stay"
           onLeave={go}
           onStay={(hadFocus) => {
@@ -27,15 +38,18 @@ export function LeaveParty({ onLeave }: { onLeave: () => Promise<void> }) {
           }}
         />
       ) : (
-        <button
-          type="button"
-          data-testid="match-leave"
-          autoFocus={refocus}
-          onClick={() => setAsking(true)}
-          className={PLATE_BUTTON}
-        >
-          Leave party
-        </button>
+        <div className={PLATE}>
+          {children}
+          <button
+            type="button"
+            data-testid="match-leave"
+            autoFocus={refocus}
+            onClick={() => setAsking(true)}
+            className={PLATE_BUTTON}
+          >
+            {label}
+          </button>
+        </div>
       )}
     </Sign>
   );

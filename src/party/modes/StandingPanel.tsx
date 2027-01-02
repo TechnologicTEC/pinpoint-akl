@@ -1,18 +1,18 @@
 import { findPlayer } from '../match/matchText';
 import type { ModeProps } from './index';
+import { LiveNote } from './LiveNote';
 
-/** How many are still in, and for one who is not, that they are watching now. */
-export function StandingStatus({ match, me }: ModeProps) {
+/** How many are still in. The screen itself tells one who is not that they are watching. */
+export function StandingStatus({ match }: ModeProps) {
   const left = match.players.filter((player) => !player.left && player.eliminatedRound === null);
-  const out = findPlayer(match, me)?.eliminatedRound != null;
 
   return (
-    <div role="status" className="rounded-control bg-sunken/90 px-4 py-1.5 text-center text-ink">
-      <p className="font-extrabold">
-        {left.length} {left.length === 1 ? 'player' : 'players'} left
-      </p>
-      {out && <p>You’re out. Watching the rest.</p>}
-    </div>
+    <p
+      role="status"
+      className="rounded-control bg-sunken/90 px-4 py-1.5 text-center font-extrabold text-ink"
+    >
+      {left.length} {left.length === 1 ? 'player' : 'players'} left
+    </p>
   );
 }
 
@@ -22,10 +22,10 @@ export function StandingRoundNote({ match }: ModeProps) {
   if (out.length === 0) return null;
 
   return (
-    <div role="status" className="mt-3 text-xl font-extrabold">
+    <LiveNote className="mt-3 text-xl font-extrabold">
       {out.map(({ playerId }) => (
         <p key={playerId}>{findPlayer(match, playerId)?.nickname} is out.</p>
       ))}
-    </div>
+    </LiveNote>
   );
 }

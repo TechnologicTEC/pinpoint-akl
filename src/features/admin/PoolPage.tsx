@@ -5,7 +5,7 @@ import type { OnlineApi, PoolStatus, Profile } from '../../lib/onlineTypes';
 import { GameError } from '../../lib/types';
 import { useOnline } from '../../online/OnlineProvider';
 import { RequireOnline } from '../../online/RequireOnline';
-import { Alert, Button, Card } from '../../ui';
+import { Alert, Button, Card, LoadFailed } from '../../ui';
 import { SUBURB_COUNT, usePoolRun } from './usePoolRun';
 
 const VERIFIED_NEEDED = 150; // a map's games are dealt by the server from here up
@@ -91,12 +91,7 @@ function Pool({ api }: { api: OnlineApi }) {
 
   if (loadFailed) {
     return (
-      <Alert className="max-w-xl">
-        <p>The pool didn’t load.</p>
-        <Button variant="secondary" className="mt-3" onClick={reload}>
-          Try again
-        </Button>
-      </Alert>
+      <LoadFailed what="The pool" onRetry={reload} />
     );
   }
   if (!pool) {
@@ -199,7 +194,7 @@ function MapTable({ verifiedByMap }: Pick<PoolStatus, 'verifiedByMap'>) {
     <section aria-labelledby="maps-heading">
       <h2 id="maps-heading">Maps</h2>
       <p className="mt-2 text-ink-muted">
-        A map goes online once it has {VERIFIED_NEEDED} verified locations.
+        A map goes online once it has {VERIFIED_NEEDED} places with Street View.
       </p>
       <table aria-labelledby="maps-heading" className="mt-4 w-full text-left">
         <thead className="text-sm text-ink-muted">

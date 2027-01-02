@@ -19,6 +19,10 @@ import {
   partyWith,
   player,
   PLAYERS,
+  rankedGuessing,
+  rankedOver,
+  rankedResult,
+  rankedResults,
   resultsState,
   START,
 } from './match/testMatch';
@@ -79,6 +83,7 @@ function show(match: MatchState | null, who: Who = {}, overrides: Partial<Props>
   const actions = {
     guess: vi.fn(),
     reportBad: vi.fn(),
+    reportDown: vi.fn(),
     rematch: vi.fn(),
     claimHost: vi.fn(),
     react: vi.fn(),
@@ -262,20 +267,89 @@ describe('MatchScreen: guessing', () => {
     expect(guessedAt).toBeLessThan(reportBad.mock.invocationCallOrder[0]);
   });
 
+  const WATCHING = 'You’re watching this round.';
+  const OUT = { players: [player(1, { eliminatedRound: 1 }), ...PLAYERS.slice(1)] };
   it.each([
-    ['not in the match', { iAmIn: false }, 'p1'],
-    ['eliminated', { players: [player(1, { eliminatedRound: 1 }), ...PLAYERS.slice(1)] }, 'p1'],
-    ['a newcomer', { iAmIn: false }, 'p5'],
-  ])('a player who is %s watches', (_, overrides, me) => {
+    ['not in the match', { iAmIn: false }, 'p1', WATCHING],
+    ['eliminated', OUT, 'p1', 'You’re out. Watching the rest.'],
+    ['a newcomer', { iAmIn: false }, 'p5', WATCHING],
+  ])('a player who is %s watches', (_, overrides, me, words) => {
     const { guess } = show(matchState(overrides), { me });
 
     expect(screen.getByTestId('mock-pano')).toBeVisible();
     expect(screen.getAllByTestId('match-player')).toHaveLength(4);
-    expect(screen.getByText('You’re watching this round.')).toBeVisible();
+    expect(screen.getByText(words)).toBeVisible();
     expect(screen.queryByTestId('match-guess')).not.toBeInTheDocument();
     expect(views.mounts.guess).toBe(0);
     fireEvent.keyDown(document.body, { key: 'Enter' });
     expect(guess).not.toHaveBeenCalled();
+  });
+
+  it.each(['last_standing', 'survival'] as const)(
+    'tells a player who goes out of %s once that they are watching, and keeps the guess map for later',
+    (mode) => {
+      const { guess, update } = show(matchState({ mode, totalRounds: null }));
+      placePin();
+      update(resultsState({ mode, totalRounds: null }));
+      update(matchState({ mode, totalRounds: null, roundNo: 2, ...OUT }));
+
+      expect(screen.getAllByText(/Watching the rest/)).toHaveLength(1);
+      expect(screen.queryByText(WATCHING)).not.toBeInTheDocument();
+      expect(announced()).toBe('Round 2. 90 seconds. You’re watching this round.');
+      expect(screen.getByTestId('match-guess').closest('[inert]')).not.toBeNull();
+      expect(views.mounts.guess).toBe(1);
+      fireEvent.keyDown(document.body, { key: 'Enter' });
+      expect(guess).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('MatchScreen: along the street', () => {
+  const press = (key: string) => fireEvent.keyDown(document.body, { key });
+  const step = () => screen.getByTestId('mock-pano').dataset.step;
+  const walk = () => fireEvent.click(screen.getByTestId('mock-walk'));
+
+  it('Z takes a step back, C marks the spot and goes back to it, as in a solo game', () => {
+    show(matchState());
+    walk();
+    walk();
+    press('z');
+    expect(step()).toBe('1');
+    press('c');
+    expect(screen.getByRole('button', { name: 'Back to your mark' })).toBeInTheDocument();
+    walk();
+    press('c');
+    expect(step()).toBe('1');
+    press('r');
+    expect(step()).toBe('0');
+  });
+
+  it('has a button for each too', () => {
+    show(matchState());
+    expect(screen.getByTestId('step-back')).toHaveAttribute('aria-disabled', 'true');
+    walk();
+    fireEvent.click(screen.getByTestId('step-back'));
+    expect(step()).toBe('0');
+    fireEvent.click(screen.getByTestId('mark-spot'));
+    expect(screen.getByText('Spot marked.')).toBeInTheDocument();
+    walk();
+    fireEvent.click(screen.getByTestId('return-to-start'));
+    expect(step()).toBe('0');
+  });
+
+  it('works for one who only watches, whose keys guess nothing', () => {
+    const { guess } = show(matchState({ iAmIn: false }));
+    walk();
+    press('z');
+    expect(step()).toBe('0');
+    press('Enter');
+    expect(guess).not.toHaveBeenCalled();
+  });
+
+  it('has neither where the settings keep the player in one place', () => {
+    show(matchState({ settings: { movement: 'nomove', timeLimitS: 60, rounds: 5 } }));
+    expect(screen.queryByTestId('step-back')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('mark-spot')).not.toBeInTheDocument();
   });
 });
 
@@ -389,6 +463,33 @@ describe('MatchScreen: a street that cannot be shown', () => {
     expect(reportBad).toHaveBeenCalledTimes(3);
   });
 
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it('is reported once more, 2 s after the connection lost the report', async () => {
+    const { reportBad, update } = show(bad('bad-1'));
+    update(bad('bad-1'), { actionError: 'server_unavailable' });
+    await wait(1_999);
+    expect(reportBad).toHaveBeenCalledTimes(1);
+    await wait(1);
+    expect(reportBad).toHaveBeenCalledTimes(2);
+
+    update(bad('bad-1'), { busy: true });
+    update(bad('bad-1'), { actionError: 'server_unavailable' });
+    await wait(10_000);
+    expect(reportBad).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['the server refused', bad('bad-1'), { actionError: 'rate_limited' as const }],
+    ['another street has come', bad('good-1'), { actionError: 'server_unavailable' as const }],
+    ['the round is over', resultsState(), { actionError: 'server_unavailable' as const }],
+  ])('is not reported again when %s', async (_, next, overrides) => {
+    const { reportBad, update } = show(bad('bad-1'));
+    update(next, overrides);
+    await wait(10_000);
+    expect(reportBad).toHaveBeenCalledOnce();
+  });
+
   it('waits its turn to be reported', () => {
     const { reportBad, update } = show(bad('bad-1'), {}, { busy: true });
     expect(reportBad).not.toHaveBeenCalled();
@@ -437,9 +538,10 @@ describe('MatchScreen: a street that cannot be shown', () => {
   it('does not take the blame for Google Maps, which stays down in later rounds until it shows a street', () => {
     const DOWN = 'Google Maps couldn’t load. Check your connection, then reload the page.';
     // The panorama says so once, and then nothing more, as Google's does when its script is blocked.
-    const { reportBad, update } = show(matchState());
+    const { reportBad, reportDown, update } = show(matchState());
     act(() => views.pano!.onError?.(new PanoError('provider_down')));
     expect(reportBad).not.toHaveBeenCalled();
+    expect(reportDown).not.toHaveBeenCalled();
     expect(screen.getByTestId('match-no-street')).toHaveTextContent(DOWN);
     expect(announced()).toBe(DOWN);
 
@@ -544,6 +646,111 @@ describe('MatchScreen: the end', () => {
     const { leave } = show(overState(), { host: 'p2' });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Leave party' })));
     expect(leave).toHaveBeenCalledOnce();
+  });
+});
+
+describe('MatchScreen: a ranked match', () => {
+  const inRanked = { lobby: { ranked: true } };
+  const breakDown = () => act(() => views.pano!.onError?.(new PanoError('provider_down')));
+  const noRankedLine = () => {
+    expect(screen.queryByText(/Rating|ranked/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ranked-change')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ranked-again')).not.toBeInTheDocument();
+  };
+
+  it('is the Duel screen by another name, with both ratings and the reactions', () => {
+    const { update } = show(rankedGuessing(), inRanked);
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Ranked duel, City Centre');
+    expect(screen.getAllByTestId('health-bar')).toHaveLength(2);
+    expect(screen.getAllByText('Rating 1,000')).toHaveLength(2);
+    expect(screen.getByTestId('reaction-gg')).toBeInTheDocument();
+    update(rankedResults());
+    expect(screen.getAllByText('Rating 1,000')).toHaveLength(2);
+    expect(screen.getByTestId('reaction-gg')).toBeInTheDocument();
+  });
+
+  it('has that name while its match has not come yet', () => {
+    show(null, { lobby: { ranked: true, mode: 'duel', status: 'in_match' } }, { hidden: false });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Ranked duel, City Centre');
+  });
+
+  it('ends with the result and the change of rating', () => {
+    show(rankedOver(), inRanked);
+
+    expect(screen.getByRole('heading', { level: 2, name: 'You won!' })).toHaveFocus();
+    expect(screen.getByTestId('ranked-change')).toHaveTextContent('Rating 1,016 (+16)');
+    expect(screen.getByTestId('ranked-again')).toBeInTheDocument();
+    expect(screen.queryByTestId('match-rematch')).not.toBeInTheDocument();
+  });
+
+  it('says out loud that it has no result when it is void', () => {
+    const ranked = rankedResult([0, 0], { voided: true });
+    const { update } = show(rankedGuessing(), inRanked);
+    update(rankedOver({ status: 'abandoned', winners: null, xpGained: null, ranked }));
+
+    const words = 'No result. Street View wasn’t available, so nobody’s rating changed.';
+    expect(screen.getByRole('heading', { level: 2, name: words })).toBeInTheDocument();
+    expect(announced()).toBe(`Match over. ${words}`);
+  });
+
+  it.each([
+    ['before a round shows', () => (views.silent = true), rankedGuessing()],
+    ['during a round', () => {}, rankedGuessing()],
+    ['after a round', () => {}, rankedResults()],
+  ])('reports Street View down once when it goes %s', (_, prepare, match) => {
+    prepare();
+    const { reportBad, reportDown, update } = show(rankedGuessing(), inRanked);
+    update(match);
+    breakDown();
+    expect(reportDown).toHaveBeenCalledOnce();
+
+    breakDown();
+    update(rankedResults());
+    breakDown();
+    update(rankedGuessing({ roundNo: 2 }));
+    breakDown();
+    expect(reportDown).toHaveBeenCalledOnce();
+    expect(reportBad).not.toHaveBeenCalled();
+  });
+
+  it('reports a street with nothing to show as a party’s match does', () => {
+    const { reportBad, reportDown } = show(rankedGuessing({ target: { panoId: 'bad-1' } }), inRanked);
+    expect(reportBad).toHaveBeenCalledOnce();
+    expect(reportDown).not.toHaveBeenCalled();
+  });
+
+  it('asks before it is left, and says that it will count as a loss', async () => {
+    const { leave } = show(rankedGuessing(), inRanked);
+    fireEvent.click(screen.getByRole('button', { name: 'Leave match' }));
+    expect(screen.getByText('Leave? This match will count as a loss.')).toBeVisible();
+    expect(leave).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Leave' })));
+    expect(leave).toHaveBeenCalledOnce();
+  });
+
+  it('makes the panorama and the maps once', () => {
+    const { update } = show(rankedGuessing(), inRanked);
+    update(rankedResults());
+    update(rankedGuessing({ roundNo: 2 }));
+    update(rankedResults({ roundNo: 2 }));
+    update(rankedOver());
+    expect(views.mounts).toEqual({ pano: 1, guess: 1, result: 1 });
+  });
+
+  it.each([
+    ['a party on this server', null],
+    ['a party on a server from before', undefined],
+  ])('is not what %s plays: there is no ranked line anywhere', (_, ranked) => {
+    const party = { ranked };
+    const { update } = show(rankedGuessing(party), { lobby: { ranked: undefined } });
+    noRankedLine();
+    update(rankedResults(party));
+    noRankedLine();
+    update(rankedOver(party));
+    noRankedLine();
+    expect(screen.getByTestId('match-rematch')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Duel, City Centre');
   });
 });
 

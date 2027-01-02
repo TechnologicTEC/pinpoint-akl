@@ -1,3 +1,4 @@
+import { getMap } from '../data/maps';
 import { createServerLink, type ServerLink } from '../online/serverLink';
 import { GameError, type GameApi, type GameErrorCode, type MapInfo } from '../lib/types';
 
@@ -9,6 +10,8 @@ const FALLBACK_CODES: readonly GameErrorCode[] = [
   'server_unavailable',
   'no_locations',
   'unknown_map',
+  'rate_limited',
+  'server_full',
 ];
 
 // How long new games and the list of maps come straight from the local backend after the server could
@@ -19,7 +22,7 @@ const offline = (map: MapInfo): MapInfo => ({ ...map, online: false });
 
 /**
  * The server's games where it can deal them and the local backend's where it cannot, so that
- * a solo game can always be played. A challenge is only ever the server's.
+ * a solo game can always be played. A challenge is only ever the server's, and so is a community map.
  */
 export function createHybridApi({
   server,
@@ -59,12 +62,14 @@ export function createHybridApi({
 
     async startGame(mapSlug, settings, challengeSlug) {
       if (challengeSlug !== undefined) return server.startGame(mapSlug, settings, challengeSlug);
-      if (now() < serverDownUntil) return local.startGame(mapSlug, settings);
+      const official = getMap(mapSlug) !== undefined;
+      if (official && now() < serverDownUntil) return local.startGame(mapSlug, settings);
       try {
         return await server.startGame(mapSlug, settings);
       } catch (error) {
-        if (!(error instanceof GameError) || !FALLBACK_CODES.includes(error.code)) throw error;
+        if (!(error instanceof GameError)) throw error;
         if (error.code === 'server_unavailable') link.report(false);
+        if (!official || !FALLBACK_CODES.includes(error.code)) throw error;
         return local.startGame(mapSlug, settings);
       }
     },

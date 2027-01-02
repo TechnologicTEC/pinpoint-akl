@@ -196,6 +196,9 @@ describe('PoolPage', () => {
     const cityCentre = await screen.findByTestId('pool-map-city-centre');
     const central = screen.getByTestId('pool-map-central');
     expect(cityCentre).toHaveTextContent(/101.*needs 49 more/);
+    expect(
+      screen.getByText('A map goes online once it has 150 places with Street View.'),
+    ).toBeInTheDocument();
 
     await user.click(await startButton());
 

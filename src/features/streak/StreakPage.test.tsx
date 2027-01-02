@@ -7,6 +7,7 @@ import type { OnlineApi, Profile } from '../../lib/onlineTypes';
 import { GameError, type GameApi, type GameHandle } from '../../lib/types';
 import { OnlineProvider } from '../../online/OnlineProvider';
 import { deferred, fakeApi, fakeOnline, TEST_MAPS } from '../../test/helpers';
+import { communityMap, PLAYER } from '../maps/testMaps';
 import { StreakPage } from './StreakPage';
 
 const ONLINE = ['auckland', 'central', 'south'];
@@ -22,6 +23,7 @@ const handle = (slug: string): GameHandle => ({
 function renderStreak(
   overrides: Partial<OnlineApi> | null = {},
   listMaps: GameApi['listMaps'] = async () => maps,
+  address: string | { pathname: string; state: unknown } = '/streak',
 ) {
   const startStreak = vi
     .fn<OnlineApi['startStreak']>()
@@ -33,7 +35,7 @@ function renderStreak(
       { path: '/streak', element: <StreakPage /> },
       { path: '/game/:gameId', element: <h1>Game screen</h1> },
     ],
-    { initialEntries: ['/streak'] },
+    { initialEntries: [address] },
   );
   render(
     <ApiProvider api={fakeApi({ listMaps })}>
@@ -108,6 +110,11 @@ describe('StreakPage', () => {
   it.each([
     ['server_unavailable', 'The streak didn’t start. Try again.'],
     ['no_locations', 'The streak didn’t start: that map has no streets ready. Choose another map.'],
+    ['rate_limited', 'That’s a lot of games for one day. Try again tomorrow.'],
+    [
+      'server_full',
+      'The game server is full right now. You can still play a solo game on an official map.',
+    ],
   ] as const)('says when the game does not start: %s', async (code, message) => {
     const { user } = renderStreak({ startStreak: () => Promise.reject(new GameError(code)) });
 
@@ -136,6 +143,42 @@ describe('StreakPage', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
 
     expect(await screen.findByTestId('map-card-auckland')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  });
+
+  it.each([
+    ['the address', '/streak?map=k7m2p9qx'],
+    ['the router state', { pathname: '/streak', state: { mapSlug: 'k7m2p9qx' } }],
+  ])('puts a community map named in %s first and chosen', async (_where, address) => {
+    const getMap = async () => communityMap({ slug: 'k7m2p9qx' });
+    const { startStreak, user } = renderStreak(
+      { getProfile: async () => PLAYER, getMap },
+      undefined,
+      address,
+    );
+
+    const first = await screen.findByTestId('map-card-k7m2p9qx');
+    await screen.findByTestId('map-card-auckland');
+    expect(screen.getAllByTestId(/^map-card-/)[0]).toBe(first);
+    expect(first).toHaveAttribute('aria-pressed', 'true');
+    expect(first).toHaveTextContent('by Kererū');
+    await user.click(screen.getByTestId('streak-start'));
+
+    expect(startStreak).toHaveBeenCalledExactlyOnceWith('k7m2p9qx');
+  });
+
+  it('says when the community map has gone, and keeps the official ones', async () => {
+    renderStreak(
+      {
+        getProfile: async () => PLAYER,
+        getMap: () => Promise.reject(new GameError('unknown_map')),
+      },
+      undefined,
+      '/streak?map=k7m2p9qx',
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('That map can’t be played any more.');
+    expect(await screen.findByTestId('map-card-auckland')).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('needs the server', () => {

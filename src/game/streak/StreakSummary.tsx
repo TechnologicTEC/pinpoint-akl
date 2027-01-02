@@ -4,6 +4,7 @@ import { useStartStreak } from '../../features/streak/useStartStreak';
 import { formatScore } from '../../lib/format';
 import { useOnline } from '../../online/OnlineProvider';
 import { Alert, Button } from '../../ui';
+import { NewBadges } from '../NewBadges';
 import { Roadside } from '../Roadside';
 import { Sign } from '../Sign';
 import type { StreakState } from './streakMachine';
@@ -26,10 +27,16 @@ function useBestStreak({ result, streak }: Ending): number | null {
   return online.status === 'online' ? Math.max(online.profile.bestStreak, streak) : null;
 }
 
-/** How the final streak compares with the player's best, or null while that is not known. */
+/**
+ * How the final streak compares with the player's best, or null while that is not known. On a
+ * community map it does not count.
+ */
 function useBestStreakText(ending: Ending): string | null {
-  const { streak, previousBest } = ending;
+  const { game, streak, previousBest } = ending;
   const best = useBestStreak(ending);
+  if (game.map.kind === 'community') {
+    return 'Streaks on community maps don’t count towards your best.';
+  }
   if (best === null) return null;
   if (streak > 0 && streak >= best) {
     // For a game finished earlier, a new best cannot be told from a tie.
@@ -67,16 +74,9 @@ function EndingDetails({ ending, playAgainRef }: StreakSummaryProps) {
         </p>
       )}
       {newBadges.length > 0 && (
-        <ul aria-label="New badges" className="mt-2 flex flex-wrap gap-2">
-          {newBadges.map(({ slug, name }) => (
-            <li
-              key={slug}
-              className="rounded-control border border-selected px-3 py-1 text-sm font-bold"
-            >
-              New badge: {name}
-            </li>
-          ))}
-        </ul>
+        <div className="mt-2">
+          <NewBadges badges={newBadges} />
+        </div>
       )}
       {error && <Alert className="mt-3">{error}</Alert>}
       {/* These too come up where the guess button was on a phone. */}
@@ -95,6 +95,7 @@ function EndingDetails({ ending, playAgainRef }: StreakSummaryProps) {
         </Button>
         <Link
           to="/streak"
+          state={{ mapSlug: game.map.slug }}
           className="py-3 font-bold"
           onClick={(event) => {
             if (event.detail > 1) event.preventDefault();

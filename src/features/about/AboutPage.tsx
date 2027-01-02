@@ -32,8 +32,14 @@ function GamesKept() {
         your profile and your scores on leaderboards and challenges.
       </p>
       <p className="mt-3">
-        Clearing your browser data does not delete what the server keeps, but you lose your way back
-        to it.
+        Clearing your browser data does not delete what the server keeps, but a guest loses the way
+        back to it.
+      </p>
+      <p className="mt-3">
+        Where your profile offers it, you can keep your progress with Google, which opens the same
+        account on any device. The server then also keeps the name, email address and picture
+        address that Google gives it. They are used only to sign you in, and other players never see
+        them.
       </p>
       <p className="mt-3">
         Some games stay in this browser and never reach the server: games on a map that isn’t online

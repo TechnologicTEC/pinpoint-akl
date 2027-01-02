@@ -2,7 +2,9 @@ import { cx } from '../../ui';
 import { farthestOf, isSpared, LIVES, livesText, lossText } from '../match/lives';
 import { findPlayer, mineFirst } from '../match/matchText';
 import { PlayerBadge, PlayerName } from '../match/Scoreboard';
+import { Strip } from '../match/Strip';
 import type { ModeProps } from './index';
+import { LiveNote } from './LiveNote';
 import { StandingRoundNote } from './StandingPanel';
 
 /** Three marks, filled for each life left and hollow for each lost. */
@@ -26,23 +28,19 @@ function Lives({ lives }: { lives: number }) {
 /** Everyone's lives while a round is played, yours first. */
 export function SurvivalStatus({ match, me }: ModeProps) {
   return (
-    <ul
-      role="list"
-      aria-label="Lives"
-      className="flex max-w-full gap-1 overflow-x-auto p-1 text-sm md:flex-wrap md:justify-center"
-    >
+    <Strip label="Lives" count={match.players.length}>
       {mineFirst(match.players, me).map(({ playerId, nickname, lives }) => (
         <li
           key={playerId}
-          className="flex shrink-0 items-center gap-2 rounded-control bg-sunken/90 px-2 py-1 text-ink"
+          className="flex items-center gap-2 rounded-control bg-sunken/90 px-2 py-1 text-ink max-md:gap-1.5 max-md:px-1.5"
         >
-          <span className="flex gap-1">
+          <span className="flex min-w-0 gap-1">
             <PlayerName nickname={nickname} isMe={playerId === me} className="max-w-24" />
           </span>
           <Lives lives={lives ?? 0} />
         </li>
       ))}
-    </ul>
+    </Strip>
   );
 }
 
@@ -77,9 +75,7 @@ export function SurvivalRoundNote({ match, me }: ModeProps) {
   return (
     <div className="mt-3">
       {result.actualSuburb && (
-        <p role="status" className="text-xl font-extrabold">
-          That was {result.actualSuburb.name}.
-        </p>
+        <LiveNote className="text-xl font-extrabold">That was {result.actualSuburb.name}.</LiveNote>
       )}
       <StandingRoundNote match={match} me={me} />
       <ul role="list" aria-label="Suburbs and lives" className="mt-2 flex flex-wrap gap-1.5">

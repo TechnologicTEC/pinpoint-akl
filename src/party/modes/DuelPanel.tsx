@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { formatScore } from '../../lib/format';
 import type { MatchState, RoundResult } from '../../lib/partyTypes';
-import { findPlayer, isHurried } from '../match/matchText';
+import { findPlayer, isHurried, rankingOf } from '../match/matchText';
 import { FULL_HEALTH, HealthBar } from './HealthBar';
 import type { ModeProps } from './index';
+import { LiveNote } from './LiveNote';
 
 type Damage = RoundResult['damage'];
 
@@ -13,11 +14,13 @@ type Side = {
   name: string;
   yours?: 'you' | 'yours';
   health: number;
+  rating?: number;
   members?: string;
 };
 
 /** The two players of a Duel, or the two teams of a Team Duel, the caller's first. */
-function sidesOf({ players, teams }: MatchState, me: string): Side[] {
+function sidesOf(match: MatchState, me: string): Side[] {
+  const { players, teams } = match;
   const myTeam = players.find((player) => player.playerId === me)?.team;
   const sides: Side[] = teams
     ? teams.map(({ team, health }) => ({
@@ -35,6 +38,7 @@ function sidesOf({ players, teams }: MatchState, me: string): Side[] {
         name: nickname,
         yours: playerId === me ? 'you' : undefined,
         health: health ?? 0,
+        rating: rankingOf(match, playerId)?.rating,
       }));
   return sides.toSorted((a, b) => Number(!!b.yours) - Number(!!a.yours));
 }
@@ -51,6 +55,7 @@ function HealthBars({ match, me, damage = null }: ModeProps & { damage?: Damage 
           name={side.name}
           yours={side.yours}
           health={side.health}
+          rating={side.rating}
           members={side.members}
           // What took a side to 0 may be more than it had left, which the snapshot does not say.
           from={
@@ -86,7 +91,7 @@ export function DuelStatus({ match, me }: ModeProps) {
   const countdown = match.mode === 'team_duel' ? 20 : 15;
 
   return (
-    <div className="flex w-full max-w-md flex-col items-center gap-1.5">
+    <div className="flex w-full max-w-md flex-col items-center gap-1.5 md:items-start">
       <div className="w-full">
         <HealthBars match={match} me={me} />
       </div>
@@ -114,11 +119,11 @@ export function DuelRoundNote({ match, me }: ModeProps) {
 
   return (
     <div className="mt-3">
-      <p role="status" className="mb-2 text-xl font-extrabold">
+      <LiveNote className="mb-2 text-xl font-extrabold">
         {damage && damage.amount > 0
           ? `${loser} takes ${formatScore(damage.amount)} damage`
           : 'No damage this round.'}
-      </p>
+      </LiveNote>
       <HealthBars match={match} me={me} damage={damage} />
     </div>
   );

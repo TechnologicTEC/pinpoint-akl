@@ -13,6 +13,8 @@ const TICK_AFTER_RESULTS_MS = 200;
 const TICK_AGAIN_MS = 2_000;
 // How many calls running have to fail before the server counts as out of reach. One may be a blip.
 const LOST_AFTER = 2;
+/** Before a report about Street View is sent once more, when the connection lost it. */
+export const REPORT_AGAIN_MS = 2_000;
 
 type Reaction = { id: number; playerId: string; kind: ReactionKind };
 
@@ -37,6 +39,8 @@ type LobbyActions = {
   start(): void;
   guess(pin: LatLng): void;
   reportBad(): void;
+  /** Says that Street View is not available. For a ranked match, in any phase. */
+  reportDown(): void;
   rematch(): void;
   claimHost(): void;
   react(kind: ReactionKind): void;
@@ -106,6 +110,7 @@ function enterLobby(party: PartyApi, code: string, publish: (snapshot: Snapshot)
   let unsubscribe = () => {};
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   let tickTimer: ReturnType<typeof setTimeout> | undefined;
+  let downTimer: ReturnType<typeof setTimeout> | undefined;
   const reactionTimers = new Set<ReturnType<typeof setTimeout>>();
 
   function update(changes: Partial<Snapshot>) {
@@ -239,6 +244,7 @@ function enterLobby(party: PartyApi, code: string, publish: (snapshot: Snapshot)
     unsubscribe = () => {};
     clearInterval(pollTimer);
     clearTimeout(tickTimer);
+    clearTimeout(downTimer);
     reactionTimers.forEach(clearTimeout);
     document.removeEventListener('visibilitychange', onVisibilityChange);
   }
@@ -276,6 +282,16 @@ function enterLobby(party: PartyApi, code: string, publish: (snapshot: Snapshot)
       update({ reactError: codeOf(error) });
     }
     reacting = false;
+  }
+
+  /** This goes beside everything else too, as it may come while anything is under way. */
+  async function reportDown(matchId: string, isLastTry = false) {
+    try {
+      apply(await heed(party.reportDown(matchId)));
+    } catch (error) {
+      if (stopped || isLastTry || codeOf(error) !== 'server_unavailable') return;
+      downTimer = setTimeout(() => void reportDown(matchId, true), REPORT_AGAIN_MS);
+    }
   }
 
   async function guess({ match }: PartyState, pin: LatLng): Promise<PartyState | null> {
@@ -317,6 +333,10 @@ function enterLobby(party: PartyApi, code: string, publish: (snapshot: Snapshot)
     guess: (pin) => void act((state) => guess(state, pin)),
     reportBad: () =>
       void act(async ({ match }) => match && party.reportBad(match.matchId, match.roundNo)),
+    reportDown: () => {
+      const matchId = held?.match?.matchId;
+      if (!stopped && matchId) void reportDown(matchId);
+    },
     rematch: () => void act(({ lobby }) => party.rematch(lobby.id)),
     claimHost: () => void act(({ lobby }) => party.claimHost(lobby.id)),
     react: (kind) => void react(kind),
@@ -345,6 +365,7 @@ export function useLobby(code: string): Snapshot & { actions: LobbyActions } {
       start: () => lobby.current?.actions.start(),
       guess: (pin) => lobby.current?.actions.guess(pin),
       reportBad: () => lobby.current?.actions.reportBad(),
+      reportDown: () => lobby.current?.actions.reportDown(),
       rematch: () => lobby.current?.actions.rematch(),
       claimHost: () => lobby.current?.actions.claimHost(),
       react: (kind) => lobby.current?.actions.react(kind),

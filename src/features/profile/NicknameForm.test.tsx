@@ -52,7 +52,6 @@ describe('NicknameForm', () => {
   it.each<[GameErrorCode, string]>([
     ['invalid_nickname', 'Use 3 to 20 letters, numbers and single spaces.'],
     ['nickname_taken', 'Someone already has that name.'],
-    ['server_unavailable', 'Your nickname wasn’t saved. Try again.'],
   ])('explains %s beside the box, and keeps what was typed', async (code, message) => {
     const { user, onSaved } = renderForm(() => Promise.reject(new GameError(code)));
 
@@ -66,6 +65,16 @@ describe('NicknameForm', () => {
     expect(input()).toHaveValue('ab');
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
     expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('does not call the name wrong when it is the saving that failed', async () => {
+    const { user } = renderForm(() => Promise.reject(new GameError('server_unavailable')));
+
+    await user.click(save());
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Your nickname wasn’t saved. Try again.');
+    expect(input()).toHaveAccessibleDescription('Your nickname wasn’t saved. Try again.');
+    expect(input()).toBeValid();
   });
 
   it('drops the message once the name is edited', async () => {

@@ -13,6 +13,7 @@ export type Lobby = {
   status: string;
   version: number;
   host_away: boolean;
+  ranked: boolean;
 };
 export type Member = {
   player_id: string;
@@ -55,6 +56,11 @@ export type RoundResult = {
   guesses: RoundGuess[];
   damage: { to_player: string | null; to_team: number | null; amount: number } | null;
 };
+/** The ratings from before a ranked match until it is over, and from after it then. */
+export type RankedResult = {
+  voided: boolean;
+  players: { player_id: string; rating: number; division: string; change: number | null }[];
+};
 export type Match = {
   match_id: string;
   mode: string;
@@ -78,8 +84,19 @@ export type Match = {
   winners: string[] | null;
   winning_team: number | null;
   xp_gained: number | null;
+  ranked: RankedResult | null;
 };
 export type State = { lobby: Lobby; members: Member[]; match: Match | null; server_now: string };
+export type RankedStatus = {
+  status: 'idle' | 'waiting' | 'matched';
+  rating: number;
+  division: string;
+  played: number;
+  waited_s: number | null;
+  gap: number | null;
+  code: string | null;
+  server_now: string;
+};
 
 export const S90: Settings = { movement: 'move', time_limit_s: 90, rounds: 5 };
 
@@ -102,6 +119,13 @@ export function makeLobby(
 /** Join `players` to the lobby with this code, one after the other. */
 export async function joinAll(code: string, players: string[]): Promise<void> {
   for (const player of players) await rpc<State>(player, 'join_lobby', { p_code: code });
+}
+
+/** Have the ranked queue pair `a`, who waits, with `b`. Returns their match as `a` sees it. */
+export async function pairUp(a: string, b: string): Promise<State> {
+  await rpc<RankedStatus>(a, 'ranked_enqueue');
+  const { code } = await rpc<RankedStatus>(b, 'ranked_enqueue');
+  return rpc<State>(a, 'join_lobby', { p_code: code });
 }
 
 /** What was broadcast on a lobby's topic, oldest first. */
@@ -160,6 +184,17 @@ export async function expire(matchId: string): Promise<void> {
   await admin.query(
     `update app.matches set phase_ends_at = now() - interval '1 second'
      where id = $1 and phase = 'results'`,
+    [matchId],
+  );
+}
+
+/** Let a second pass in the round being guessed: before that, no guess counts in a restarted one. */
+export async function afterRestart(matchId: string): Promise<void> {
+  await admin.query(
+    `update app.match_rounds r
+     set started_at = r.started_at - interval '1 second', deadline = r.deadline - interval '1 second'
+     from app.matches m
+     where m.id = $1 and r.match_id = m.id and r.round_no = m.round_no`,
     [matchId],
   );
 }

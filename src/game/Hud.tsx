@@ -1,15 +1,17 @@
 import { useState, type Ref } from 'react';
-import type { RoundInfo } from '../lib/types';
+import type { PanoTrail, RoundInfo } from '../lib/types';
 import { Compass } from './Compass';
 import { Countdown } from './Countdown';
 import { LeaveQuestion } from './LeaveQuestion';
 import { PLATE, PLATE_BUTTON } from './plate';
 import { Posts, Sign } from './Sign';
 import { formatPoints } from './text';
+import { ViewControls } from './ViewControls';
 
 type HudProps = {
   round: RoundInfo;
   heading: number;
+  trail: PanoTrail;
   /** In Suburb Streak, how many right answers in a row: shown instead of the round and the score. */
   streak?: number;
   /** The game is not on the server, though there is one. */
@@ -19,6 +21,8 @@ type HudProps = {
   /** Left out when the player cannot do it. */
   onFaceNorth?: () => void;
   onReturnToStart?: () => void;
+  onStepBack?: () => void;
+  onToggleMark?: () => void;
   onLeave: () => void;
 };
 
@@ -27,8 +31,8 @@ type HudProps = {
  * view is mostly sky, so it hides the least there.
  */
 export function Hud(props: HudProps) {
-  const { round, heading, streak, browserOnly, roundRef } = props;
-  const { onFaceNorth, onReturnToStart, onLeave } = props;
+  const { round, heading, trail, streak, browserOnly, roundRef } = props;
+  const { onFaceNorth, onReturnToStart, onStepBack, onToggleMark, onLeave } = props;
   const [asking, setAsking] = useState(false);
   const [refocusLeave, setRefocusLeave] = useState(false);
 
@@ -74,18 +78,12 @@ export function Hud(props: HudProps) {
             />
           ) : (
             <div className={PLATE}>
-              {onReturnToStart && (
-                <button
-                  type="button"
-                  data-testid="return-to-start"
-                  aria-keyshortcuts="R"
-                  title="Back to start (R)"
-                  onClick={onReturnToStart}
-                  className={PLATE_BUTTON}
-                >
-                  Back to start
-                </button>
-              )}
+              <ViewControls
+                trail={trail}
+                onReturnToStart={onReturnToStart}
+                onStepBack={onStepBack}
+                onToggleMark={onToggleMark}
+              />
               <button
                 type="button"
                 data-testid="leave-game"

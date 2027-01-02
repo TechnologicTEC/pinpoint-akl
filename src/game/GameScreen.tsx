@@ -88,7 +88,7 @@ function announcementFor(state: PlayState, timedOut: boolean): string | null {
     case 'answered':
       return describeAnswer(state.result);
     case 'ending':
-      return describeEnding(state.result, state.streak);
+      return describeEnding(state.result, state.streak, state.summary?.newBadges);
     default:
       return null;
   }
@@ -145,7 +145,10 @@ export function GameScreen() {
   const noStreet = hasNoStreet(state);
   const looking = guessing !== null && !noStreet;
   const movement = game?.settings.movement;
-  const returnToStart = looking && movement === 'move' ? street.returnToStart : undefined;
+  const canWalk = looking && movement === 'move';
+  const returnToStart = canWalk ? street.returnToStart : undefined;
+  const stepBack = canWalk ? street.stepBack : undefined;
+  const toggleMark = canWalk ? street.toggleMark : undefined;
   const faceNorth = looking && movement !== 'nmpz' ? street.faceNorth : undefined;
 
   // When the clock runs out the guess is made with whatever has been placed.
@@ -173,6 +176,8 @@ export function GameScreen() {
     mainButton: () => (guessing ? guessRef : onwardRef).current,
     returnToStart,
     faceNorth,
+    stepBack,
+    toggleMark,
   });
 
   // The focus follows the game. A round begins with no pin, so its button cannot take the focus
@@ -206,9 +211,12 @@ export function GameScreen() {
             movement={game.settings.movement}
             resetSignal={street.resetSignal}
             northSignal={street.northSignal}
+            undoSignal={street.undoSignal}
+            markSignal={street.markSignal}
             onReady={street.onReady}
             onError={street.onError}
             onHeadingChange={street.onHeadingChange}
+            onTrailChange={street.onTrailChange}
           />
         </div>
       )}
@@ -227,12 +235,15 @@ export function GameScreen() {
         <Hud
           round={guessing.round}
           heading={street.heading}
+          trail={street.trail}
           // Every round before this one was answered right.
           streak={streak ? guessing.round.roundNo - 1 : undefined}
           browserOnly={browserOnly}
           roundRef={roundRef}
           onFaceNorth={faceNorth}
           onReturnToStart={returnToStart}
+          onStepBack={stepBack}
+          onToggleMark={toggleMark}
           onLeave={() => void navigate('/')}
         />
       )}
@@ -253,7 +264,9 @@ export function GameScreen() {
           aria-hidden={!reviewing || undefined}
           inert={!reviewing}
           className={cx(
-            'absolute inset-0 grid grid-rows-[40dvh_minmax(0,1fr)] bg-page md:grid-cols-[minmax(20rem,27rem)_minmax(0,1fr)] md:grid-rows-1',
+            // A low phone needs most of its height for the words.
+            '[--map-h:40dvh] [@media(max-height:44rem)]:[--map-h:28dvh]',
+            'absolute inset-0 grid grid-rows-[var(--map-h)_minmax(0,1fr)] bg-page md:grid-cols-[minmax(20rem,27rem)_minmax(0,1fr)] md:grid-rows-1',
             !reviewing && 'invisible opacity-0',
           )}
         >

@@ -429,6 +429,65 @@ describe('useLobby: ticks', () => {
   );
 });
 
+describe('useLobby: Street View is down', () => {
+  const inMatch = () => stateAt(1, guessing(1, START + 60_000));
+
+  it('is told to the server whatever else is under way, and the answer is applied', async () => {
+    const guess = deferred<PartyState>();
+    const reportDown = vi.fn<PartyApi['reportDown']>(async () => stateAt(2, results(1, START)));
+    const lobby = await enter(inMatch(), { guess: () => guess.promise, reportDown });
+    act(() => lobby.result.current.actions.guess(PIN));
+    expect(lobby.result.current.busy).toBe(true);
+
+    await act(async () => lobby.result.current.actions.reportDown());
+
+    expect(reportDown.mock.calls).toEqual([['m1']]);
+    expect(version(lobby)).toBe(2);
+    expect(lobby.result.current.busy).toBe(true); // the guess is still on its way
+  });
+
+  it('is told once more after 2 s when the connection lost it, and then no more', async () => {
+    const reportDown = vi
+      .fn<PartyApi['reportDown']>()
+      .mockRejectedValue(new GameError('server_unavailable'));
+    const lobby = await enter(inMatch(), { reportDown });
+
+    await act(async () => lobby.result.current.actions.reportDown());
+    await advance(1_999);
+    expect(reportDown).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(reportDown).toHaveBeenCalledTimes(2);
+    await advance(10_000);
+    expect(reportDown).toHaveBeenCalledTimes(2);
+    expect(lobby.result.current.actionError).toBeNull();
+  });
+
+  it('is not told again when the server refused, or once the page has gone', async () => {
+    const reportDown = vi
+      .fn<PartyApi['reportDown']>()
+      .mockRejectedValueOnce(new GameError('not_allowed'))
+      .mockRejectedValue(new GameError('server_unavailable'));
+    const lobby = await enter(inMatch(), { reportDown });
+
+    await act(async () => lobby.result.current.actions.reportDown());
+    await advance(4_000);
+    expect(reportDown).toHaveBeenCalledTimes(1);
+
+    await act(async () => lobby.result.current.actions.reportDown());
+    lobby.unmount();
+    await advance(4_000);
+    expect(reportDown).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('is nothing without a match', async () => {
+    const reportDown = vi.fn<PartyApi['reportDown']>();
+    const lobby = await enter(undefined, { reportDown });
+    act(() => lobby.result.current.actions.reportDown());
+    expect(reportDown).not.toHaveBeenCalled();
+  });
+});
+
 describe('useLobby: actions', () => {
   it.each<[string, keyof PartyApi, unknown[], (lobby: Entered) => void]>([
     ['setReady', 'setReady', ['l1', true], (l) => l.result.current.actions.setReady(true)],
