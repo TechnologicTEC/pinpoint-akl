@@ -9,9 +9,9 @@ const SUBURB = { id: 's1', name: 'Ponsonby', paths: [] };
 const pin = (
   n: number,
   correct: boolean,
-  lifeLost: boolean,
+  livesLost: number,
   distanceM: number | null,
-): RoundGuess => ({ ...guessOf(n, 100, distanceM), correct, lifeLost });
+): RoundGuess => ({ ...guessOf(n, 100, distanceM), correct, livesLost, lifeLost: livesLost > 0 });
 
 const survival = (roundNo: number, guesses: RoundGuess[], overrides: Partial<MatchState> = {}) =>
   resultsState({
@@ -58,13 +58,13 @@ describe('SurvivalStatus', () => {
 
 describe('SurvivalRoundNote', () => {
   it('names the suburb', () => {
-    render(<SurvivalRoundNote match={survival(1, [pin(1, true, false, 40)])} me="p1" />);
+    render(<SurvivalRoundNote match={survival(1, [pin(1, true, 0, 40)])} me="p1" />);
 
     expect(screen.getByRole('status')).toHaveTextContent(/^That was Ponsonby\.$/);
   });
 
   it('marks each player right or wrong', () => {
-    const guesses = [pin(1, true, false, 40), pin(2, false, true, 900), pin(3, false, true, null)];
+    const guesses = [pin(1, true, 0, 40), pin(2, false, 1, 900), pin(3, false, 1, null)];
     render(<SurvivalRoundNote match={survival(2, guesses)} me="p1" />);
 
     [
@@ -79,10 +79,10 @@ describe('SurvivalRoundNote', () => {
 
   it('says what each player lost, and what they have left', () => {
     const guesses = [
-      pin(1, true, false, 40),
-      pin(2, false, true, 900),
-      pin(3, false, true, 1_500),
-      pin(4, false, true, 2_000),
+      pin(1, true, 0, 40),
+      pin(2, false, 1, 900),
+      pin(3, false, 1, 1_500),
+      pin(4, false, 1, 2_000),
     ];
     const players = [3, 1, 2, 0].map((lives, i) => player(i + 1, { lives }));
     const match = survival(3, guesses, { players });
@@ -97,7 +97,7 @@ describe('SurvivalRoundNote', () => {
   });
 
   it('counts two lives for a wrong pin that is the farthest as well', () => {
-    const guesses = [pin(1, true, true, 2_000), pin(2, false, true, 2_000), pin(3, false, true, 40)];
+    const guesses = [pin(1, true, 1, 2_000), pin(2, false, 2, 2_000), pin(3, false, 1, 40)];
     render(<SurvivalRoundNote match={survival(6, guesses)} me="p1" />);
 
     expect(marks()[0]).toHaveTextContent('farthest pinloses a life');
@@ -105,15 +105,40 @@ describe('SurvivalRoundNote', () => {
     expect(marks()[2]).toHaveTextContent('loses a life');
   });
 
+  it('counts one life for a wrong farthest pin of a player who had only one', () => {
+    const guesses = [pin(1, true, 0, 40), { ...pin(2, false, 1, 2_000), eliminated: true }];
+    render(<SurvivalRoundNote match={survival(6, guesses)} me="p1" />);
+
+    expect(marks()[1]).toHaveTextContent('farthest pinloses a life');
+  });
+
+  it('says that the player who was spared keeps their last life', () => {
+    const guesses = [pin(1, false, 0, 900), { ...pin(2, false, 1, 2_000), eliminated: true }];
+    const players = [player(1, { lives: 1 }), player(2, { lives: 0, eliminatedRound: 3 })];
+    render(<SurvivalRoundNote match={survival(3, guesses, { players })} me="p1" />);
+
+    expect(marks()[0]).toHaveTextContent('keeps their last life');
+    expect(marks()[0]).not.toHaveTextContent('loses');
+    expect(marks()[1]).toHaveTextContent('loses a life');
+    expect(screen.getAllByText('keeps their last life')).toHaveLength(1);
+  });
+
+  it('counts the spared player among the farthest when nobody had a pin', () => {
+    const guesses = [pin(1, false, 0, null), { ...pin(2, false, 1, null), eliminated: true }];
+    render(<SurvivalRoundNote match={survival(6, guesses)} me="p1" />);
+
+    expect(screen.getAllByText('farthest pin')).toHaveLength(2);
+  });
+
   it('says who is out', () => {
-    const guesses = [pin(1, true, false, 40), { ...pin(3, false, true, 900), eliminated: true }];
+    const guesses = [pin(1, true, 0, 40), { ...pin(3, false, 1, 900), eliminated: true }];
     render(<SurvivalRoundNote match={survival(3, guesses)} me="p1" />);
 
     expect(screen.getByText('Ruru is out.')).toBeInTheDocument();
   });
 
   it('puts “farthest pin” beside a right player who lost a life for distance', () => {
-    const guesses = [pin(1, true, true, 2_000), pin(2, false, true, 900), pin(3, true, false, 40)];
+    const guesses = [pin(1, true, 1, 2_000), pin(2, false, 1, 900), pin(3, true, 0, 40)];
     render(<SurvivalRoundNote match={survival(6, guesses)} me="p1" />);
 
     expect(marks()[0]).toHaveTextContent('farthest pin');
@@ -121,7 +146,7 @@ describe('SurvivalRoundNote', () => {
   });
 
   it('counts no guess as the farthest pin', () => {
-    const guesses = [pin(1, false, true, 9_000), pin(2, false, true, null), pin(3, true, false, 40)];
+    const guesses = [pin(1, false, 1, 9_000), pin(2, false, 1, null), pin(3, true, 0, 40)];
     render(<SurvivalRoundNote match={survival(7, guesses)} me="p1" />);
 
     expect(marks()[1]).toHaveTextContent('farthest pin');
@@ -129,15 +154,17 @@ describe('SurvivalRoundNote', () => {
   });
 
   it('passes over a farther pin that cost nothing, as that of one who left', () => {
-    const guesses = [pin(1, false, false, 9_000), pin(2, false, true, 900)];
-    render(<SurvivalRoundNote match={survival(6, guesses)} me="p1" />);
+    const guesses = [pin(1, false, 0, 9_000), pin(2, false, 1, 900)];
+    const players = [player(1, { lives: 1, left: true }), player(2, { lives: 2 })];
+    render(<SurvivalRoundNote match={survival(6, guesses, { players })} me="p2" />);
 
     expect(marks()[1]).toHaveTextContent('farthest pin');
     expect(marks()[0]).not.toHaveTextContent('farthest pin');
+    expect(marks()[0]).not.toHaveTextContent('last life');
   });
 
   it('has no farthest pin before round 6', () => {
-    const guesses = [pin(1, true, false, 40), pin(2, false, true, 900)];
+    const guesses = [pin(1, true, 0, 40), pin(2, false, 1, 900)];
     render(<SurvivalRoundNote match={survival(5, guesses)} me="p1" />);
 
     expect(screen.queryByText('farthest pin')).not.toBeInTheDocument();

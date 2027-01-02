@@ -48,6 +48,7 @@ export type RoundGuess = {
   score: number;
   correct: boolean | null; // survival only
   lifeLost: boolean | null; // survival only
+  livesLost: number | null; // survival only: how many really went
   eliminated: boolean;
   damage: number | null; // the duel modes only
 };

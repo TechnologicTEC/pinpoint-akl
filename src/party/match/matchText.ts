@@ -1,7 +1,7 @@
 // The words of a live match.
 import { formatPoints } from '../../game/text';
 import type { MatchPlayer, MatchState, ReactionKind, RoundGuess } from '../../lib/partyTypes';
-import { lossText, livesLost, livesText } from './lives';
+import { isSpared, livesText, lossText } from './lives';
 
 export const WAITING = 'Waiting for the others…';
 export const WATCHING = 'You’re watching this round.';
@@ -95,12 +95,10 @@ function describeResults(match: MatchState, me: string): string {
   const words = [`Results: you scored ${formatPoints(mine.score)}, ${place}.`];
   const lives = findPlayer(match, me)?.lives ?? null;
   if (lives !== null && !mine.eliminated) {
-    const lost = livesLost(result, mine);
-    words.push(
-      lost > 0
-        ? `You lose ${lossText(lost)} and have ${livesText(lives)} left.`
-        : `You have ${livesText(lives)} left.`,
-    );
+    const lost = mine.livesLost ?? 0;
+    if (isSpared(match, mine)) words.push('You’re spared and keep your last life.');
+    else if (lost > 0) words.push(`You lose ${lossText(lost)} and have ${livesText(lives)} left.`);
+    else words.push(`You have ${livesText(lives)} left.`);
   }
   return [...words, ...out].join(' ');
 }

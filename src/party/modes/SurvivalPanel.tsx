@@ -1,5 +1,5 @@
 import { cx } from '../../ui';
-import { farthestOf, LIVES, livesLost, livesText, lossText } from '../match/lives';
+import { farthestOf, isSpared, LIVES, livesText, lossText } from '../match/lives';
 import { findPlayer, mineFirst } from '../match/matchText';
 import { PlayerBadge, PlayerName } from '../match/Scoreboard';
 import type { ModeProps } from './index';
@@ -72,7 +72,7 @@ function RightOrWrong({ right }: { right: boolean }) {
 export function SurvivalRoundNote({ match, me }: ModeProps) {
   const { result } = match;
   if (!result) return null;
-  const farthest = farthestOf(result);
+  const farthest = farthestOf(match);
 
   return (
     <div className="mt-3">
@@ -84,9 +84,8 @@ export function SurvivalRoundNote({ match, me }: ModeProps) {
       <StandingRoundNote match={match} me={me} />
       <ul role="list" aria-label="Suburbs and lives" className="mt-2 flex flex-wrap gap-1.5">
         {result.guesses.map((guess) => {
-          const { playerId, correct } = guess;
+          const { playerId, correct, livesLost } = guess;
           const player = findPlayer(match, playerId);
-          const lost = livesLost(result, guess);
           return (
             <li
               key={playerId}
@@ -97,7 +96,10 @@ export function SurvivalRoundNote({ match, me }: ModeProps) {
               <span className="font-extrabold break-all">{player?.nickname}</span>
               <RightOrWrong right={correct === true} />
               {farthest.includes(playerId) && <span className="font-bold">farthest pin</span>}
-              {lost > 0 && <span className="font-bold">loses {lossText(lost)}</span>}
+              {livesLost !== null && livesLost > 0 && (
+                <span className="font-bold">loses {lossText(livesLost)}</span>
+              )}
+              {isSpared(match, guess) && <span className="font-bold">keeps their last life</span>}
               <Lives lives={player?.lives ?? 0} />
             </li>
           );

@@ -65,12 +65,13 @@ match        {match_id, mode, map, settings, status, phase, round_no, total_roun
               result: round_result|null, winners:[player_id]|null, winning_team: int|null, xp_gained: int|null}
              status: active | finished | abandoned        phase: guessing | results | over
 round_result {round_no, actual:{lat,lng}, actual_suburb:{id,name,paths}|null,
-              guesses:[{player_id, guess:{lat,lng}|null, distance_m, score, correct, life_lost, eliminated, damage}],
+              guesses:[{player_id, guess:{lat,lng}|null, distance_m, score, correct, life_lost, lives_lost,
+                        eliminated, damage}],
               damage:{to_player, to_team, amount}|null}
 state        {lobby, members:[member], match: match|null, server_now}
 ```
 
-`total_rounds` is the round count for `classic` and null for the others. `health` is set for `duel` (per player) and null otherwise; `teams` is set for `team_duel`; `lives` for `survival`. `target`, `heading`, `started_at`, `deadline` are set in phase `guessing`; `result` in phases `results` and `over` (the last round's). `correct`, `life_lost` are null outside `survival`; `damage` inside a guess is null outside the duel modes. `xp_gained` is the caller's. It, `place`, `winners` and `winning_team` are set in phase `over`. `place` is 1 for winners and otherwise the finishing order. `status` is `finished` or `abandoned` from the moment the match is settled, which is already so in the results phase of its last round: that is how a client knows that the final standings come next. `host_away` is true once the server has heard nothing from the host for 90 s; asking for the state counts as being heard from.
+`total_rounds` is the round count for `classic` and null for the others. `health` is set for `duel` (per player) and null otherwise; `teams` is set for `team_duel`; `lives` for `survival`. `target`, `heading`, `started_at`, `deadline` are set in phase `guessing`; `result` in phases `results` and `over` (the last round's). `correct`, `life_lost` and `lives_lost` are null outside `survival`; `lives_lost` is how many lives the player really lost in the round (lives before less lives after, so never more than they had, and 0 for a spared player on their last life), and `life_lost` is true exactly when it is above 0; `damage` inside a guess is null outside the duel modes. `xp_gained` is the caller's. It, `place`, `winners` and `winning_team` are set in phase `over`. `place` is 1 for winners and otherwise the finishing order. `status` is `finished` or `abandoned` from the moment the match is settled, which is already so in the results phase of its last round: that is how a client knows that the final standings come next. `host_away` is true once the server has heard nothing from the host for 90 s; asking for the state counts as being heard from.
 
 | Function | Returns | Notes |
 |---|---|---|
@@ -188,7 +189,7 @@ test('a member can track presence on the topic', …);
 
 **Interfaces:**
 - Consumes: Task 1; Phase 2's `app.deal_locations(p_map_id int, p_count int, p_exclude bigint[], p_need_suburb boolean default false) returns bigint[]`, `app.haversine_m`, `app.score_for`, `app.valid_pin(lat, lng)`, `app.suburb_at(lat, lng)`, `app.suburb_paths(…)`, `app.award_badge(uuid, text)`, `app.refresh_map_counts()`.
-- Produces tables: `app.matches(id uuid pk, lobby_id uuid references app.lobbies on delete cascade, mode text, map_id int, movement text, time_limit_s int, rounds int, status text, phase text, round_no int, phase_ends_at timestamptz, empty_rounds int default 0, winning_team int, started_at, finished_at)`; `app.match_players(match_id uuid references app.matches on delete cascade, player_id uuid references app.profiles on delete cascade, team int, total_score int default 0, total_distance_m float8 default 0, health int, lives int, eliminated_round int, left_at timestamptz, place int, xp_awarded int, joined_at timestamptz, primary key (match_id, player_id))`; `app.match_rounds(match_id uuid, round_no int, location_id bigint, heading int, started_at timestamptz, deadline timestamptz, first_guess_at timestamptz, swaps int default 0, multiplier numeric default 1, resolved_at timestamptz, damage jsonb, primary key (match_id, round_no))`; `app.match_guesses(match_id uuid, round_no int, player_id uuid, lat float8, lng float8, distance_m float8, score int, suburb_id text, correct boolean, life_lost boolean, eliminated boolean default false, damage int, guessed_at timestamptz, primary key (match_id, round_no, player_id))`.
+- Produces tables: `app.matches(id uuid pk, lobby_id uuid references app.lobbies on delete cascade, mode text, map_id int, movement text, time_limit_s int, rounds int, status text, phase text, round_no int, phase_ends_at timestamptz, empty_rounds int default 0, winning_team int, started_at, finished_at)`; `app.match_players(match_id uuid references app.matches on delete cascade, player_id uuid references app.profiles on delete cascade, team int, total_score int default 0, total_distance_m float8 default 0, health int, lives int, eliminated_round int, left_at timestamptz, place int, xp_awarded int, joined_at timestamptz, primary key (match_id, player_id))`; `app.match_rounds(match_id uuid, round_no int, location_id bigint, heading int, started_at timestamptz, deadline timestamptz, first_guess_at timestamptz, swaps int default 0, multiplier numeric default 1, resolved_at timestamptz, damage jsonb, primary key (match_id, round_no))`; `app.match_guesses(match_id uuid, round_no int, player_id uuid, lat float8, lng float8, distance_m float8, score int, suburb_id text, correct boolean, lives_lost int, eliminated boolean default false, damage int, guessed_at timestamptz, primary key (match_id, round_no, player_id))`.
 - Produces the mode seam Tasks 3 and 4 fill in, each called inside the match's lock:
   - `app.mode_setup(m app.matches) returns void`: sets starting health or lives on `match_players`. This task: nothing for `classic`.
   - `app.mode_on_guess(m app.matches, p_round_no int) returns void`: called after each accepted guess. This task: nothing.
@@ -348,7 +349,8 @@ export type MatchPlayer = { playerId: string; nickname: string; team: 1 | 2 | nu
   hasGuessed: boolean; totalScore: number; health: number | null; lives: number | null;
   eliminatedRound: number | null; place: number | null };
 export type RoundGuess = { playerId: string; guess: LatLng | null; distanceM: number | null; score: number;
-  correct: boolean | null; lifeLost: boolean | null; eliminated: boolean; damage: number | null };
+  correct: boolean | null; lifeLost: boolean | null; livesLost: number | null;
+  eliminated: boolean; damage: number | null };
 export type RoundResult = { roundNo: number; actual: LatLng;
   actualSuburb: { id: string; name: string; paths: LatLng[][] } | null; guesses: RoundGuess[];
   damage: { toPlayer: string | null; toTeam: 1 | 2 | null; amount: number } | null };

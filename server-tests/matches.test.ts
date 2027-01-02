@@ -232,6 +232,7 @@ test('the round resolves when the last awaited guess arrives, with every pin, di
     score: 5000,
     correct: null,
     life_lost: null,
+    lives_lost: null,
     eliminated: false,
     damage: null,
   });

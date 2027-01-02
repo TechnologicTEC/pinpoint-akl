@@ -70,7 +70,8 @@ revoke execute on function app.resolve_last_standing(app.matches, int) from publ
 
 -- Take a life for a pin outside the location's suburb or no pin, and from round 6 one more from the
 -- farthest pin; everyone without a pin is farthest then. Players with no lives left are eliminated. If
--- that is everyone, the one with the closest pin stays in on one life.
+-- that is everyone, the one with the closest pin stays in on one life. Each guess records the lives that
+-- really went: nobody loses more than they had, and the one spared keeps the last.
 create or replace function app.resolve_survival(m app.matches, p_round_no int)
 returns void
 language plpgsql
@@ -79,14 +80,17 @@ as $$
 declare
   v_in uuid[] := array(select app.still_in(m));
 begin
-  -- A player who guessed and then left has a guess to mark too, but no lives to lose.
+  -- A player who guessed and then left has a guess to mark too, but no lives to lose. Until the end of
+  -- this function lives_lost holds the lives before the round.
   update app.match_guesses g
   set suburb_id = pin.suburb_id,
       correct = coalesce(pin.suburb_id = pin.actual_id, false),
-      life_lost = false
+      lives_lost = pin.lives
   from (
-    select pg.player_id, app.suburb_at(pg.lat, pg.lng) as suburb_id, l.suburb_id as actual_id
+    select pg.player_id, mp.lives, app.suburb_at(pg.lat, pg.lng) as suburb_id,
+           l.suburb_id as actual_id
     from app.match_guesses pg
+    join app.match_players mp on mp.match_id = pg.match_id and mp.player_id = pg.player_id
     join app.match_rounds r on r.match_id = pg.match_id and r.round_no = pg.round_no
     join app.locations l on l.id = r.location_id
     where pg.match_id = m.id and pg.round_no = p_round_no
@@ -100,12 +104,6 @@ begin
              as lives
     from app.match_guesses g
     where g.match_id = m.id and g.round_no = p_round_no and g.player_id = any (v_in)
-  ), marked as (
-    update app.match_guesses g
-    set life_lost = true
-    from cost
-    where g.match_id = m.id and g.round_no = p_round_no and g.player_id = cost.player_id
-      and cost.lives > 0
   )
   update app.match_players mp
   set lives = greatest(0, mp.lives - cost.lives)
@@ -126,6 +124,11 @@ begin
       limit 1
     );
   end if;
+  update app.match_guesses g
+  set lives_lost = g.lives_lost - mp.lives
+  from app.match_players mp
+  where g.match_id = m.id and g.round_no = p_round_no
+    and mp.match_id = g.match_id and mp.player_id = g.player_id;
   perform app.eliminate(m, p_round_no, array(
     select mp.player_id
     from app.match_players mp

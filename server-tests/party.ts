@@ -44,6 +44,7 @@ export type RoundGuess = {
   score: number;
   correct: boolean | null;
   life_lost: boolean | null;
+  lives_lost: number | null;
   eliminated: boolean;
   damage: number | null;
 };

@@ -65,16 +65,17 @@ describe('the words of a match', () => {
   });
 
   it.each([
-    [true, false, 3, 'You have 3 lives left.'],
-    [false, true, 2, 'You lose a life and have 2 lives left.'],
-    [true, true, 1, 'You lose a life and have 1 life left.'],
-  ])('says what a round of Suburb Survival cost (right: %s, life lost: %s)', (correct, lifeLost, lives, words) => {
+    [true, 0, 3, 'You have 3 lives left.'],
+    [false, 1, 2, 'You lose a life and have 2 lives left.'],
+    [true, 1, 1, 'You lose a life and have 1 life left.'],
+    [false, 2, 1, 'You lose 2 lives and have 1 life left.'],
+    [false, 0, 1, 'You’re spared and keep your last life.'],
+  ])('says what a round of Suburb Survival cost (right: %s, lives lost: %s)', (correct, livesLost, lives, words) => {
     const result = roundResult({
       roundNo: 6,
       guesses: [
-        { ...guessOf(1, 900, 3_000), correct, lifeLost },
-        // Farther than a wrong pin, so that only the right one that lost a life was the farthest.
-        { ...guessOf(2, 800, correct ? 200 : 4_000), correct: false, lifeLost: true },
+        { ...guessOf(1, 900, 3_000), correct, livesLost, lifeLost: livesLost > 0 },
+        { ...guessOf(2, 800, 4_000), correct: false, livesLost: 1, lifeLost: true },
       ],
     });
     const players = [player(1, { lives }), player(2, { lives: 1 })];

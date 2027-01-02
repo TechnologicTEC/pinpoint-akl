@@ -176,7 +176,12 @@ test('the lowest scorer is eliminated each round and the last player in wins', a
   const first = await playMetres(s, { [a]: 0, [b]: 500, [c]: 1000, [d]: 2000 });
   expect(first.match).toMatchObject({ phase: 'results', winners: null });
   expect(knockedOut(first)).toEqual([d]);
-  expect(guessOf(first, d)).toMatchObject({ correct: null, life_lost: null, damage: null });
+  expect(guessOf(first, d)).toMatchObject({
+    correct: null,
+    life_lost: null,
+    lives_lost: null,
+    damage: null,
+  });
   expect(playerOf(first, d)).toMatchObject({
     in_match: false,
     left: false,
@@ -387,6 +392,7 @@ test('a pin in the right suburb keeps its lives, even 1 km from the answer; a wr
   const done = await playEdge(s, { [a]: edge.right1000, [b]: edge.wrong800, [c]: null });
   expect(lives(done)).toEqual([3, 2, 2]);
   expect(done.match!.result!.guesses.map((g) => g.life_lost)).toEqual([false, true, true]);
+  expect(done.match!.result!.guesses.map((g) => g.lives_lost)).toEqual([0, 1, 1]);
   expect(knockedOut(done)).toEqual([]);
   expect(stillIn(done)).toEqual([a, b, c]);
   expect(lives(await next(a, s))).toEqual([3, 2, 2]);
@@ -438,16 +444,26 @@ test('from round 6 the farthest pin among those still in also loses a life, so a
   const s = await skipTo(await begin('survival', [a, b, c]), 6);
   const sixth = await playEdge(s, { [a]: edge, [b]: edge.right1000, [c]: edge.wrong3000 });
   expect(lives(sixth)).toEqual([3, 3, 1]);
+  expect(sixth.match!.result!.guesses.map((g) => g.lives_lost)).toEqual([0, 0, 2]);
 
   // A right pin can be the farthest too.
   const pins = { [a]: edge.wrong800, [b]: edge.right1000, [c]: edge.right500 };
   const seventh = await playEdge(await next(a, s), pins);
   expect(lives(seventh)).toEqual([2, 2, 1]);
-  expect(seventh.match!.result!.guesses.map((g) => [g.correct, g.life_lost])).toEqual([
-    [false, true],
-    [true, true],
-    [true, false],
+  expect(seventh.match!.result!.guesses.map((g) => [g.correct, g.life_lost, g.lives_lost])).toEqual([
+    [false, true, 1],
+    [true, true, 1],
+    [true, false, 0],
   ]);
+});
+
+test('a player on one life with a wrong farthest pin loses only that one', async () => {
+  const [a, b, c] = await newUsers(3);
+  const s = await skipTo(await begin('survival', [a, b, c]), 6);
+  await setLives(s, { [c]: 1 });
+  const done = await playEdge(s, { [a]: edge, [b]: edge.right500, [c]: edge.wrong3000 });
+  expect(lives(done)).toEqual([3, 3, 0]);
+  expect(guessOf(done, c)).toMatchObject({ life_lost: true, lives_lost: 1, eliminated: true });
 });
 
 test('from round 6 no guess counts as the farthest, for everyone who made none', async () => {
@@ -464,7 +480,7 @@ test('from round 6 the pin of a player who left is not the farthest', async () =
   await leave(c, s);
   const done = await playEdge(s, { [a]: edge, [b]: edge.right500 });
   expect(lives(done)).toEqual([3, 2, 3]);
-  expect(guessOf(done, c)).toMatchObject({ life_lost: false, eliminated: false });
+  expect(guessOf(done, c)).toMatchObject({ life_lost: false, lives_lost: 0, eliminated: false });
 });
 
 test('before round 6 the farthest pin costs nothing', async () => {
@@ -482,10 +498,26 @@ test('when a round would eliminate everyone left, the closest pin survives on on
   await playEdge(s, { [a]: null, [b]: edge.wrong800, [c]: edge.wrong3000 });
   const done = await next(a, s);
   expect(lives(done)).toEqual([0, 1, 0]);
-  expect(guessOf(done, b)).toMatchObject({ correct: false, life_lost: true, eliminated: false });
+  // The one spared keeps the life they had.
+  expect(guessOf(done, b)).toMatchObject({
+    correct: false,
+    life_lost: false,
+    lives_lost: 0,
+    eliminated: false,
+  });
+  expect(done.match!.result!.guesses.map((g) => g.lives_lost)).toEqual([1, 0, 1]);
   expect(knockedOut(done)).toEqual([a, c]);
   expect(done.match).toMatchObject({ status: 'finished', winners: [b] });
   expect(places(done)).toEqual([3, 1, 2]);
+});
+
+test('one spared with more than one life at stake still loses those above the last', async () => {
+  const [a, b, c] = await newUsers(3);
+  const s = await skipTo(await begin('survival', [a, b, c]), 6);
+  await setLives(s, { [a]: 2, [b]: 2, [c]: 1 });
+  const done = await playEdge(s, { [a]: null, [b]: null, [c]: null });
+  expect(lives(done)).toEqual([1, 0, 0]);
+  expect(done.match!.result!.guesses.map((g) => g.lives_lost)).toEqual([1, 2, 1]);
 });
 
 test('when nobody left has a pin in such a round, the highest total survives', async () => {

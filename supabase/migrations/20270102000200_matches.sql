@@ -80,7 +80,7 @@ create table app.match_guesses (
   score      int not null,
   suburb_id  text,
   correct    boolean,
-  life_lost  boolean,
+  lives_lost int, -- how many really went, which can be fewer than the round cost; survival only
   eliminated boolean not null default false,
   damage     int,
   guessed_at timestamptz,
@@ -642,7 +642,8 @@ as $$
         'distance_m', g.distance_m,
         'score', g.score,
         'correct', g.correct,
-        'life_lost', g.life_lost,
+        'life_lost', g.lives_lost > 0,
+        'lives_lost', g.lives_lost,
         'eliminated', g.eliminated,
         'damage', g.damage
       ) order by mp.joined_at, mp.player_id), '[]')

@@ -76,6 +76,7 @@ export function guessOf(n: number, score: number, distanceM: number | null): Rou
     score,
     correct: null,
     lifeLost: null,
+    livesLost: null,
     eliminated: false,
     damage: null,
   };
