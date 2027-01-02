@@ -106,7 +106,8 @@ describe('InviteFriends', () => {
   });
 
   it.each<[GameErrorCode, string]>([
-    ['rate_limited', 'Slow down a moment.'],
+    // By the player or by another member of the party, and perhaps before this page was opened.
+    ['rate_limited', 'They were invited a moment ago. Try again in 30 seconds.'],
     ['lobby_full', 'That party is full.'],
     ['not_in_lobby', 'You’re no longer in that party.'],
     ['unknown_player', 'They’re no longer on your friends list.'],
