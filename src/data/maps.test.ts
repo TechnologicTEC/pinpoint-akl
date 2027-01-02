@@ -14,10 +14,11 @@ const SPEC_TABLE = [
   ['south', 'South', -37.12, 174.72, -36.92, 175.0],
   ['east', 'East', -36.95, 174.85, -36.84, 175.0],
   ['waiheke', 'Waiheke and Gulf', -36.85, 174.98, -36.75, 175.2],
+  ['north', 'Hibiscus Coast and North', -36.68, 174.45, -36.55, 174.86],
 ] as const;
 
 describe('OFFICIAL_MAPS', () => {
-  it('lists the eight maps in the order of the spec table', () => {
+  it('lists the nine maps in the order of the spec table', () => {
     expect(OFFICIAL_MAPS.map((map) => map.slug)).toEqual([
       'auckland',
       'city-centre',
@@ -27,6 +28,7 @@ describe('OFFICIAL_MAPS', () => {
       'south',
       'east',
       'waiheke',
+      'north',
     ]);
   });
 
@@ -58,6 +60,19 @@ describe('OFFICIAL_MAPS', () => {
     for (const map of OFFICIAL_MAPS) {
       expect(map.description).toMatch(/^[^.!?]{20,}\.$/);
     }
+  });
+});
+
+describe('the north map', () => {
+  it('holds places north of Long Bay, and none at Long Bay itself', () => {
+    const { bounds } = getMap('north')!;
+    expect(boundsContains(bounds, { lat: -36.5874, lng: 174.6953 })).toBe(true); // Orewa
+    expect(boundsContains(bounds, { lat: -36.6123, lng: 174.5831 })).toBe(true); // Kaukapakapa
+    expect(boundsContains(bounds, { lat: -36.69, lng: 174.75 })).toBe(false); // Long Bay
+  });
+
+  it('has the 21 sample places inside its bounds', () => {
+    expect(seedsForMap('north')).toHaveLength(21);
   });
 });
 

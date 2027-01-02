@@ -35,7 +35,9 @@ CITY_CENTRE_SPACING_M = 150
 MAX_SUBURB_DISTANCE_M = 150
 MAX_DRAWS_PER_MAP = 200_000
 
-# South, west, north, east of the official maps in src/data/maps.ts.
+# South, west, north, east of the official maps in src/data/maps.ts. The `north` map is left out on
+# purpose: it was added later and draws on the places already inside All Auckland, and a ninth entry
+# here would change the order of the candidate pool.
 MAP_BOUNDS = {
     "auckland": (-37.12, 174.45, -36.55, 175.2),
     "city-centre": (-36.865, 174.745, -36.835, 174.785),

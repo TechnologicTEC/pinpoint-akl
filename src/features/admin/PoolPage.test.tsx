@@ -177,7 +177,7 @@ describe('PoolPage', () => {
     expect(screen.getByText(/keep this tab open/i)).toHaveTextContent(/Google doesn’t charge/);
     expect(screen.getByTestId('pool-checked')).toHaveTextContent('2 of 60');
     expect(screen.getByTestId('pool-stale')).toHaveTextContent('1');
-    expect(within(screen.getByRole('table')).getAllByRole('rowheader')).toHaveLength(8);
+    expect(within(screen.getByRole('table')).getAllByRole('rowheader')).toHaveLength(9);
   });
 
   test('the counts update as batches are saved and a map shows "online" at 150', async () => {

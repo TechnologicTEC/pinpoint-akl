@@ -64,8 +64,17 @@ describe('public/data/candidates.json', () => {
     },
   );
 
-  it.each(OFFICIAL_MAPS)('deals at least 150 of the first 1,600 points to $slug', ({ bounds }) => {
-    expect(countInside(bounds, points.slice(0, 1600))).toBeGreaterThanOrEqual(150);
+  // The order of the file was dealt among the eight first maps. `north` was added later, so its
+  // points come only with the turns of All Auckland, and it needs more of the file checked.
+  it.each(OFFICIAL_MAPS.filter((map) => map.slug !== 'north'))(
+    'deals at least 150 of the first 1,600 points to $slug',
+    ({ bounds }) => {
+      expect(countInside(bounds, points.slice(0, 1600))).toBeGreaterThanOrEqual(150);
+    },
+  );
+
+  it('deals at least 150 of the first 3,200 points to north', () => {
+    expect(countInside(getMap('north')!.bounds, points.slice(0, 3200))).toBeGreaterThanOrEqual(150);
   });
 
   it('is under 700 kB', () => {

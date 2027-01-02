@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { loadSuburbs, makeAdmin, mockPanoId, resetPool, seedPool } from './fixtures';
 import { admin, closePools, newUser, overlap, rpc, rpcError } from './helpers';
@@ -22,6 +23,12 @@ type SavedLocation = {
 const SKY_TOWER = { lat: -36.8485, lng: 174.7623 };
 const TAKAPUNA = { lat: -36.7879, lng: 174.7745 };
 const HENDERSON = { lat: -36.8785, lng: 174.6305 };
+const OREWA = { lat: -36.5874, lng: 174.6953 };
+const LONG_BAY = { lat: -36.69, lng: 174.745 };
+const NORTH_MAP_MIGRATION = new URL(
+  '../supabase/migrations/20270104000100_north_map.sql',
+  import.meta.url,
+);
 
 let adminUid: string;
 
@@ -183,12 +190,38 @@ test('admin_save_checked saves verified and rejected rows, tags suburb and maps,
     south: 0,
     east: 0,
     waiheke: 0,
+    north: 0,
   });
 });
 
 test('a location on the edge of a map belongs to it', async () => {
   await save([verified(1, { lat: -36.83, lng: 174.75 })]);
   expect((await saved(1)).maps).toEqual(['auckland', 'central', 'north-shore']);
+});
+
+test('a location north of Long Bay is on the north map and on All Auckland', async () => {
+  await save([verified(1, OREWA), verified(2, LONG_BAY)]);
+  expect((await saved(1)).maps).toEqual(['auckland', 'north']);
+  expect((await saved(2)).maps).toEqual(['auckland', 'north-shore']);
+  expect(await mapRow('north')).toMatchObject({ location_count: 1 });
+});
+
+test('the north map migration takes in the locations that were checked before it', async () => {
+  await save([verified(1, OREWA), rejected(2, OREWA), verified(3, LONG_BAY)]);
+  // As the pool was before there was a north map.
+  await admin.query(
+    `delete from app.map_locations
+     where map_id = (select id from app.maps where slug = 'north')`,
+  );
+  await admin.query('select app.refresh_map_counts()');
+  expect(await mapRow('north')).toMatchObject({ location_count: 0 });
+
+  await admin.query(readFileSync(NORTH_MAP_MIGRATION, 'utf8'));
+
+  expect((await saved(1)).maps).toEqual(['auckland', 'north']);
+  expect((await saved(2)).maps).toEqual(['auckland', 'north']);
+  expect((await saved(3)).maps).toEqual(['auckland', 'north-shore']);
+  expect(await mapRow('north')).toMatchObject({ location_count: 1 });
 });
 
 test('saving the same ext_id again updates it instead of adding a row', async () => {
@@ -226,7 +259,7 @@ test('admin_save_checked refuses a point outside the All Auckland bounds and mor
 test('a map goes online at 150 verified locations', async () => {
   await seedPool(adminUid, { perMap: 149 });
   expect(await mapRow('city-centre')).toMatchObject({ location_count: 149, online: false });
-  await save([verified(149 * 8 + 1, SKY_TOWER)]);
+  await save([verified(149 * 9 + 1, SKY_TOWER)]);
   expect(await mapRow('city-centre')).toMatchObject({ location_count: 150, online: true });
   expect(await mapRow('waiheke')).toMatchObject({ location_count: 149, online: false });
 });

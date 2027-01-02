@@ -209,7 +209,7 @@ test('sign-up still works when no generated nickname is free', async () => {
   }
 });
 
-test('list_maps returns the eight official maps in order, none online yet', async () => {
+test('list_maps returns the nine official maps in order, none online yet', async () => {
   const maps = await rpc<MapRow[]>(await newUser(), 'list_maps');
   expect(maps.map((m) => m.slug)).toEqual([
     'auckland',
@@ -220,6 +220,7 @@ test('list_maps returns the eight official maps in order, none online yet', asyn
     'south',
     'east',
     'waiheke',
+    'north',
   ]);
   expect(maps[0].bounds).toEqual({ south: -37.12, west: 174.45, north: -36.55, east: 175.2 });
   expect(maps[0].scale_m).toBeCloseTo(boundsDiagonalM(maps[0].bounds), 3);

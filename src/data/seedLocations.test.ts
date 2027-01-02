@@ -48,6 +48,7 @@ describe('SEED_LOCATIONS', () => {
     ['south', 80],
     ['east', 45],
     ['waiheke', 22],
+    ['north', 20],
   ])('has enough seeds for a varied game on %s (at least %i)', (slug, minimum) => {
     expect(seedsForMap(slug).length).toBeGreaterThanOrEqual(minimum);
   });

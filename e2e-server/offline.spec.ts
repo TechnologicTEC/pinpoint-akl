@@ -91,6 +91,6 @@ test('keeps games on a map that is not online yet in the browser', async ({ page
   await expect(page.getByTestId('summary-xp')).toHaveCount(0);
 
   await page.goto('/#/leaderboards');
-  await expect(page.getByLabel('Map').locator('option')).toHaveCount(7);
+  await expect(page.getByLabel('Map').locator('option')).toHaveCount(8);
   await expect(page.getByLabel('Map')).not.toContainText('Waiheke');
 });
