@@ -1,12 +1,12 @@
 import { useId, useState } from 'react';
 import type { PartyState } from '../../lib/partyTypes';
 import type { GameErrorCode } from '../../lib/types';
+import { LeaveButton } from '../../party/LeaveButton';
 import type { useLobby } from '../../party/useLobby';
 import { Alert, Button, Card, CopyLinkField } from '../../ui';
 import { LobbySettings } from './LobbySettings';
 import { actionErrorText, NO_LIVE_UPDATES, SERVER_LOST, startBlocker } from './modeText';
 import { PlayerList } from './PlayerList';
-import { useLeaveParty } from './useLeaveParty';
 import { WaitingForHost } from './WaitingForHost';
 
 type LobbyViewProps = {
@@ -65,17 +65,6 @@ function notReadyNote(unready: number, mayStart: boolean): string {
   if (unready === 0) return '';
   const note = unready === 1 ? '1 player isn’t' : `${unready} players aren’t`;
   return `${note} ready yet.${mayStart ? ' You can start anyway.' : ''}`;
-}
-
-/** Leaves the party, then goes to the party page. The end of a match has one too. */
-export function LeaveButton({ leave }: { leave: () => Promise<void> }) {
-  const { leaving, go } = useLeaveParty(leave);
-
-  return (
-    <Button variant="secondary" data-testid="lobby-leave" busy={leaving} onClick={go}>
-      {leaving ? 'Leaving…' : 'Leave party'}
-    </Button>
-  );
 }
 
 /** A party between matches: who is here, what will be played and the way to begin. */

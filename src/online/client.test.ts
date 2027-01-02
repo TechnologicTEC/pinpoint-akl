@@ -28,6 +28,19 @@ async function expectGameError(promise: Promise<unknown>, code: GameErrorCode): 
   expect((error as GameError).code).toBe(code);
 }
 
+// What the server of Phase 4 can say besides.
+const NEW_CODES = [
+  'server_full',
+  'unknown_player',
+  'too_many_friends',
+  'invalid_name',
+  'invalid_place',
+  'place_too_close',
+  'map_full',
+  'not_enough_places',
+  'map_published',
+] as const;
+
 describe('createRpcClient', () => {
   it('signs in once before the first call, even when three calls start together', async () => {
     const { supabase, signInAnonymously, rpc } = fakeSupabase();
@@ -103,6 +116,13 @@ describe('createRpcClient', () => {
     rpc.mockResolvedValue({ data: null, error: { message: code, code: 'P0001' } });
 
     await expectGameError(createRpcClient(supabase).rpc('get_game'), code);
+  });
+
+  it.each(NEW_CODES)('passes on the server’s %s', async (code) => {
+    const { supabase, rpc } = fakeSupabase();
+    rpc.mockResolvedValue({ data: null, error: { message: code, code: 'P0001' } });
+
+    await expectGameError(createRpcClient(supabase).rpc('create_map'), code);
   });
 
   it('a fetch that throws, and an error with an unknown message, become server_unavailable', async () => {

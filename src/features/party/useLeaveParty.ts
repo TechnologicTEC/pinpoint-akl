@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
-/** Leaves the party, then goes to the party page. */
-export function useLeaveParty(leave: () => Promise<void>): { leaving: boolean; go: () => void } {
+/** Leaves the party, then goes to the party page, or to another. */
+export function useLeaveParty(
+  leave: () => Promise<void>,
+  to = '/party',
+): { leaving: boolean; go: () => void } {
   const navigate = useNavigate();
   const [leaving, setLeaving] = useState(false);
 
@@ -18,7 +21,7 @@ export function useLeaveParty(leave: () => Promise<void>): { leaving: boolean; g
   async function leaveAndGo() {
     setLeaving(true);
     await leave();
-    if (mounted.current) await navigate('/party');
+    if (mounted.current) await navigate(to);
   }
 
   return { leaving, go: () => void leaveAndGo() };

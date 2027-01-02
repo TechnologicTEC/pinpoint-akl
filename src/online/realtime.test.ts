@@ -225,3 +225,123 @@ describe('createLobbyChannels', () => {
     expect(opened).toHaveLength(2);
   });
 });
+
+describe('the player channel', () => {
+  const listener = () => ({ onInbox: vi.fn(), onRanked: vi.fn(), onStatus: vi.fn() });
+
+  async function setupPlayer() {
+    const { channels, opened, supabase, steps, open } = setup();
+    const handlers = listener();
+    const openPlayer = (given: Parameters<typeof channels.openPlayer>[1]) =>
+      channels.openPlayer(channels.playerId, given);
+    const close = openPlayer(handlers);
+    await flush();
+    opened[0].report('SUBSCRIBED');
+    return { channel: opened[0], opened, supabase, steps, handlers, openPlayer, close, openLobby: open };
+  }
+
+  it('opens player:<id> privately, passes on inbox and ranked, and tracks nobody', async () => {
+    const { channel, supabase, steps, handlers } = await setupPlayer();
+
+    expect(steps).toEqual(['setAuth', 'channel']);
+    expect(supabase.channel.mock.calls).toEqual([['player:me', { config: { private: true } }]]);
+    expect([...channel.heard.keys()]).toEqual(['broadcast inbox', 'broadcast ranked']);
+    expect(handlers.onStatus.mock.calls).toEqual([[true]]);
+    expect(channel.track).not.toHaveBeenCalled();
+
+    channel.heard.get('broadcast inbox')!({ payload: {} });
+    expect(handlers.onInbox).toHaveBeenCalledOnce();
+    expect(handlers.onRanked).not.toHaveBeenCalled();
+    channel.heard.get('broadcast ranked')!({ payload: {} });
+    expect(handlers.onInbox).toHaveBeenCalledOnce();
+    expect(handlers.onRanked).toHaveBeenCalledOnce();
+  });
+
+  it('opens the player channel again with the same waits after it drops', async () => {
+    const { opened, handlers } = await setupPlayer();
+    handlers.onStatus.mockClear();
+
+    for (const waitMs of [1_000, 2_000, 5_000, 10_000, 10_000]) {
+      const before = opened.length;
+      opened[before - 1].report('CHANNEL_ERROR');
+      await vi.advanceTimersByTimeAsync(waitMs - 1);
+      expect(opened).toHaveLength(before);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(opened).toHaveLength(before + 1);
+    }
+
+    opened.at(-1)!.report('SUBSCRIBED');
+    expect(handlers.onStatus.mock.calls).toEqual([...Array(5).fill([false]), [true]]);
+  });
+
+  it('needs none of the handlers', async () => {
+    const { opened, openPlayer, close } = await setupPlayer();
+    close();
+    openPlayer({});
+    await flush();
+
+    expect(() => {
+      opened[1].report('SUBSCRIBED');
+      opened[1].heard.get('broadcast inbox')!({ payload: {} });
+      opened[1].heard.get('broadcast ranked')!({ payload: {} });
+    }).not.toThrow();
+  });
+
+  // supabase-js gives the one channel of a topic to everybody who asks for it, so a second opening
+  // would never hear that it is up, and either closing would end both.
+  it('is one channel for all who listen, and stays until the last has stopped', async () => {
+    const { channel, opened, supabase, handlers, openPlayer, close } = await setupPlayer();
+    const second = listener();
+
+    const closeSecond = openPlayer(second);
+    await flush();
+    expect(opened).toHaveLength(1);
+    expect(second.onStatus.mock.calls).toEqual([[true]]);
+    channel.heard.get('broadcast inbox')!({ payload: {} });
+    expect(handlers.onInbox).toHaveBeenCalledOnce();
+    expect(second.onInbox).toHaveBeenCalledOnce();
+
+    close();
+    close(); // a second time changes nothing
+    channel.heard.get('broadcast ranked')!({ payload: {} });
+    expect(handlers.onRanked).not.toHaveBeenCalled();
+    expect(second.onRanked).toHaveBeenCalledOnce();
+    expect(supabase.removeChannel).not.toHaveBeenCalled();
+
+    closeSecond();
+    expect(supabase.removeChannel.mock.calls).toEqual([[channel]]);
+    openPlayer(listener());
+    await flush();
+    expect(opened).toHaveLength(2);
+  });
+
+  it('does not tell a new listener that a dropped channel is up', async () => {
+    const { channel, openPlayer } = await setupPlayer();
+    channel.report('CHANNEL_ERROR');
+    const second = listener();
+
+    openPlayer(second);
+
+    expect(second.onStatus).not.toHaveBeenCalled();
+  });
+
+  it('waits for the last channel of its own topic to go, whatever the lobby does meanwhile', async () => {
+    const { supabase, opened, close, openPlayer, openLobby } = await setupPlayer();
+    const removed = deferred<unknown>();
+    supabase.removeChannel.mockReturnValueOnce(removed.promise);
+
+    close();
+    const closeLobby = openLobby();
+    await flush();
+    expect(supabase.channel.mock.lastCall![0]).toBe('lobby:l1');
+    closeLobby();
+    openPlayer(listener());
+    await flush();
+    expect(opened).toHaveLength(2);
+    removed.resolve('ok');
+    await flush();
+
+    expect(opened).toHaveLength(3);
+    expect(supabase.channel.mock.lastCall![0]).toBe('player:me');
+  });
+});

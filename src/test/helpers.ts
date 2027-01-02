@@ -37,13 +37,36 @@ export function fakeOnline(overrides: Partial<OnlineApi> = {}): OnlineApi {
     adminLoadSuburbs: unexpected('adminLoadSuburbs'),
     adminSaveChecked: unexpected('adminSaveChecked'),
     adminRecheck: unexpected('adminRecheck'),
+    explorerProgress: unexpected('explorerProgress'),
+    browseMaps: unexpected('browseMaps'),
+    myMaps: unexpected('myMaps'),
+    getMap: unexpected('getMap'),
+    createMap: unexpected('createMap'),
+    updateMap: unexpected('updateMap'),
+    getMapDraft: unexpected('getMapDraft'),
+    addMapPlace: unexpected('addMapPlace'),
+    removeMapPlace: unexpected('removeMapPlace'),
+    publishMap: unexpected('publishMap'),
+    deleteMap: unexpected('deleteMap'),
+    likeMap: unexpected('likeMap'),
+    rankedEnqueue: unexpected('rankedEnqueue'),
+    rankedStatus: unexpected('rankedStatus'),
+    rankedCancel: unexpected('rankedCancel'),
+    rankedBoard: unexpected('rankedBoard'),
+    friendRequest: unexpected('friendRequest'),
+    friendAnswer: unexpected('friendAnswer'),
+    friendRemove: unexpected('friendRemove'),
+    getFriends: unexpected('getFriends'),
+    friendInvite: unexpected('friendInvite'),
+    getInbox: unexpected('getInbox'),
+    dismissInvite: unexpected('dismissInvite'),
     ...overrides,
   };
 }
 
 /**
- * A PartyApi for tests: every method rejects unless the test supplies it. Only subscribe works,
- * and is never told anything.
+ * A PartyApi for tests: every method rejects unless the test supplies it. Only subscribe and
+ * subscribePlayer work, and they are never told anything.
  */
 export function fakeParty(overrides: Partial<PartyApi> = {}): PartyApi {
   return {
@@ -58,10 +81,12 @@ export function fakeParty(overrides: Partial<PartyApi> = {}): PartyApi {
     guess: unexpected('guess'),
     tick: unexpected('tick'),
     reportBad: unexpected('reportBad'),
+    reportDown: unexpected('reportDown'),
     rematch: unexpected('rematch'),
     claimHost: unexpected('claimHost'),
     react: unexpected('react'),
     subscribe: () => () => {},
+    subscribePlayer: () => () => {},
     ...overrides,
   };
 }

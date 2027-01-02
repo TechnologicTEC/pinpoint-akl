@@ -1,5 +1,4 @@
 import type { Ref } from 'react';
-import { LeaveButton } from '../../features/party/LobbyView';
 import { WaitingForHost } from '../../features/party/WaitingForHost';
 import { Roadside } from '../../game/Roadside';
 import { Sign } from '../../game/Sign';
@@ -7,6 +6,7 @@ import { formatPoints } from '../../game/text';
 import { formatScore } from '../../lib/format';
 import type { MatchPlayer, MatchState } from '../../lib/partyTypes';
 import { Alert, Button } from '../../ui';
+import { LeaveButton } from '../LeaveButton';
 import { livesText } from './lives';
 import { finalHeadline } from './matchText';
 import { PlayerBadge } from './Scoreboard';

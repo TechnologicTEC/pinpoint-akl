@@ -62,6 +62,7 @@ export function matchState(overrides: Partial<MatchState> = {}): MatchState {
     winners: null,
     winningTeam: null,
     xpGained: null,
+    ranked: null,
     ...overrides,
   };
 }
@@ -154,6 +155,7 @@ export function partyWith(
       status: match ? 'in_match' : 'open',
       version: 1,
       hostAway: false,
+      ranked: false,
       ...lobby,
     },
     members: [...PLAYERS, player(5, { nickname: 'Pīwakawaka' })].map(({ playerId, nickname }) => ({

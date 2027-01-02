@@ -60,6 +60,15 @@ const SERVER_CODES: Record<Exclude<GameErrorCode, 'server_unavailable'>, true> =
   not_in_match: true,
   already_guessed: true,
   round_over: true,
+  server_full: true,
+  unknown_player: true,
+  too_many_friends: true,
+  invalid_name: true,
+  invalid_place: true,
+  place_too_close: true,
+  map_full: true,
+  not_enough_places: true,
+  map_published: true,
 };
 
 function isServerCode(message: string): message is keyof typeof SERVER_CODES {
