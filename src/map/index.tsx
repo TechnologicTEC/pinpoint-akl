@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { config } from '../app/config';
-import type { GuessMapProps, ResultMapProps } from '../lib/types';
-import { MockGuessMap, MockResultMap } from './MockMap';
+import type { EditorMapProps, GuessMapProps, ResultMapProps } from '../lib/types';
+import { MockEditorMap, MockGuessMap, MockResultMap } from './MockMap';
 
 // Loaded on demand so a build without a Google key never fetches the Google loader.
 const GoogleGuessMap = lazy(() =>
@@ -9,6 +9,10 @@ const GoogleGuessMap = lazy(() =>
 );
 const GoogleResultMap = lazy(() =>
   import('./GoogleMap').then((module) => ({ default: module.GoogleResultMap })),
+);
+
+const GoogleEditorMap = lazy(() =>
+  import('./GoogleMap').then((module) => ({ default: module.GoogleEditorMap })),
 );
 
 const loading = <div className="absolute inset-0 bg-surface" />;
@@ -27,6 +31,15 @@ export function ResultMap(props: ResultMapProps) {
   return (
     <Suspense fallback={loading}>
       <GoogleResultMap {...props} />
+    </Suspense>
+  );
+}
+
+export function EditorMap(props: EditorMapProps) {
+  if (config.mapsProvider !== 'google') return <MockEditorMap {...props} />;
+  return (
+    <Suspense fallback={loading}>
+      <GoogleEditorMap {...props} />
     </Suspense>
   );
 }
