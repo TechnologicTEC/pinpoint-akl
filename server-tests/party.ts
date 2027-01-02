@@ -12,6 +12,7 @@ export type Lobby = {
   settings: Settings;
   status: string;
   version: number;
+  host_away: boolean;
 };
 export type Member = {
   player_id: string;
@@ -181,8 +182,17 @@ export async function playRound(state: State, pins: Record<string, LatLng | null
   return tick(viewer, matchId);
 }
 
-/** Let the results phase run out, and start the next round. */
+/** Let the results phase run out: the next round starts, or the final standings show. */
 export async function nextRound(uid: string, matchId: string): Promise<State> {
   await expire(matchId);
   return tick(uid, matchId);
+}
+
+/** Play the match's last round as `playRound` does, then let its results run out. */
+export async function playLastRound(
+  state: State,
+  pins: Record<string, LatLng | null>,
+): Promise<State> {
+  await playRound(state, pins);
+  return nextRound(Object.keys(pins)[0], state.match!.match_id);
 }

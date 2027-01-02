@@ -7,7 +7,7 @@
 -- Tables ----------------------------------------------------------------------------------------
 
 -- One row per party. A closed lobby has no members and cannot be joined again. The two player ids
--- are not foreign keys: the guest purge deletes many players at once, and a key would fail when one
+-- are not foreign keys: one statement may delete many players at once, and a key would fail when one
 -- of them hands on a lobby whose maker has just gone. leave_before_delete below keeps the host right.
 create table app.lobbies (
   id           uuid primary key default gen_random_uuid(),
@@ -29,13 +29,15 @@ create table app.lobbies (
 create index lobbies_created_by_idx on app.lobbies (created_by, created_at);
 
 -- Who is in each lobby. Joining is timed by the clock, not by the start of the transaction, so that
--- players who waited for the lobby's lock are in the order they got it.
+-- players who waited for the lobby's lock are in the order they got it. seen_at is when they last asked
+-- for the lobby's state, which an open page does every 5 s; it is kept to within 15 s.
 create table app.lobby_players (
   lobby_id         uuid not null references app.lobbies (id) on delete cascade,
   player_id        uuid not null references app.profiles (id) on delete cascade,
   team             int check (team in (1, 2)), -- team_duel lobbies only
   ready            boolean not null default false,
   joined_at        timestamptz not null default clock_timestamp(),
+  seen_at          timestamptz not null default now(),
   last_reaction_at timestamptz,
   primary key (lobby_id, player_id)
 );
@@ -252,8 +254,8 @@ end;
 $$;
 revoke execute on function app.remove_member(uuid, uuid) from public, anon;
 
--- Take a player out of their lobby before their profile goes, as the guest purge deletes profiles
--- without calling leave_lobby. Left to the foreign key, the lobby would keep a host who is gone.
+-- Take a player out of their lobby before their profile goes, as deleting an account does not call
+-- leave_lobby. Left to the foreign key, the lobby would keep a host who is gone.
 create or replace function app.leave_before_delete()
 returns trigger
 language plpgsql
@@ -272,6 +274,22 @@ revoke execute on function app.leave_before_delete() from public, anon;
 create or replace trigger leave_before_delete
   before delete on app.profiles
   for each row execute function app.leave_before_delete();
+
+-- Whether the host has closed the page without leaving: nothing heard from it for 90 s. A browser lets
+-- a page in the background ask only once a minute. Another member may take their place then.
+create or replace function app.host_away(l app.lobbies)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (
+    select from app.lobby_players lp
+    where lp.lobby_id = l.id and lp.player_id = l.host_id
+      and lp.seen_at < now() - interval '90 seconds'
+  );
+$$;
+revoke execute on function app.host_away(app.lobbies) from public, anon;
 
 -- JSON shapes -----------------------------------------------------------------------------------
 
@@ -293,7 +311,8 @@ as $$
       'settings', jsonb_build_object(
         'movement', l.movement, 'time_limit_s', l.time_limit_s, 'rounds', l.rounds),
       'status', l.status,
-      'version', l.version
+      'version', l.version,
+      'host_away', app.host_away(l)
     ),
     'members', (
       select jsonb_agg(jsonb_build_object(
@@ -503,11 +522,39 @@ $$;
 revoke execute on function app.set_team(uuid, int) from public, anon;
 grant execute on function app.set_team(uuid, int) to authenticated;
 
--- A lobby as it is now, for its members. It changes nothing and waits for no lock.
+-- Take the place of a host who is away. A host who is there keeps it. For the host it only returns the
+-- state.
+create or replace function app.claim_host(p_lobby_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  l app.lobbies := app.member_lobby(p_lobby_id);
+begin
+  if l.host_id <> app.uid() then
+    if not app.host_away(l) then
+      perform app.fail('not_host');
+    end if;
+    update app.lobbies set host_id = app.uid() where id = l.id;
+    -- The press shows that the new host is here, whenever their page last asked.
+    update app.lobby_players
+    set seen_at = now()
+    where lobby_id = l.id and player_id = app.uid();
+    perform app.touch_lobby(l.id);
+  end if;
+  return app.state_json(l.id);
+end;
+$$;
+revoke execute on function app.claim_host(uuid) from public, anon;
+grant execute on function app.claim_host(uuid) to authenticated;
+
+-- A lobby as it is now, for its members. It notes that the caller is there, and changes nothing else
+-- and waits for no lock on the lobby.
 create or replace function app.get_lobby_state(p_lobby_id uuid)
 returns jsonb
 language plpgsql
-stable
 security definer
 set search_path = ''
 as $$
@@ -519,6 +566,9 @@ begin
   ) then
     perform app.fail('not_in_lobby');
   end if;
+  update app.lobby_players
+  set seen_at = now()
+  where lobby_id = p_lobby_id and player_id = v_uid and seen_at < now() - interval '15 seconds';
   return app.state_json(p_lobby_id);
 end;
 $$;
@@ -612,10 +662,18 @@ as $$ select app.set_team(p_lobby_id, p_team) $$;
 revoke execute on function public.set_team(uuid, int) from public, anon;
 grant execute on function public.set_team(uuid, int) to authenticated;
 
+create or replace function public.claim_host(p_lobby_id uuid)
+returns jsonb
+language sql
+security invoker
+set search_path = ''
+as $$ select app.claim_host(p_lobby_id) $$;
+revoke execute on function public.claim_host(uuid) from public, anon;
+grant execute on function public.claim_host(uuid) to authenticated;
+
 create or replace function public.get_lobby_state(p_lobby_id uuid)
 returns jsonb
 language sql
-stable
 security invoker
 set search_path = ''
 as $$ select app.get_lobby_state(p_lobby_id) $$;

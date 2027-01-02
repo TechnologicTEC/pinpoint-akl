@@ -1,12 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useId, useState } from 'react';
 import type { PartyState } from '../../lib/partyTypes';
 import type { GameErrorCode } from '../../lib/types';
 import type { useLobby } from '../../party/useLobby';
 import { Alert, Button, Card, CopyLinkField } from '../../ui';
 import { LobbySettings } from './LobbySettings';
-import { actionErrorText, startBlocker } from './modeText';
+import { actionErrorText, NO_LIVE_UPDATES, SERVER_LOST, startBlocker } from './modeText';
 import { PlayerList } from './PlayerList';
+import { useLeaveParty } from './useLeaveParty';
+import { WaitingForHost } from './WaitingForHost';
 
 type LobbyViewProps = {
   state: PartyState;
@@ -14,11 +15,15 @@ type LobbyViewProps = {
   onlineIds: string[];
   /** Whether the lobby's channel is up. */
   connected: boolean;
+  /** It is not up, though it has been tried. */
+  channelFailed: boolean;
+  /** The server does not answer. */
+  unreachable: boolean;
   busy: boolean;
   actionError: GameErrorCode | null;
   actions: Pick<
     ReturnType<typeof useLobby>['actions'],
-    'setReady' | 'setTeam' | 'update' | 'start' | 'leave'
+    'setReady' | 'setTeam' | 'update' | 'start' | 'claimHost' | 'leave'
   >;
 };
 
@@ -64,26 +69,10 @@ function notReadyNote(unready: number, mayStart: boolean): string {
 
 /** Leaves the party, then goes to the party page. The end of a match has one too. */
 export function LeaveButton({ leave }: { leave: () => Promise<void> }) {
-  const navigate = useNavigate();
-  const [leaving, setLeaving] = useState(false);
-
-  // A player who has gone elsewhere while leaving is not brought back.
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  async function go() {
-    setLeaving(true);
-    await leave();
-    if (mounted.current) await navigate('/party');
-  }
+  const { leaving, go } = useLeaveParty(leave);
 
   return (
-    <Button variant="secondary" data-testid="lobby-leave" busy={leaving} onClick={() => void go()}>
+    <Button variant="secondary" data-testid="lobby-leave" busy={leaving} onClick={go}>
       {leaving ? 'Leaving…' : 'Leave party'}
     </Button>
   );
@@ -94,6 +83,8 @@ export function LobbyView({
   state,
   onlineIds,
   connected,
+  channelFailed,
+  unreachable,
   busy,
   actionError,
   actions,
@@ -110,10 +101,16 @@ export function LobbyView({
   const [wasConnected, setWasConnected] = useState(connected);
   if (connected && !wasConnected) setWasConnected(true);
 
+  let trouble: string | null = null;
+  if (unreachable) trouble = SERVER_LOST;
+  else if (!connected && wasConnected) trouble = 'Reconnecting…';
+  else if (channelFailed) trouble = NO_LIVE_UPDATES;
+  const hostName = host?.nickname ?? 'the host';
+
   return (
     <>
       <p role="status" className="mb-4 font-bold empty:mb-0">
-        {wasConnected && !connected && 'Reconnecting…'}
+        {trouble}
       </p>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
@@ -166,9 +163,15 @@ export function LobbyView({
               </p>
             </>
           ) : (
-            <p className="mt-6 text-lg font-bold">
-              Waiting for {host?.nickname ?? 'the host'} to start
-            </p>
+            <div className="mt-6">
+              <WaitingForHost
+                hostName={hostName}
+                hostAway={lobby.hostAway}
+                onClaim={actions.claimHost}
+              >
+                {`Waiting for ${hostName} to start`}
+              </WaitingForHost>
+            </div>
           )}
           {actionError && <Alert className="mt-4">{actionErrorText(actionError)}</Alert>}
         </Card>

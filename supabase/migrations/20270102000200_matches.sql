@@ -1,8 +1,8 @@
 -- Live matches: the engine that every mode shares, and Live Classic.
 --
 -- A match deals one round at a time. Each round is guessed, resolves, and shows its results for 8 s;
--- then the next one starts. Nothing here runs on a timer: when something is due, the first member to
--- call match_tick makes it happen.
+-- then the next one starts, or after the last one the final standings show. Nothing here runs on a
+-- timer: when something is due, the first member to call match_tick makes it happen.
 --
 -- Every function that changes a match locks the lobby's row first and the match's second. So two
 -- requests for one match run one after the other, and the later one sees what the earlier one did.
@@ -21,6 +21,7 @@ create table app.matches (
   movement      text not null check (movement in ('move', 'nomove', 'nmpz')),
   time_limit_s  int not null,
   rounds        int not null, -- classic only; the other modes end by their own rules
+  -- How the match stands. It is settled as its last round resolves, while that round's results show.
   status        text not null default 'active'
     check (status in ('active', 'finished', 'abandoned')),
   phase         text not null default 'guessing' check (phase in ('guessing', 'results', 'over')),
@@ -45,7 +46,7 @@ create table app.match_players (
   eliminated_round int,
   left_at          timestamptz,
   place            int, -- null until finished
-  xp_awarded       int, -- null until over
+  xp_awarded       int, -- null until settled
   joined_at        timestamptz not null, -- when they joined the lobby
   primary key (match_id, player_id)
 );
@@ -325,26 +326,34 @@ end;
 $$;
 revoke execute on function app.start_round(app.matches, bigint) from public, anon;
 
--- End a match as 'finished' or 'abandoned'. A finished one ranks its players and gives 100 XP to each
--- who did not leave, eliminated or not, and 100 more and the first_win badge to the winners.
-create or replace function app.end_match(m app.matches, p_status text)
+-- Settle a match as 'finished' or 'abandoned', once. One in which nobody has made a guess is always
+-- abandoned: nobody has won it. A finished one ranks its players and gives 100 XP to each who did not
+-- leave, eliminated or not, and 100 more and the first_win badge to the winners. Nothing that players
+-- do afterwards changes that.
+create or replace function app.settle_match(m app.matches, p_status text)
 returns void
 language plpgsql
 set search_path = ''
 as $$
+declare
+  v_status text := case
+    when exists (
+      select from app.match_rounds r where r.match_id = m.id and r.first_guess_at is not null
+    ) then p_status
+    else 'abandoned'
+  end;
 begin
-  if p_status = 'finished' then
+  if v_status = 'finished' then
     perform app.mode_rank(m);
   end if;
   update app.match_players
   set xp_awarded = case
-    when p_status <> 'finished' or left_at is not null then 0
+    when v_status <> 'finished' or left_at is not null then 0
     when place = 1 then 200
     else 100
   end
   where match_id = m.id;
-  if p_status = 'finished' then
-    -- last_seen_at keeps the guest purge away from those who only play live matches.
+  if v_status = 'finished' then
     update app.profiles p
     set xp = p.xp + mp.xp_awarded, last_seen_at = now()
     from app.match_players mp
@@ -353,15 +362,37 @@ begin
     from app.match_players mp
     where mp.match_id = m.id and mp.left_at is null and mp.place = 1;
   end if;
-  update app.matches
-  set status = p_status, phase = 'over', phase_ends_at = null, finished_at = now()
-  where id = m.id;
+  update app.matches set status = v_status, finished_at = now() where id = m.id;
+end;
+$$;
+revoke execute on function app.settle_match(app.matches, text) from public, anon;
+
+-- Show the final standings of a match that is settled.
+create or replace function app.close_match(m app.matches)
+returns void
+language sql
+set search_path = ''
+as $$
+  update app.matches set phase = 'over', phase_ends_at = null where id = m.id;
+$$;
+revoke execute on function app.close_match(app.matches) from public, anon;
+
+-- End a match at once as 'finished' or 'abandoned', with no results to show first.
+create or replace function app.end_match(m app.matches, p_status text)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  perform app.settle_match(m, p_status);
+  perform app.close_match(m);
 end;
 $$;
 revoke execute on function app.end_match(app.matches, text) from public, anon;
 
--- Close the round being guessed: score it, apply the mode's rules, then show its results for 8 s or
--- end the match. Two rounds running without a single guess mean that everyone has gone.
+-- Close the round being guessed: score it, apply the mode's rules, then show its results for 8 s. If
+-- it was the last round the match is settled already, and the final standings follow the results. Two
+-- rounds running without a single guess mean that everyone has gone: that ends the match at once.
 create or replace function app.resolve_round(m app.matches)
 returns void
 language plpgsql
@@ -396,7 +427,7 @@ begin
   if m.empty_rounds >= 2 then
     perform app.end_match(m, 'abandoned');
   elsif app.sides_left(m) < 2 or app.mode_is_over(m) then
-    perform app.end_match(m, 'finished');
+    perform app.settle_match(m, 'finished');
   end if;
 end;
 $$;
@@ -425,7 +456,8 @@ revoke execute on function app.resolve_if_complete(app.matches) from public, ano
 -- Leaving ---------------------------------------------------------------------------------------
 
 -- Take a player who leaves a lobby out of its running match, if they play in it. The others no longer
--- wait for them; a last side left wins at once. The caller holds the lobby's lock.
+-- wait for them; a last side left wins at once. Once the match is settled, leaving changes nothing in
+-- it. The caller holds the lobby's lock.
 create or replace function app.leave_match(p_lobby_id uuid, p_player uuid)
 returns void
 language plpgsql
@@ -485,10 +517,10 @@ end;
 $$;
 revoke execute on function app.remove_member(uuid, uuid) from public, anon;
 
--- Take a player out of their lobby and every match before their profile goes, as the guest purge
--- deletes profiles without calling leave_lobby. Left to the foreign keys, the lobby would keep a host
--- who is gone. The match rows cannot wait for the keys either: when one purge deletes two players of
--- a match, the second one's leaving ranks the first one's row, whose profile is gone by then.
+-- Take a player out of their lobby and every match before their profile goes, as deleting an account
+-- does not call leave_lobby. Left to the foreign keys, the lobby would keep a host who is gone. The
+-- match rows cannot wait for the keys either: when one statement deletes two players of a match, the
+-- second one's leaving ranks the first one's row, whose profile is gone by then.
 create or replace function app.leave_before_delete()
 returns trigger
 language plpgsql
@@ -629,7 +661,9 @@ $$;
 revoke execute on function app.match_result_json(app.matches) from public, anon;
 
 -- A match as the caller may see it. While a round is guessed this gives its panorama but never the
--- position, and says who has guessed but not where; only the caller's own pin is shown.
+-- position, and says who has guessed but not where; only the caller's own pin is shown. The places, the
+-- winners and the XP come with the final standings: in the results of the last round only the status
+-- tells that it was the last.
 create or replace function app.match_json(m app.matches)
 returns jsonb
 language sql
@@ -664,7 +698,7 @@ as $$
         'health', case when m.mode = 'duel' then mp.health end,
         'lives', mp.lives,
         'eliminated_round', mp.eliminated_round,
-        'place', mp.place
+        'place', case when m.phase = 'over' then mp.place end
       ) order by mp.joined_at, mp.player_id), '[]')
       from app.match_players mp
       join app.profiles p on p.id = mp.player_id
@@ -697,12 +731,12 @@ as $$
       from app.match_players mp
       where mp.match_id = m.id and mp.place = 1
     ) end,
-    'winning_team', m.winning_team,
-    'xp_gained', (
+    'winning_team', case when m.phase = 'over' then m.winning_team end,
+    'xp_gained', case when m.phase = 'over' then (
       select mp.xp_awarded
       from app.match_players mp
       where mp.match_id = m.id and mp.player_id = app.uid()
-    )
+    ) end
   )
   from app.match_rounds r
   join app.locations l on l.id = r.location_id
@@ -728,7 +762,8 @@ as $$
       'settings', jsonb_build_object(
         'movement', l.movement, 'time_limit_s', l.time_limit_s, 'rounds', l.rounds),
       'status', l.status,
-      'version', l.version
+      'version', l.version,
+      'host_away', app.host_away(l)
     ),
     'members', (
       select jsonb_agg(jsonb_build_object(
@@ -798,6 +833,12 @@ begin
   select m.id, lp.player_id, lp.team, lp.joined_at
   from app.lobby_players lp
   where lp.lobby_id = l.id;
+  -- This keeps the guest purge away from those who only play live. The match itself goes with its
+  -- lobby, a day after the last of them has gone.
+  update app.profiles p
+  set last_seen_at = now()
+  from app.match_players mp
+  where mp.match_id = m.id and mp.player_id = p.id;
   perform app.mode_setup(m);
   perform app.start_round(m, app.deal_match_location(m));
 
@@ -849,9 +890,9 @@ $$;
 revoke execute on function app.match_guess(uuid, int, float8, float8) from public, anon;
 grant execute on function app.match_guess(uuid, int, float8, float8) to authenticated;
 
--- Do what is due in a match, if anything: resolve a round 2 s after its deadline, or start the next
--- one when the results have been shown. Any member of the lobby may call it. A map that has run out
--- of locations ends the match with the places as they stand.
+-- Do what is due in a match, if anything: resolve a round 2 s after its deadline, or go on to the next
+-- one, or to the final standings, when the results have been shown. Any member of the lobby may call
+-- it. A map that has run out of locations ends the match with the places as they stand.
 create or replace function app.match_tick(p_match_id uuid)
 returns jsonb
 language plpgsql
@@ -870,15 +911,19 @@ begin
     perform app.resolve_round(m);
     perform app.touch_lobby(m.lobby_id);
   elsif m.phase = 'results' and now() >= m.phase_ends_at then
-    begin
-      v_next := app.deal_match_location(m);
-    exception when raise_exception then
-      v_next := null; -- no_locations
-    end;
-    if v_next is not null then
-      perform app.start_round(m, v_next);
+    if m.status <> 'active' then
+      perform app.close_match(m);
     else
-      perform app.end_match(m, 'finished');
+      begin
+        v_next := app.deal_match_location(m);
+      exception when raise_exception then
+        v_next := null; -- no_locations
+      end;
+      if v_next is not null then
+        perform app.start_round(m, v_next);
+      else
+        perform app.end_match(m, 'finished');
+      end if;
     end if;
     perform app.touch_lobby(m.lobby_id);
   end if;
@@ -889,7 +934,8 @@ revoke execute on function app.match_tick(uuid) from public, anon;
 grant execute on function app.match_tick(uuid) to authenticated;
 
 -- Restart the round being played at another location, for everyone, when its panorama does not load.
--- The guesses made so far are dropped. At most twice a round.
+-- The guesses made so far are dropped. At most twice a round, and three times a match for each player,
+-- as in a solo game: a player could otherwise undo every round that goes against them.
 --
 -- Everyone's panorama fails at about the same moment, so several players report the same location one
 -- after another. In the 3 s after a restart, only the player who caused it has certainly seen the new
@@ -919,7 +965,9 @@ begin
   ) then
     return app.state_json(m.lobby_id);
   end if;
-  if r.swaps >= 2 then
+  if r.swaps >= 2 or (
+    select count(*) from app.match_reports b where b.match_id = m.id and b.player_id = v_uid
+  ) >= 3 then
     perform app.fail('rate_limited');
   end if;
 
@@ -964,7 +1012,7 @@ begin
   if l.host_id <> app.uid() then
     perform app.fail('not_host');
   end if;
-  if exists (select from app.matches m where m.id = l.match_id and m.status = 'active') then
+  if exists (select from app.matches m where m.id = l.match_id and m.phase <> 'over') then
     perform app.fail('match_running');
   end if;
   if l.status <> 'open' then

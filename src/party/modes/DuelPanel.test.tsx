@@ -32,6 +32,7 @@ const teamDuel = (overrides: Partial<MatchState> = {}) =>
 const results = (match: MatchState, damage: RoundResult['damage']) =>
   resultsState({ ...match, phase: 'results', result: roundResult({ damage }) });
 
+const WEKA_FIRST = 'Weka guessed first: the clock was cut to 20 seconds';
 const bars = () => screen.getAllByTestId('health-bar').map((bar) => bar.textContent);
 const falls = () =>
   screen.getAllByRole('progressbar').map((bar) => {
@@ -68,13 +69,18 @@ describe('DuelStatus', () => {
     rerender(
       <DuelStatus match={duel({ players: guessed, deadline: iso(START + 25_000) })} me="p1" />,
     );
-    expect(line).toHaveTextContent(/^Kererū has guessed: 15 seconds left$/);
+    expect(line).toHaveTextContent(/^Kererū guessed first: the clock was cut to 15 seconds$/);
+
+    rerender(
+      <DuelStatus match={duel({ players: guessed, deadline: iso(START + 25_000) })} me="p2" />,
+    );
+    expect(line).toHaveTextContent(/^You guessed first: the clock was cut to 15 seconds$/);
   });
 
   it('says nothing of a guess that left the deadline alone', () => {
     const guessed = [player(1, { health: 6_000, hasGuessed: true }), DUELLERS[1]];
     render(<DuelStatus match={duel({ players: guessed })} me="p1" />);
-    expect(screen.queryByText(/has guessed/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/guessed first/)).not.toBeInTheDocument();
   });
 
   it('gives a team 20 seconds, and keeps the first guesser’s name', () => {
@@ -84,10 +90,10 @@ describe('DuelStatus', () => {
         deadline: iso(START + 30_000),
       });
     const { rerender } = render(<DuelStatus match={guessedBy('p4')} me="p1" />);
-    expect(screen.getByRole('status')).toHaveTextContent('Weka has guessed: 20 seconds left');
+    expect(screen.getByRole('status')).toHaveTextContent(WEKA_FIRST);
 
     rerender(<DuelStatus match={guessedBy('p4', 'p2')} me="p1" />);
-    expect(screen.getByRole('status')).toHaveTextContent('Weka has guessed: 20 seconds left');
+    expect(screen.getByRole('status')).toHaveTextContent(WEKA_FIRST);
   });
 
   it('groups players under their team, with a bar for each team, the caller’s first', () => {
@@ -110,6 +116,17 @@ describe('DuelRoundNote', () => {
     expect(falls()).toEqual([
       ['100%', '100%'],
       ['100%', '70%'],
+    ]);
+  });
+
+  it('lets no bar fall for damage that took a side to none: how much it had is not known', () => {
+    const players = [player(1, { health: 6_000 }), player(2, { health: 0 })];
+    const match = results(duel({ players }), { toPlayer: 'p2', toTeam: null, amount: 5_000 });
+    render(<DuelRoundNote match={match} me="p1" />);
+
+    expect(falls()).toEqual([
+      ['100%', '100%'],
+      ['0%', '0%'],
     ]);
   });
 

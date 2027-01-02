@@ -35,6 +35,7 @@ function stateAt(version: number, match: MatchState | null = null): PartyState {
       settings: SETTINGS,
       status: match ? 'in_match' : 'open',
       version,
+      hostAway: false,
     },
     members: [],
     match,
@@ -133,6 +134,8 @@ describe('useLobby: joining', () => {
       offsetMs: -DEVICE_AHEAD_MS,
       onlineIds: [],
       connected: false,
+      channelFailed: false,
+      unreachable: false,
       reactions: [],
     });
     expect(lobby.subscribe).toHaveBeenCalledExactlyOnceWith('l1', expect.any(Object));
@@ -270,6 +273,53 @@ describe('useLobby: keeping up', () => {
     expect(lobby.getState).toHaveBeenCalledTimes(1);
   });
 
+  it('says when the channel could not be opened, until it is up', async () => {
+    const lobby = await enter();
+    expect(ready(lobby).channelFailed).toBe(false); // not yet tried
+
+    act(() => lobby.channel.onStatus(false));
+    expect(ready(lobby)).toMatchObject({ connected: false, channelFailed: true });
+    act(() => lobby.channel.onStatus(true));
+    expect(ready(lobby)).toMatchObject({ connected: true, channelFailed: false });
+  });
+
+  it('says that the server is out of reach once two calls running have failed, until one answers', async () => {
+    const lobby = await enter();
+    lobby.getState.mockRejectedValue(new GameError('server_unavailable'));
+
+    await advance(5_000);
+    expect(ready(lobby).unreachable).toBe(false); // one may be a blip
+    await advance(5_000);
+    expect(ready(lobby).unreachable).toBe(true);
+    lobby.getState.mockImplementation(async () => stateAt(1));
+    await advance(5_000);
+
+    expect(ready(lobby).unreachable).toBe(false);
+  });
+
+  it('takes the time of the quickest answer: a slow one does not turn the clock back', async () => {
+    const lobby = await enter();
+    const sentAt = iso(serverNow());
+    const slow = deferred<PartyState>();
+    lobby.getState.mockReturnValueOnce(slow.promise);
+
+    act(() => lobby.channel.onChanged(2));
+    await advance(3_000);
+    await act(async () => slow.resolve({ ...stateAt(2), serverNow: sentAt }));
+
+    expect(version(lobby)).toBe(2);
+    expect(ready(lobby).offsetMs).toBe(-DEVICE_AHEAD_MS);
+  });
+
+  it('a quicker answer than the first corrects the clock', async () => {
+    const first = { ...stateAt(1), serverNow: iso(serverNow() - 2_000) };
+    const lobby = await enter(first);
+    expect(ready(lobby).offsetMs).toBe(-DEVICE_AHEAD_MS - 2_000);
+
+    await advance(5_000);
+    expect(ready(lobby).offsetMs).toBe(-DEVICE_AHEAD_MS);
+  });
+
   it('fails when the player is no longer in the lobby', async () => {
     const lobby = await enter();
     lobby.getState.mockRejectedValue(new GameError('not_in_lobby'));
@@ -319,6 +369,30 @@ describe('useLobby: ticks', () => {
     expect(tick).toHaveBeenCalledTimes(1);
   });
 
+  it('a tick follows the results of the last round, though the match is settled by then', async () => {
+    const last: MatchState = { ...results(5, START + 8_000), status: 'finished' };
+    const tick = vi.fn(async () => stateAt(2, { ...last, phase: 'over', phaseEndsAt: null }));
+    const lobby = await enterMatch(last, tick);
+
+    await advance(8_200);
+
+    expect(tick).toHaveBeenCalledTimes(1);
+    expect(ready(lobby).state.match?.phase).toBe('over');
+  });
+
+  it('failed ticks count towards the server being out of reach, but a refused one does not', async () => {
+    const tick = vi.fn<PartyApi['tick']>().mockRejectedValue(new GameError('server_unavailable'));
+    const lobby = await enterMatch(results(1, START), tick);
+    await advance(200);
+    expect(ready(lobby).unreachable).toBe(false);
+    await advance(2_000);
+    expect(ready(lobby).unreachable).toBe(true);
+
+    tick.mockRejectedValue(new GameError('unknown_match'));
+    await advance(2_000);
+    expect(ready(lobby).unreachable).toBe(false);
+  });
+
   it('a deadline that moves takes the tick with it', async () => {
     const tick = vi.fn(async () => stateAt(3, results(1, serverNow() + 8_000)));
     const lobby = await enterMatch(guessing(1, START + 60_000), tick);
@@ -359,16 +433,11 @@ describe('useLobby: actions', () => {
   it.each<[string, keyof PartyApi, unknown[], (lobby: Entered) => void]>([
     ['setReady', 'setReady', ['l1', true], (l) => l.result.current.actions.setReady(true)],
     ['setTeam', 'setTeam', ['l1', 2], (l) => l.result.current.actions.setTeam(2)],
-    [
-      'update',
-      'updateLobby',
-      ['l1', 'duel', 'west', SETTINGS],
-      (l) => l.result.current.actions.update('duel', 'west', SETTINGS),
-    ],
     ['start', 'startMatch', ['l1'], (l) => l.result.current.actions.start()],
     ['guess', 'guess', ['m1', 3, PIN], (l) => l.result.current.actions.guess(PIN)],
     ['reportBad', 'reportBad', ['m1', 3], (l) => l.result.current.actions.reportBad()],
     ['rematch', 'rematch', ['l1'], (l) => l.result.current.actions.rematch()],
+    ['claimHost', 'claimHost', ['l1'], (l) => l.result.current.actions.claimHost()],
   ])('%s applies the state it is given, and is busy until then', async (_, method, args, press) => {
     const answer = deferred<PartyState>();
     const call = vi.fn(() => answer.promise);
@@ -383,6 +452,63 @@ describe('useLobby: actions', () => {
     expect(call.mock.calls).toEqual([args]);
     expect(lobby.result.current.busy).toBe(false);
     expect(version(lobby)).toBe(2);
+  });
+
+  it('settings changed while something is under way are sent after it: the latest of them', async () => {
+    const answers = [deferred<PartyState>(), deferred<PartyState>()];
+    const updateLobby = vi
+      .fn<PartyApi['updateLobby']>()
+      .mockReturnValueOnce(answers[0].promise)
+      .mockReturnValueOnce(answers[1].promise);
+    const lobby = await enter(undefined, { updateLobby });
+    const change = (rounds: number) =>
+      act(() => lobby.result.current.actions.update('classic', 'west', { ...SETTINGS, rounds }));
+
+    [1, 2, 3].forEach(change);
+    expect(updateLobby).toHaveBeenCalledOnce();
+    const busy: boolean[] = [];
+    await act(async () => {
+      answers[0].resolve(stateAt(2));
+      await Promise.resolve();
+      busy.push(lobby.result.current.busy);
+    });
+
+    // Busy all the while, so that what was chosen stays on show.
+    expect(busy).toEqual([true]);
+    expect(lobby.result.current.busy).toBe(true);
+    const rounds = updateLobby.mock.calls.map(([, , , settings]) => settings.rounds);
+    expect(rounds).toEqual([1, 3]);
+    await act(async () => answers[1].resolve(stateAt(3)));
+    expect(lobby.result.current.busy).toBe(false);
+    expect(updateLobby).toHaveBeenCalledTimes(2);
+  });
+
+  it('settings that waited are dropped once a match has started', async () => {
+    const started = deferred<PartyState>();
+    const updateLobby = vi.fn<PartyApi['updateLobby']>();
+    const lobby = await enter(undefined, { startMatch: () => started.promise, updateLobby });
+    act(() => lobby.result.current.actions.start());
+    act(() => lobby.result.current.actions.update('classic', 'west', SETTINGS));
+
+    await act(async () => started.resolve(stateAt(2, guessing(1, START + 60_000))));
+
+    expect(updateLobby).not.toHaveBeenCalled();
+    expect(lobby.result.current).toMatchObject({ busy: false, actionError: null });
+  });
+
+  it('an error goes when the lobby moves into a match or out of one', async () => {
+    const startMatch = vi.fn().mockRejectedValue(new GameError('not_enough_players'));
+    const lobby = await enter(undefined, { startMatch });
+    await act(async () => lobby.result.current.actions.start());
+    expect(lobby.result.current.actionError).toBe('not_enough_players');
+
+    for (const [next, match] of [[2, guessing(1, START + 60_000)], [3, null]] as const) {
+      lobby.getState.mockImplementation(async () => stateAt(next, match));
+      await act(async () => lobby.channel.onChanged(next));
+      expect(lobby.result.current.actionError).toBeNull();
+      await act(async () => lobby.result.current.actions.start());
+      expect(lobby.result.current.actionError).toBe('not_enough_players');
+    }
   });
 
   it('a failed action leaves its code until the next one', async () => {
@@ -417,14 +543,39 @@ describe('useLobby: actions', () => {
     },
   );
 
-  it('react sends the reaction and tells of a failure', async () => {
-    const react = vi.fn().mockRejectedValue(new GameError('rate_limited'));
-    const lobby = await enter(undefined, { react });
+  it('a reaction holds nothing else up, and its failure is its own', async () => {
+    const reacted = deferred<void>();
+    const react = vi.fn(() => reacted.promise);
+    const guess = vi.fn<PartyApi['guess']>(async () => stateAt(2, guessing(1, START + 60_000)));
+    const match = guessing(1, START + 60_000);
+    const lobby = await enter(stateAt(1, match), { react, guess });
 
-    await act(async () => lobby.result.current.actions.react('wave'));
+    act(() => lobby.result.current.actions.react('wave'));
+    act(() => lobby.result.current.actions.react('gg')); // one at a time
+    expect(lobby.result.current.busy).toBe(false);
+    await act(async () => lobby.result.current.actions.guess(PIN));
+    expect(guess).toHaveBeenCalledOnce();
+    await act(async () => reacted.reject(new GameError('rate_limited')));
 
     expect(react.mock.calls).toEqual([['l1', 'wave']]);
-    expect(lobby.result.current).toMatchObject({ busy: false, actionError: 'rate_limited' });
+    expect(lobby.result.current).toMatchObject({ actionError: null, reactError: 'rate_limited' });
+
+    // It is about a moment that has gone once the match moves on.
+    lobby.getState.mockImplementation(async () => stateAt(3, results(1, serverNow() + 8_000)));
+    await act(async () => lobby.channel.onChanged(3));
+    expect(lobby.result.current.reactError).toBeNull();
+  });
+
+  it('a reaction can be sent while something else is under way', async () => {
+    const react = vi.fn().mockResolvedValue(undefined);
+    const guess = () => new Promise<PartyState>(() => {});
+    const lobby = await enter(stateAt(1, guessing(1, START + 60_000)), { react, guess });
+
+    act(() => lobby.result.current.actions.guess(PIN));
+    await act(async () => lobby.result.current.actions.react('wow'));
+
+    expect(react).toHaveBeenCalledOnce();
+    expect(lobby.result.current.busy).toBe(true);
   });
 
   it('a reaction that arrives is kept for 3 s', async () => {

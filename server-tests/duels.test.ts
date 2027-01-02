@@ -11,6 +11,7 @@ import {
   makeLobby,
   nextRound,
   offset,
+  playLastRound,
   playRound,
   S90,
   startMatch,
@@ -198,7 +199,12 @@ test('health stops at 0 and that ends the match: the other player wins with 200 
   expect(healths(first)).toEqual([6000, 1000]);
 
   const next = await nextRound(a, s.match!.match_id);
-  const done = await playRound(next, { [a]: answerOf(next), [b]: null });
+  const last = await playRound(next, { [a]: answerOf(next), [b]: null });
+  // What the last round cost is shown before who won.
+  expect(last.match).toMatchObject({ phase: 'results', status: 'finished', winners: null });
+  expect(last.match!.result!.damage).toMatchObject({ to_player: b, amount: 5000 });
+  expect(healths(last)).toEqual([6000, 0]);
+  const done = await nextRound(a, s.match!.match_id);
   expect(healths(done)).toEqual([6000, 0]);
   expect(done.match).toMatchObject({
     status: 'finished',
@@ -210,6 +216,37 @@ test('health stops at 0 and that ends the match: the other player wins with 200 
   expect(places(done)).toEqual([1, 2]);
   expect((await stateOf(b, s)).match!.xp_gained).toBe(100);
   expect([await firstWin(a), await firstWin(b)]).toEqual([true, false]);
+});
+
+test('a winner who leaves while the last results show has still won', async () => {
+  const s = await duel();
+  await playRound(s, { [a]: answerOf(s), [b]: null });
+  const next = await nextRound(a, s.match!.match_id);
+  await playRound(next, { [a]: answerOf(next), [b]: null });
+  await leave(a, s);
+  expect((await stateOf(b, s)).match!.phase).toBe('results');
+  const done = await nextRound(b, s.match!.match_id);
+  expect(done.match).toMatchObject({ status: 'finished', winners: [a], xp_gained: 100 });
+  expect([await firstWin(a), await firstWin(b)]).toEqual([true, false]);
+});
+
+test.each(['duel', 'team_duel'])(
+  'a %s that one side leaves before anyone has guessed has no winner',
+  async (mode) => {
+    const s = await begin(mode, [a, b]);
+    await leave(b, s);
+    const done = await stateOf(a, s);
+    expect(done.match).toMatchObject({ status: 'abandoned', phase: 'over', winners: [] });
+    expect(done.match).toMatchObject({ winning_team: null, xp_gained: 0 });
+    expect(places(done)).toEqual([null, null]);
+    expect(await firstWin(a)).toBe(false);
+  },
+);
+
+test('a duel that reaches round 30 with no guess in it at all has no winner', async () => {
+  const s = await skipTo(await duel(), 30);
+  const done = await playLastRound(s, { [a]: null, [b]: null });
+  expect(done.match).toMatchObject({ status: 'abandoned', winners: [], xp_gained: 0 });
 });
 
 test('a player who leaves a duel loses at once', async () => {
@@ -228,14 +265,14 @@ test('round 30 ends an undecided duel: higher health wins, equal health makes bo
   const going = await playRound(late, { [a]: answerOf(late), [b]: answerOf(late) });
   expect(going.match!.phase).toBe('results');
   const last = await nextRound(a, s.match!.match_id);
-  const done = await playRound(last, { [a]: answerOf(last), [b]: answerOf(last) });
+  const done = await playLastRound(last, { [a]: answerOf(last), [b]: answerOf(last) });
   expect(healths(done)).toEqual([5000, 6000]);
   expect(done.match).toMatchObject({ status: 'finished', round_no: 30, winners: [b] });
   expect(places(done)).toEqual([2, 1]);
 
   const [d, e] = [await newUser(), await newUser()];
   const level = await skipTo(await begin('duel', [d, e]), 30);
-  const tied = await playRound(level, { [d]: answerOf(level), [e]: answerOf(level) });
+  const tied = await playLastRound(level, { [d]: answerOf(level), [e]: answerOf(level) });
   expect(tied.match).toMatchObject({ status: 'finished', winners: [d, e], xp_gained: 200 });
   expect(places(tied)).toEqual([1, 1]);
 });
@@ -289,7 +326,7 @@ test('team duel: the team at 0 loses; every member of the winning team wins', as
   const s = await teamDuel();
   await playRound(s, { [a]: answerOf(s), [b]: null, [c]: null });
   const next = await nextRound(a, s.match!.match_id);
-  const done = await playRound(next, { [a]: null, [b]: null, [c]: answerOf(next) });
+  const done = await playLastRound(next, { [a]: null, [b]: null, [c]: answerOf(next) });
   expect(done.match).toMatchObject({
     status: 'finished',
     winners: [a, c],
@@ -328,7 +365,7 @@ test('team duel: a guess still counts for the team when its player leaves before
 
 test('team duel: equal health after round 30 makes everyone a winner, and no team', async () => {
   const s = await skipTo(await teamDuel(), 30);
-  const done = await playRound(s, { [a]: answerOf(s), [b]: answerOf(s), [c]: null });
+  const done = await playLastRound(s, { [a]: answerOf(s), [b]: answerOf(s), [c]: null });
   expect(done.match).toMatchObject({
     status: 'finished',
     winners: [a, b, c],

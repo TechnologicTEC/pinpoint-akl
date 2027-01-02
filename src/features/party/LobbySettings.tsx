@@ -65,15 +65,14 @@ function Controls({ lobby, busy, onChange }: Omit<LobbySettingsProps, 'isHost'>)
   const timeId = useId();
   const roundsId = useId();
 
-  // What was chosen is shown while it is on its way. After that the server's word is.
+  // What was chosen is shown while it is on its way, which it may have to wait for: the lobby does one
+  // thing at a time. After that the server's word is.
   const [sent, setSent] = useState<Choice | null>(null);
   if (sent && !busy) setSent(null);
   const shown = sent ?? { mode: lobby.mode, mapSlug: lobby.map.slug, settings: lobby.settings };
   const { mode, mapSlug, settings } = shown;
 
   function choose(change: Partial<Choice>) {
-    // The lobby does one thing at a time: a choice made meanwhile would be lost.
-    if (busy) return;
     const next = { ...shown, ...change };
     setSent(next);
     onChange(next.mode, next.mapSlug, next.settings);

@@ -51,7 +51,8 @@ export function GuessPanel(props: GuessPanelProps) {
   const panelRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  if (hidden && open) setOpen(false);
+  // Once the guess is in there is nothing more to do on the map.
+  if ((hidden || waiting) && open) setOpen(false);
 
   // A touch outside puts the map away. The view behind it is what the player reached for.
   useEffect(() => {
@@ -118,7 +119,8 @@ export function GuessPanel(props: GuessPanelProps) {
           aria-expanded={open}
           aria-controls={sheetId}
           onClick={() => setOpen(!open)}
-          className="flex-1 md:hidden"
+          // What the guess waits for needs the whole row.
+          className={cx('flex-1 md:hidden', waiting && 'hidden!')}
         >
           {open ? 'Close map' : 'Open map'}
         </Button>

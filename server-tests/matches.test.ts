@@ -14,6 +14,7 @@ import {
   makeLobby,
   nextRound,
   offset,
+  playLastRound,
   playRound,
   S90,
   startMatch,
@@ -448,6 +449,27 @@ test('five rounds finish the match: highest total wins, places are set, everyone
     });
     if (round < 5) expect(state.match).toMatchObject({ phase: 'results', status: 'active' });
   }
+
+  // The last round shows its results like any other. Only the status tells that it was the last.
+  expect(state.match).toMatchObject({
+    status: 'finished',
+    phase: 'results',
+    round_no: 5,
+    winners: null,
+    winning_team: null,
+    xp_gained: null,
+    result: { round_no: 5 },
+  });
+  const showsFor = Date.parse(state.match!.phase_ends_at!) - Date.parse(state.server_now);
+  expect(showsFor).toBeGreaterThan(7000);
+  expect(showsFor).toBeLessThanOrEqual(8000);
+  expect(places(state)).toEqual([null, null, null]);
+  expect((await tick(a, s.match!.match_id)).match).toEqual(state.match);
+  expect(await rpcError(a, 'rematch', { p_lobby_id: s.lobby.id })).toBe('match_running');
+
+  const last = state;
+  state = await nextRound(c, s.match!.match_id);
+  expect(state.match!.result).toEqual(last.match!.result);
   expect(state.match).toMatchObject({
     status: 'finished',
     phase: 'over',
@@ -467,10 +489,72 @@ test('five rounds finish the match: highest total wins, places are set, everyone
   expect(state.lobby.status).toBe('in_match'); // until the host goes back to the lobby
 });
 
+test('leaving while the last results show changes nothing: who won is settled, with their XP', async () => {
+  const s = await begin([a, b], { rounds: 1 });
+  await playRound(s, { [a]: answerOf(s), [b]: null });
+  await leave(a, s.lobby.id); // the winner, and the host
+  const showing = await stateOf(b, s.lobby.id);
+  expect(showing.match).toMatchObject({ phase: 'results', status: 'finished' });
+  const done = await nextRound(b, s.match!.match_id);
+  expect(done.match).toMatchObject({ phase: 'over', winners: [a], xp_gained: 100 });
+  expect(playerOf(done, a)).toMatchObject({ left: false, place: 1 });
+  expect(await standing(a)).toMatchObject({ xp: 200, first_win: true });
+  expect(await standing(b)).toMatchObject({ xp: 100, first_win: false });
+});
+
+test('two ticks at once after the last results show the final standings once', async () => {
+  const s = await begin([a, b], { rounds: 1 });
+  const { lobby } = await playRound(s, { [a]: answerOf(s), [b]: null });
+  await expire(s.match!.match_id);
+  const ticks = await overlap(
+    LOBBY_LOCK,
+    [s.lobby.id],
+    [() => tick(a, s.match!.match_id), () => tick(b, s.match!.match_id)],
+  );
+  expect(ticks.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+  expect((await stateOf(a, s.lobby.id)).lobby.version).toBe(lobby.version + 1);
+  expect(await standing(a)).toMatchObject({ xp: 200 });
+});
+
+test('a match in which nobody ever guessed pays nothing, and nobody wins it', async () => {
+  const s = await begin([a, b], { rounds: 1 });
+  const last = await playRound(s, { [a]: null, [b]: null });
+  expect(last.match).toMatchObject({ phase: 'results', status: 'abandoned' });
+  const done = await nextRound(a, s.match!.match_id);
+  expect(done.match).toMatchObject({
+    phase: 'over',
+    status: 'abandoned',
+    winners: [],
+    xp_gained: 0,
+    result: { round_no: 1 },
+  });
+  expect(places(done)).toEqual([null, null]);
+  expect(done.match!.players).toHaveLength(2);
+  for (const uid of [a, b]) expect(await standing(uid)).toMatchObject({ xp: 0, first_win: false });
+  expect((await rematch(a, s.lobby.id)).lobby.status).toBe('open');
+});
+
+test('a walkover before anyone has guessed pays nothing; one guess makes it a win', async () => {
+  const s = await begin([a, b]);
+  await leave(b, s.lobby.id);
+  const empty = await stateOf(a, s.lobby.id);
+  expect(empty.match).toMatchObject({ phase: 'over', status: 'abandoned', winners: [], xp_gained: 0 });
+  expect(await standing(a)).toMatchObject({ xp: 0, first_win: false });
+
+  await rematch(a, s.lobby.id);
+  await joinAll(s.lobby.code, [b]);
+  const again = await startMatch(a, s.lobby.id);
+  await guess(a, again, answerOf(again));
+  await leave(b, s.lobby.id);
+  const won = await stateOf(a, s.lobby.id);
+  expect(won.match).toMatchObject({ phase: 'over', status: 'finished', winners: [a], xp_gained: 200 });
+  expect(await standing(a)).toMatchObject({ xp: 200, first_win: true });
+});
+
 test('a tie on total goes to the smaller total distance; a full tie makes both winners', async () => {
   const near = await begin([a, b, c], { rounds: 1 });
   // All three are within the 15 m of a perfect score.
-  const decided = await playRound(near, {
+  const decided = await playLastRound(near, {
     [a]: offset(answerOf(near), 10),
     [b]: offset(answerOf(near), 5),
     [c]: offset(answerOf(near), 10),
@@ -482,7 +566,7 @@ test('a tie on total goes to the smaller total distance; a full tie makes both w
   await rematch(a, near.lobby.id);
   const again = await startMatch(a, near.lobby.id);
   const pin = offset(answerOf(again), 5);
-  const shared = await playRound(again, { [a]: pin, [b]: pin, [c]: offset(answerOf(again), 9) });
+  const shared = await playLastRound(again, { [a]: pin, [b]: pin, [c]: offset(answerOf(again), 9) });
   expect(places(shared)).toEqual([1, 1, 3]);
   expect(shared.match!.winners).toEqual([a, b]);
   expect(await standing(a)).toMatchObject({ xp: 300, first_win: true });
@@ -503,7 +587,7 @@ test('a player who leaves mid-match is out: the round no longer waits for them a
   await guess(a, s, answerOf(s));
   await guess(b, s, offset(answerOf(s), 1000));
   await leave(c, s.lobby.id); // the last one awaited
-  const done = await stateOf(a, s.lobby.id);
+  const done = await nextRound(a, s.match!.match_id);
   expect(done.match).toMatchObject({ status: 'finished', winners: [a] });
   expect(playerOf(done, c)).toMatchObject({ left: true, in_match: false, place: 3 });
   expect(done.match!.result!.guesses.map((g) => g.player_id)).toEqual([a, b]);
@@ -521,7 +605,8 @@ test('a player who leaves after guessing does not end the round for the others, 
   await joinAll(s.lobby.code, [a]); // coming back does not put them in the match again
   expect(await guessError(a, s)).toBe('not_in_match');
   await guess(b, s, offset(answerOf(s), 1000));
-  const done = await guess(c, s, offset(answerOf(s), 2000));
+  await guess(c, s, offset(answerOf(s), 2000));
+  const done = await nextRound(c, s.match!.match_id);
   expect(done.match!.winners).toEqual([b]);
   expect(places(done)).toEqual([3, 1, 2]);
   expect(await standing(a)).toMatchObject({ xp: 0, first_win: false });
@@ -550,7 +635,7 @@ test('when one of two players leaves, the other wins at once', async () => {
 
 test('leaving after the end changes nothing in the match', async () => {
   const s = await begin([a, b], { rounds: 1 });
-  const done = await playRound(s, { [a]: answerOf(s), [b]: null });
+  const done = await playLastRound(s, { [a]: answerOf(s), [b]: null });
   await leave(b, s.lobby.id);
   expect((await stateOf(a, s.lobby.id)).match).toEqual(done.match);
 });
@@ -598,14 +683,64 @@ test('finishing a match counts as being seen, which keeps the guest purge away',
   expect([await standing(a), await standing(b)]).toMatchObject([{ seen: true }, { seen: true }]);
 });
 
-test.each([2, 3])('the purge can take two players out of a running match of %i', async (count) => {
-  const s = await begin([a, b, c].slice(0, count));
-  await guess(a, s, answerOf(s));
+/** Put the last time these players were seen, and the start of every match so far, 91 days back. */
+async function ageBy91Days(uids: string[]): Promise<void> {
   await admin.query(
     `update app.profiles set last_seen_at = now() - interval '91 days' where id = any ($1)`,
-    [[a, b]],
+    [uids],
   );
+  await admin.query(`update app.matches set started_at = now() - interval '91 days'`);
+}
+
+/** Run the guest purge, and return which of these players it left. */
+async function purge(uids: string[]): Promise<string[]> {
   await admin.query('select app.purge_idle_guests()');
+  const { rows } = await admin.query<{ id: string }>(
+    'select id from app.profiles where id = any ($1)',
+    [uids],
+  );
+  return uids.filter((uid) => rows.some((row) => row.id === uid));
+}
+
+test('the guest purge keeps those who play only live matches', async () => {
+  // a has XP from a match. Everyone has been idle too long, but is still in the lobby.
+  const s = await begin([a, b], { rounds: 1 });
+  await playLastRound(s, { [a]: answerOf(s), [b]: null });
+  await joinAll(s.lobby.code, [c]);
+  await ageBy91Days([a, b, c]);
+  expect(await purge([a, b, c])).toEqual([a, b, c]);
+
+  // Out of the lobby, those with XP stay and the one who never played goes.
+  for (const uid of [a, b, c]) await leave(uid, s.lobby.id);
+  expect(await purge([a, b, c])).toEqual([a, b]);
+});
+
+test('the guest purge counts taking part in a match as activity for 90 days', async () => {
+  const s = await begin([a, b]);
+  await guess(a, s, answerOf(s));
+  await leave(a, s.lobby.id); // gives up, so there is no XP to keep the player by
+  await admin.query(
+    `update app.profiles set last_seen_at = now() - interval '91 days' where id = $1`,
+    [a],
+  );
+  expect(await purge([a])).toEqual([a]);
+  await ageBy91Days([a]);
+  expect(await purge([a])).toEqual([]);
+});
+
+test('starting a match counts as being seen, as the match goes with its lobby', async () => {
+  const { lobby } = await makeLobby(a);
+  await joinAll(lobby.code, [b]);
+  await ageBy91Days([a, b]);
+  await startMatch(a, lobby.id);
+  await admin.query('delete from app.lobbies where id = $1', [lobby.id]);
+  expect(await purge([a, b])).toEqual([a, b]);
+});
+
+test.each([2, 3])('two accounts can be deleted together from a running match of %i', async (count) => {
+  const s = await begin([a, b, c].slice(0, count));
+  await guess(a, s, answerOf(s));
+  await admin.query('delete from auth.users where id = any ($1)', [[a, b]]);
   const { rows } = await admin.query<{ status: string }>(
     'select status from app.matches where id = $1',
     [s.match!.match_id],
@@ -644,6 +779,23 @@ test('match_report_bad restarts the round for everyone on a new location and dis
   expect(totals(done)).toEqual([5000, 5000]);
   const next = await nextRound(a, s.match!.match_id);
   expect((await report(b, next)).match!.target).not.toEqual(next.match!.target);
+});
+
+test('a player can restart three rounds a match and no more, whoever it is that gains', async () => {
+  let s = await begin([a, b]);
+  for (let round = 1; round <= 3; round += 1) {
+    await guess(a, s, answerOf(s));
+    s = await report(b, s);
+    expect(playerOf(s, a).has_guessed).toBe(false);
+    await playRound(s, { [a]: answerOf(s), [b]: null });
+    s = await nextRound(a, s.match!.match_id);
+  }
+  await guess(a, s, answerOf(s));
+  expect(await rpcError(b, 'match_report_bad', roundOf(s))).toBe('rate_limited');
+  expect(playerOf(await stateOf(a, s.lobby.id), a).has_guessed).toBe(true);
+  // Each player has their own three, and so does each match.
+  const swapped = await report(a, s);
+  expect(swapped.match!.target).not.toEqual(s.match!.target);
 });
 
 test('players who report the same bad location at about the same time swap it once', async () => {
@@ -698,6 +850,8 @@ test('match_report_bad is for players still in, while the round is open', async 
 });
 
 test('after ten reports in a day a player still restarts the round, but the location stays in the pool', async () => {
+  const earlier = await begin([a, c]);
+  await leave(a, earlier.lobby.id);
   const s = await begin([a, b]);
   const addReports = (count: number, age: string) =>
     admin.query(
@@ -705,7 +859,7 @@ test('after ten reports in a day a player still restarts the round, but the loca
        select r.match_id, 1, r.location_id, $2, now() - $4::interval
        from app.match_rounds r, generate_series(1, $3)
        where r.match_id = $1`,
-      [s.match!.match_id, a, count, age],
+      [earlier.match!.match_id, a, count, age],
     );
   await addReports(5, '25 hours'); // these no longer count
   await addReports(9, '23 hours');
@@ -730,14 +884,19 @@ async function soloReporter(uid: string) {
   return { pano_id: target.pano_id, report: () => rpc(uid, 'report_bad_location', round) };
 }
 
-/** Make it so that player `uid` of the match has sent nine reports today: five solo, four live. */
-async function addNineReports(uid: string, s: State): Promise<void> {
+/**
+ * Make it so that player `uid`, who has a solo game, has sent nine reports today: five solo, and four
+ * in a live match they have left.
+ */
+async function addNineReports(uid: string): Promise<void> {
   const { rowCount } = await admin.query(
     `update app.games set bad_reports = 5
      where id = (select id from app.games where player_id = $1 limit 1)`,
     [uid],
   );
   expect(rowCount).toBe(1);
+  const s = await begin([uid, c]);
+  await leave(uid, s.lobby.id);
   await admin.query(
     `insert into app.match_reports (match_id, round_no, location_id, player_id)
      select r.match_id, 1, r.location_id, $2
@@ -751,8 +910,8 @@ test.each(['live', 'solo'])(
   'solo and live reports share the ten a day: a %s report is the tenth, and no other counts',
   async (tenth) => {
     await soloReporter(a);
+    await addNineReports(a);
     const s = await begin([a, b]);
-    await addNineReports(a, s);
     const solo = await soloReporter(a);
     const live = { pano_id: s.match!.target!.pano_id, report: () => report(a, s) };
     const [first, second] = tenth === 'live' ? [live, solo] : [solo, live];
@@ -777,8 +936,8 @@ test.each(['live', 'solo'])(
 
 test('a solo and a live report at the same time cannot pass the limit together', async () => {
   await soloReporter(a);
+  await addNineReports(a);
   const s = await begin([a, b]);
-  await addNineReports(a, s);
   const solo = await soloReporter(a);
   const results = await overlap(
     'select from app.profiles where id = $1 for no key update',
@@ -799,7 +958,7 @@ test('rematch is host-only and only when the match is over; it reopens the lobby
   const s = await startMatch(a, lobby.id);
   expect(await rpcError(b, 'rematch', { p_lobby_id: lobby.id })).toBe('not_host');
   expect(await rpcError(a, 'rematch', { p_lobby_id: lobby.id })).toBe('match_running');
-  await playRound(s, { [a]: answerOf(s), [b]: answerOf(s) });
+  await playLastRound(s, { [a]: answerOf(s), [b]: answerOf(s) });
   expect(await rpcError(b, 'rematch', { p_lobby_id: lobby.id })).toBe('not_host');
 
   const open = await rematch(a, lobby.id);
@@ -818,6 +977,19 @@ test('rematch is host-only and only when the match is over; it reopens the lobby
   expect(totals(next)).toEqual([0, 0]);
 });
 
+test('when the host is gone after a match, another member takes over and goes back to the lobby', async () => {
+  const s = await begin([a, b], { rounds: 1 });
+  await playLastRound(s, { [a]: answerOf(s), [b]: answerOf(s) });
+  await admin.query(
+    `update app.lobby_players set seen_at = now() - interval '95 seconds' where player_id = $1`,
+    [a],
+  );
+  expect((await stateOf(b, s.lobby.id)).lobby.host_away).toBe(true);
+  const claimed = await rpc<State>(b, 'claim_host', { p_lobby_id: s.lobby.id });
+  expect(claimed).toMatchObject({ lobby: { host_id: b, host_away: false }, match: { phase: 'over' } });
+  expect((await rematch(b, s.lobby.id)).lobby.status).toBe('open');
+});
+
 test('a newcomer who joins mid-match sees the match with i_am_in false and is in the next one', async () => {
   const s = await begin([a, b], { rounds: 1 });
   const seen = await rpc<State>(c, 'join_lobby', { p_code: s.lobby.code });
@@ -828,7 +1000,8 @@ test('a newcomer who joins mid-match sees the match with i_am_in false and is in
   // The round does not wait for them, and they may tick.
   await guess(a, s, answerOf(s));
   await expire(s.match!.match_id);
-  const done = await tick(c, s.match!.match_id);
+  await tick(c, s.match!.match_id);
+  const done = await nextRound(c, s.match!.match_id);
   expect(done.match).toMatchObject({ phase: 'over', i_am_in: false, xp_gained: null });
   expect(await standing(c)).toMatchObject({ xp: 0 });
 
@@ -862,7 +1035,9 @@ test('every change broadcasts one version: a guess, a resolution, a tick that st
   await once(async () => (s = await tick(a, s.match!.match_id))); // starts round 2
   await guess(a, s, answerOf(s));
   await guess(b, s, answerOf(s));
-  await once(() => leave(c, lobby.id)); // ends the match
+  await once(() => leave(c, lobby.id)); // resolves the last round
+  await expire(s.match!.match_id);
+  await once(() => tick(a, s.match!.match_id)); // shows the final standings
   expect((await stateOf(a, lobby.id)).match!.phase).toBe('over');
   await once(() => rematch(a, lobby.id));
 

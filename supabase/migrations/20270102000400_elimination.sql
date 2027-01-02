@@ -1,5 +1,5 @@
--- Last One Standing and Suburb Survival, and the clean-up of lobbies that everyone has walked away
--- from.
+-- Last One Standing and Suburb Survival, the clean-up of lobbies that everyone has walked away from,
+-- and a guest purge that knows of live matches.
 --
 -- Both modes drop players until one is left, who wins. Last One Standing drops the lowest scorer of
 -- each round. In Suburb Survival everyone has three lives, and a pin in the wrong suburb costs one.
@@ -288,8 +288,8 @@ revoke execute on function app.mode_rank(app.matches) from public, anon;
 -- Leaving ---------------------------------------------------------------------------------------
 
 -- Take a player who leaves a lobby out of its running match, if they play in it. The others no longer
--- wait for them; a last side left wins at once. In Last One Standing, leaving is being eliminated. The
--- caller holds the lobby's lock.
+-- wait for them; a last side left wins at once. In Last One Standing, leaving is being eliminated. Once
+-- the match is settled, leaving changes nothing in it. The caller holds the lobby's lock.
 create or replace function app.leave_match(p_lobby_id uuid, p_player uuid)
 returns void
 language plpgsql
@@ -357,3 +357,42 @@ exception when others then
   raise notice 'The lobby clean-up is not scheduled: %', sqlerrm;
 end;
 $$;
+
+-- The guest purge -------------------------------------------------------------------------------
+
+-- Delete the guests who have been idle for 90 days and never finished a game, and return how many.
+-- Idle means no game finished, none started and no live match played in that time. Whoever has XP has
+-- finished a game or a match, and whoever is in a lobby is still here. Admins are never deleted.
+-- Their profiles and unfinished games go with them.
+create or replace function app.purge_idle_guests()
+returns int
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_count int;
+begin
+  delete from auth.users u
+  using app.profiles p
+  where p.id = u.id
+    and u.is_anonymous
+    and not p.is_admin
+    and p.xp = 0
+    and p.last_seen_at < now() - interval '90 days'
+    and not exists (
+      select from app.games g
+      where g.player_id = p.id
+        and (g.status = 'finished' or g.created_at > now() - interval '90 days')
+    )
+    and not exists (select from app.lobby_players lp where lp.player_id = p.id)
+    and not exists (
+      select from app.match_players mp
+      join app.matches m on m.id = mp.match_id
+      where mp.player_id = p.id and m.started_at > now() - interval '90 days'
+    );
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+revoke execute on function app.purge_idle_guests() from public, anon;

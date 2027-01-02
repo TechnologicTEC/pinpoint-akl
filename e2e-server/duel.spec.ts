@@ -8,6 +8,7 @@ import {
   inResults,
   nameInLobby,
   newGuest,
+  placePin,
   screenshot,
   startParty,
 } from './helpers';
@@ -22,7 +23,7 @@ test('plays a duel to its end, with a round that one player lets run out', async
   page: a,
   browser,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
 
   const { link } = await startParty(a);
   const nameA = await nameInLobby(a);
@@ -62,19 +63,30 @@ test('plays a duel to its end, with a round that one player lets run out', async
   }
   await screenshot(b, 'duel-results');
 
-  // Round 2. A is right and B as wrong as can be, which costs the rest of B's health.
+  // Round 2. A is right. B's pin is as wrong as can be and never confirmed: it counts when the time is
+  // up, and costs the rest of B's health. The friend has seen enough.
   for (const page of [a, b, late]) {
     await expect(page.getByTestId('match-round')).toHaveText('Round 2', { timeout: RESULTS_MS });
     await expect(healthOf(page, nameB)).toHaveAttribute('aria-valuenow', '1000');
   }
   const street = await answer(a);
-  await Promise.all([guessInMatch(a, street), guessInMatch(b, farFrom(street))]);
-  await expectSoon(a.getByRole('heading', { name: 'You won!' })).toBeVisible();
-  for (const page of [b, late])
-    await expectSoon(page.getByRole('heading', { name: `${nameA} won` })).toBeVisible();
+  await placePin(b, farFrom(street));
+  await guessInMatch(a, street);
+  await late.getByTestId('match-leave').click();
+  await screenshot(late, 'duel-leaving');
+  await late.getByTestId('leave-confirm').click();
+  await expect(late).toHaveURL(/#\/party$/);
+  for (const page of [a, b]) {
+    await expect(page.getByTestId('match-results')).toBeVisible({ timeout: ROUND_MS });
+    await expect(inResults(page, nameB)).toContainText(/\d km/);
+    await expect(page.getByText(new RegExp(`^${nameB} takes [\\d,]+ damage$`))).toBeVisible();
+    await expect(page.getByText(/^Final standings in \d$/)).toBeVisible();
+  }
+  await screenshot(a, 'duel-last-results');
+  await expect(a.getByRole('heading', { name: 'You won!' })).toBeVisible({ timeout: RESULTS_MS });
+  await expectSoon(b.getByRole('heading', { name: `${nameA} won` })).toBeVisible();
   await expect(a.getByText('+200 XP')).toBeVisible();
   await expect(b.getByText('+100 XP')).toBeVisible();
-  await expect(late.getByText(/XP$/)).toHaveCount(0);
   await screenshot(a, 'duel-final');
   await screenshot(b, 'duel-final-lost');
 

@@ -52,6 +52,7 @@ const CONTRACT: {
   tick: [['m1'], 'match_tick', { p_match_id: 'm1' }],
   reportBad: [['m1', 4], 'match_report_bad', { p_match_id: 'm1', p_round_no: 4 }],
   rematch: [['l1'], 'rematch', { p_lobby_id: 'l1' }],
+  claimHost: [['l1'], 'claim_host', { p_lobby_id: 'l1' }],
   react: [['l1', 'gg'], 'send_reaction', { p_lobby_id: 'l1', p_kind: 'gg' }],
 };
 const METHODS = Object.keys(CONTRACT) as RpcMethod[];

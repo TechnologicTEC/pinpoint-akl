@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { RoundGuess } from '../../lib/partyTypes';
+import type { MatchState, RoundGuess } from '../../lib/partyTypes';
 import { guessOf, matchState, player, resultsState, roundResult } from '../match/testMatch';
 import { SurvivalRoundNote, SurvivalStatus } from './SurvivalPanel';
 
@@ -13,12 +13,13 @@ const pin = (
   distanceM: number | null,
 ): RoundGuess => ({ ...guessOf(n, 100, distanceM), correct, lifeLost });
 
-const survival = (roundNo: number, guesses: RoundGuess[]) =>
+const survival = (roundNo: number, guesses: RoundGuess[], overrides: Partial<MatchState> = {}) =>
   resultsState({
     mode: 'survival',
     totalRounds: null,
     roundNo,
     result: roundResult({ roundNo, actualSuburb: SUBURB, guesses }),
+    ...overrides,
   });
 
 const marks = () => screen.getAllByTestId('suburb-mark');
@@ -43,6 +44,16 @@ describe('SurvivalStatus', () => {
     expect(rows[0]).toHaveTextContent('Tūī(you)');
     expect(rows[1]).toHaveTextContent('Kererū');
   });
+
+  it('has yours first, where a phone shows them without scrolling', () => {
+    const players = [player(1, { lives: 3 }), player(2, { lives: 3 }), player(3, { lives: 1 })];
+    render(<SurvivalStatus match={matchState({ mode: 'survival', players })} me="p3" />);
+
+    const rows = screen.getAllByRole('listitem');
+    expect(within(rows[0]).getByText('You')).toBeInTheDocument();
+    expect(within(rows[0]).getByTestId('lives')).toHaveAccessibleName('1 life');
+    expect(rows[1]).toHaveTextContent('Tūī');
+  });
 });
 
 describe('SurvivalRoundNote', () => {
@@ -64,6 +75,41 @@ describe('SurvivalRoundNote', () => {
       expect(marks()[index]).toHaveTextContent(player);
       expect(within(marks()[index]).getByRole('img', { name: mark })).toBeInTheDocument();
     });
+  });
+
+  it('says what each player lost, and what they have left', () => {
+    const guesses = [
+      pin(1, true, false, 40),
+      pin(2, false, true, 900),
+      pin(3, false, true, 1_500),
+      pin(4, false, true, 2_000),
+    ];
+    const players = [3, 1, 2, 0].map((lives, i) => player(i + 1, { lives }));
+    const match = survival(3, guesses, { players });
+    render(<SurvivalRoundNote match={match} me="p1" />);
+
+    const lives = screen.getAllByTestId('lives');
+    ['3 lives', '1 life', '2 lives', 'No lives'].forEach((text, i) =>
+      expect(lives[i]).toHaveAccessibleName(text),
+    );
+    expect(marks()[0]).not.toHaveTextContent('loses');
+    expect(marks()[1]).toHaveTextContent('loses a life');
+  });
+
+  it('counts two lives for a wrong pin that is the farthest as well', () => {
+    const guesses = [pin(1, true, true, 2_000), pin(2, false, true, 2_000), pin(3, false, true, 40)];
+    render(<SurvivalRoundNote match={survival(6, guesses)} me="p1" />);
+
+    expect(marks()[0]).toHaveTextContent('farthest pinloses a life');
+    expect(marks()[1]).toHaveTextContent('farthest pinloses 2 lives');
+    expect(marks()[2]).toHaveTextContent('loses a life');
+  });
+
+  it('says who is out', () => {
+    const guesses = [pin(1, true, false, 40), { ...pin(3, false, true, 900), eliminated: true }];
+    render(<SurvivalRoundNote match={survival(3, guesses)} me="p1" />);
+
+    expect(screen.getByText('Ruru is out.')).toBeInTheDocument();
   });
 
   it('puts “farthest pin” beside a right player who lost a life for distance', () => {

@@ -70,7 +70,7 @@ function JoinFailure({
 
 /** Joins the party and shows its lobby, or its match once there is one. */
 function Party({ code, onRetry }: { code: string; onRetry: () => void }) {
-  const { view, busy, actionError, actions } = useLobby(code);
+  const { view, busy, actionError, reactError, actions } = useLobby(code);
   // Fetched on the way into the lobby, to be there when the match starts.
   useEffect(() => {
     loadMatchScreen().catch(() => {}); // it is asked for again when it is needed
@@ -100,6 +100,8 @@ function Party({ code, onRetry }: { code: string; onRetry: () => void }) {
               state={ready.state}
               onlineIds={ready.onlineIds}
               connected={ready.connected}
+              channelFailed={ready.channelFailed}
+              unreachable={ready.unreachable}
               busy={busy}
               actionError={actionError}
               actions={actions}
@@ -114,8 +116,10 @@ function Party({ code, onRetry }: { code: string; onRetry: () => void }) {
             offsetMs={ready.offsetMs}
             onlineIds={ready.onlineIds}
             reactions={ready.reactions}
+            unreachable={ready.unreachable}
             busy={busy}
             actionError={actionError}
+            reactError={reactError}
             actions={actions}
             hidden={!inMatch}
           />

@@ -46,8 +46,42 @@ describe('the words of a match', () => {
       'Results of round 3.',
     ],
     ['the match is over', overState(), 'Match over. Kererū won'],
+    [
+      'the round puts players out',
+      resultsState({
+        mode: 'last_standing',
+        result: roundResult({
+          guesses: [
+            { ...guessOf(1, 900, 3_000), eliminated: true },
+            guessOf(2, 4_900, 120),
+            { ...guessOf(3, 0, null), eliminated: true },
+          ],
+        }),
+      }),
+      'Results: you scored 900 points, second of three. You’re out. Ruru is out.',
+    ],
   ])('says so when %s', (_, match, words) => {
     expect(describeMatch(match, 'p1')).toBe(words);
+  });
+
+  it.each([
+    [true, false, 3, 'You have 3 lives left.'],
+    [false, true, 2, 'You lose a life and have 2 lives left.'],
+    [true, true, 1, 'You lose a life and have 1 life left.'],
+  ])('says what a round of Suburb Survival cost (right: %s, life lost: %s)', (correct, lifeLost, lives, words) => {
+    const result = roundResult({
+      roundNo: 6,
+      guesses: [
+        { ...guessOf(1, 900, 3_000), correct, lifeLost },
+        // Farther than a wrong pin, so that only the right one that lost a life was the farthest.
+        { ...guessOf(2, 800, correct ? 200 : 4_000), correct: false, lifeLost: true },
+      ],
+    });
+    const players = [player(1, { lives }), player(2, { lives: 1 })];
+    const match = resultsState({ mode: 'survival', roundNo: 6, players, result });
+    expect(describeMatch(match, 'p1')).toBe(
+      `Results: you scored 900 points, first of two. ${words}`,
+    );
   });
 
   it('gives equal scores the same place', () => {
@@ -67,8 +101,10 @@ describe('the words of a match', () => {
     [
       'nobody',
       overState({ status: 'abandoned', winners: null, players: [player(1), player(2)] }),
-      'Nobody guessed for two rounds, so the match was called off.',
+      'Nobody was guessing, so the match was called off.',
     ],
+    ['the player’s team', overState({ winners: ['p1', 'p3'], winningTeam: 1 }), 'Your team won!'],
+    ['the other team', overState({ winners: ['p2', 'p4'], winningTeam: 2 }), 'Team 2 won'],
   ])('says who won: %s', (_, match, words) => {
     expect(finalHeadline(match, 'p1')).toBe(words);
   });

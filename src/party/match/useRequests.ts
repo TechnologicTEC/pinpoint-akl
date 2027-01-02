@@ -1,8 +1,8 @@
 import { useEffect, useReducer } from 'react';
 import type { GameErrorCode } from '../../lib/types';
 
-/** What the match screen asks of the server. */
-export type RequestKind = 'guess' | 'report' | 'rematch' | 'react';
+/** What the match screen asks of the server, other than to pass a reaction on. */
+export type RequestKind = 'guess' | 'report' | 'rematch' | 'claim';
 
 type Request = {
   kind: RequestKind;
@@ -14,7 +14,7 @@ type Request = {
 type Failure = { phase: string; code: GameErrorCode };
 
 type Requests = {
-  /** Oldest first, and at most one of each kind. */
+  /** A guess first, then the oldest, and at most one of each kind. */
   waiting: Request[];
   /** The last one given to the lobby: what the lobby's `busy` and `actionError` are about. */
   sent: Request | null;
@@ -25,7 +25,7 @@ type Requests = {
 type Step =
   | { type: 'ask'; request: Request }
   | { type: 'drop'; request: Request }
-  | { type: 'send'; request: Request; phase: string; lastError: GameErrorCode | null };
+  | { type: 'send'; request: Request; lastError: GameErrorCode | null };
 
 function step({ waiting, sent, failures }: Requests, next: Step): Requests {
   const { kind } = next.request;
@@ -33,7 +33,8 @@ function step({ waiting, sent, failures }: Requests, next: Step): Requests {
   switch (next.type) {
     case 'ask':
       return {
-        waiting: [...others, next.request],
+        // The clock is running for a guess, and for nothing else.
+        waiting: kind === 'guess' ? [next.request, ...others] : [...others, next.request],
         sent,
         failures: { ...failures, [kind]: undefined },
       };
@@ -43,7 +44,7 @@ function step({ waiting, sent, failures }: Requests, next: Step): Requests {
       const kept = { ...failures };
       if (sent && next.lastError) kept[sent.kind] = { phase: sent.phase, code: next.lastError };
       kept[kind] = undefined;
-      return { waiting: others, sent: { ...next.request, phase: next.phase }, failures: kept };
+      return { waiting: others, sent: next.request, failures: kept };
     }
   }
 }
@@ -69,13 +70,12 @@ export function useRequests(lobby: {
   const request = waiting.at(0);
   useEffect(() => {
     if (busy || !request) return;
-    // Only a reaction still makes sense once the phase or the street has changed.
-    const late = request.phase !== phase || request.street !== street;
-    if (late && request.kind !== 'react') {
+    // None of them makes sense once the phase or the street has changed.
+    if (request.phase !== phase || request.street !== street) {
       dispatch({ type: 'drop', request });
       return;
     }
-    dispatch({ type: 'send', request, phase, lastError: actionError });
+    dispatch({ type: 'send', request, lastError: actionError });
     request.call();
   }, [busy, request, phase, street, actionError]);
 

@@ -47,6 +47,7 @@ export function partyState({
       settings: { movement: 'move', timeLimitS: 90, rounds: 5 },
       status: 'open',
       version: 1,
+      hostAway: false,
       ...lobby,
     },
     members,

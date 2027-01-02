@@ -59,6 +59,7 @@ export function fakeParty(overrides: Partial<PartyApi> = {}): PartyApi {
     tick: unexpected('tick'),
     reportBad: unexpected('reportBad'),
     rematch: unexpected('rematch'),
+    claimHost: unexpected('claimHost'),
     react: unexpected('react'),
     subscribe: () => () => {},
     ...overrides,

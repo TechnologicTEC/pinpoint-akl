@@ -54,13 +54,18 @@ async function setStatus(lobbyId: string, status: string): Promise<void> {
   await admin.query('update app.lobbies set status = $2 where id = $1', [lobbyId, status]);
 }
 
-/** Run the guest purge with these players idle for long enough. */
-async function purge(uids: string[]): Promise<void> {
+/** Delete these players' accounts, all at once. */
+async function deleteAccounts(uids: string[]): Promise<void> {
+  await admin.query('delete from auth.users where id = any ($1)', [uids]);
+}
+
+/** Put the last time these members asked for the lobby's state this many seconds back. */
+async function unseenFor(seconds: number, uids: string[]): Promise<void> {
   await admin.query(
-    `update app.profiles set last_seen_at = now() - interval '91 days' where id = any ($1)`,
-    [uids],
+    `update app.lobby_players set seen_at = now() - make_interval(secs => $2)
+     where player_id = any ($1)`,
+    [uids, seconds],
   );
-  await admin.query('select app.purge_idle_guests()');
 }
 
 // Making a lobby ----------------------------------------------------------------------------------
@@ -251,10 +256,10 @@ test('leave_lobby refuses a non-member', async () => {
   expect(await rpcError(b, 'leave_lobby', { p_lobby_id: lobby.id })).toBe('not_in_lobby');
 });
 
-test('a profile deleted by the purge leaves its lobby cleanly (host passes on)', async () => {
+test('a deleted account leaves its lobby cleanly (host passes on)', async () => {
   const { lobby } = await makeLobby(a);
   await joinAll(lobby.code, [b, c]);
-  await purge([a, b]);
+  await deleteAccounts([a, b]);
   const s = await stateOf(c, lobby.id);
   expect(s.lobby).toMatchObject({ host_id: c, status: 'open' });
   expect(s.members).toEqual([expect.objectContaining({ player_id: c, is_host: true })]);
@@ -267,7 +272,7 @@ test('a profile deleted by the purge leaves its lobby cleanly (host passes on)',
   expect(await lobbyRow(lobby.id)).toMatchObject({ status: 'closed' });
 });
 
-test('the purge can take two players who each host the lobby that the other made', async () => {
+test('two accounts that each host the lobby the other made can be deleted together', async () => {
   const d = await newUser();
   const first = (await makeLobby(a)).lobby;
   const second = (await makeLobby(b)).lobby;
@@ -280,7 +285,7 @@ test('the purge can take two players who each host the lobby that the other made
     await join(uid, lobby.code);
   }
   // Whichever goes first, the other then hands on a lobby whose maker is gone.
-  await purge([a, b]);
+  await deleteAccounts([a, b]);
   expect(await stateOf(c, first.id)).toMatchObject({
     lobby: { host_id: c },
     members: [{ player_id: c }],
@@ -355,6 +360,54 @@ test('set_ready flips only the caller’s flag', async () => {
   expect(await ready(false)).toEqual([false, false, false]);
 });
 
+// A host who is away ------------------------------------------------------------------------------
+
+const claim = (uid: string, lobbyId: string) =>
+  rpc<State>(uid, 'claim_host', { p_lobby_id: lobbyId });
+
+test('a member takes over from a host who has not been heard from for 90 s, and not before', async () => {
+  const { lobby } = await makeLobby(a);
+  await joinAll(lobby.code, [b, c]);
+  await unseenFor(85, [a]);
+  expect((await stateOf(b, lobby.id)).lobby.host_away).toBe(false);
+  expect(await rpcError(b, 'claim_host', { p_lobby_id: lobby.id })).toBe('not_host');
+
+  await unseenFor(95, [a]);
+  const before = await stateOf(b, lobby.id);
+  expect(before.lobby).toMatchObject({ host_id: a, host_away: true });
+  const claimed = await claim(b, lobby.id);
+  expect(claimed.lobby).toMatchObject({
+    host_id: b,
+    host_away: false,
+    version: before.lobby.version + 1,
+  });
+  expect((await broadcasts(lobby.id)).at(-1)).toMatchObject({
+    event: 'changed',
+    payload: { version: claimed.lobby.version },
+  });
+  // The new host is there, so nobody else can take the place, not even the old one.
+  expect(await rpcError(c, 'claim_host', { p_lobby_id: lobby.id })).toBe('not_host');
+  expect(await rpcError(a, 'claim_host', { p_lobby_id: lobby.id })).toBe('not_host');
+});
+
+test('asking for the state shows that the host is there, and makes no version', async () => {
+  const { lobby } = await makeLobby(a);
+  await joinAll(lobby.code, [b]);
+  await unseenFor(95, [a]);
+  const { version } = (await stateOf(b, lobby.id)).lobby;
+  expect((await stateOf(a, lobby.id)).lobby).toMatchObject({ host_away: false, version });
+  expect(await rpcError(b, 'claim_host', { p_lobby_id: lobby.id })).toBe('not_host');
+});
+
+test('claim_host changes nothing for the host, and is for members only', async () => {
+  const { lobby } = await makeLobby(a);
+  const before = await broadcasts(lobby.id);
+  expect((await claim(a, lobby.id)).lobby).toEqual((await stateOf(a, lobby.id)).lobby);
+  expect(await broadcasts(lobby.id)).toEqual(before);
+  await unseenFor(95, [a]);
+  expect(await rpcError(b, 'claim_host', { p_lobby_id: lobby.id })).toBe('not_in_lobby');
+});
+
 // Who may look ------------------------------------------------------------------------------------
 
 test('get_lobby_state refuses a non-member', async () => {
@@ -375,6 +428,7 @@ test('every lobby function refuses anon, and no lobby table is readable', async 
     ['update_lobby', updateArgs(lobby.id)],
     ['set_ready', { p_lobby_id: lobby.id, p_ready: true }],
     ['set_team', setTeam(lobby.id, 1)],
+    ['claim_host', { p_lobby_id: lobby.id }],
     ['get_lobby_state', { p_lobby_id: lobby.id }],
     ['send_reaction', { p_lobby_id: lobby.id, p_kind: 'wave' }],
   ];

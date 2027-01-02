@@ -32,6 +32,7 @@ vi.mock('../app/config', () => ({ config: { mapsProvider: 'mock', googleMapsApiK
 const views = vi.hoisted(() => ({
   mounts: { pano: 0, guess: 0, result: 0 },
   pano: null as PanoViewProps | null,
+  silent: false, // whether the panorama keeps what it finds to itself
   result: null as ResultMapProps | null,
 }));
 vi.mock('../pano', async (importOriginal) => {
@@ -40,7 +41,8 @@ vi.mock('../pano', async (importOriginal) => {
     PanoView: (props: PanoViewProps) => {
       useEffect(() => void (views.mounts.pano += 1), []);
       useEffect(() => void (views.pano = props));
-      return <PanoView {...props} />;
+      const quiet = { ...props, onReady: undefined, onError: undefined };
+      return <PanoView {...(views.silent ? quiet : props)} />;
     },
   };
 });
@@ -62,6 +64,7 @@ vi.mock('../map', async (importOriginal) => {
 beforeEach(() => {
   vi.useFakeTimers({ now: START });
   views.mounts = { pano: 0, guess: 0, result: 0 };
+  views.silent = false;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -77,6 +80,7 @@ function show(match: MatchState | null, who: Who = {}, overrides: Partial<Props>
     guess: vi.fn(),
     reportBad: vi.fn(),
     rematch: vi.fn(),
+    claimHost: vi.fn(),
     react: vi.fn(),
     leave: vi.fn().mockResolvedValue(undefined),
   };
@@ -87,8 +91,10 @@ function show(match: MatchState | null, who: Who = {}, overrides: Partial<Props>
         offsetMs={0}
         onlineIds={[]}
         reactions={[]}
+        unreachable={false}
         busy={false}
         actionError={null}
+        reactError={null}
         actions={actions}
         hidden={next === null}
         {...nextOverrides}
@@ -170,6 +176,9 @@ describe('MatchScreen: guessing', () => {
   it('then waits for the others with the pin locked', () => {
     const { guess, update } = show(matchState());
     placePin();
+    const toggle = screen.getByRole('button', { name: 'Open map' });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     update(
       matchState({
         myGuess: MY_GUESS,
@@ -181,6 +190,9 @@ describe('MatchScreen: guessing', () => {
     expect(announced()).toBe('Waiting for the others…');
     expect(guessMap()).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByTestId('guess-pin')).toBeInTheDocument();
+    // On a phone the map is put away, and the words have the row to themselves.
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveClass('hidden!');
     fireEvent.click(guessButton());
     fireEvent.keyDown(document.body, { key: 'Enter' });
     expect(guess).not.toHaveBeenCalled();
@@ -225,6 +237,31 @@ describe('MatchScreen: guessing', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('forgets that failure once the guess turns out to be in', () => {
+    const { update } = show(matchState());
+    placePin();
+    fireEvent.click(guessButton());
+    update(matchState(), { actionError: 'server_unavailable' });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    update(matchState({ myGuess: MY_GUESS }), { actionError: 'server_unavailable' });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('sends a guess before a report that waits with it', () => {
+    const { guess, reportBad, update } = show(
+      matchState({ target: { panoId: 'bad-1' } }),
+      {},
+      { busy: true },
+    );
+    placePin();
+    fireEvent.click(guessButton());
+    update(matchState({ target: { panoId: 'bad-1' } }));
+
+    const [guessedAt] = guess.mock.invocationCallOrder;
+    expect(guessedAt).toBeLessThan(reportBad.mock.invocationCallOrder[0]);
+  });
+
   it.each([
     ['not in the match', { iAmIn: false }, 'p1'],
     ['eliminated', { players: [player(1, { eliminatedRound: 1 }), ...PLAYERS.slice(1)] }, 'p1'],
@@ -239,6 +276,97 @@ describe('MatchScreen: guessing', () => {
     expect(views.mounts.guess).toBe(0);
     fireEvent.keyDown(document.body, { key: 'Enter' });
     expect(guess).not.toHaveBeenCalled();
+  });
+});
+
+describe('MatchScreen: when the clock runs out', () => {
+  const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it('the pin that was placed is the guess, once, by the server’s clock', async () => {
+    const { guess, update } = show(matchState(), {}, { offsetMs: -5_000 });
+    placePin();
+    await advance(34_999);
+    expect(guess).not.toHaveBeenCalled();
+    await advance(1);
+    expect(guess).toHaveBeenCalledOnce();
+
+    // Another snapshot of the round, and a better idea of the time, send nothing more.
+    update(matchState({ players: [...PLAYERS] }), { offsetMs: -4_000 });
+    await advance(5_000);
+    expect(guess).toHaveBeenCalledOnce();
+  });
+
+  it('a guess that is on its way is not sent again', async () => {
+    const { guess, update } = show(matchState());
+    placePin();
+    fireEvent.click(guessButton());
+    update(matchState(), { busy: true });
+    await advance(31_000);
+    expect(guess).toHaveBeenCalledOnce();
+  });
+
+  it('a guess that failed before is sent again', async () => {
+    const { guess, update } = show(matchState());
+    placePin();
+    fireEvent.click(guessButton());
+    update(matchState(), { actionError: 'server_unavailable' });
+    await advance(30_000);
+    expect(guess).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['no pin', (): void => {}, matchState()],
+    ['a guess that is in', placePin, matchState({ myGuess: MY_GUESS })],
+    ['the round resolved', placePin, resultsState()],
+    ['the player out of the match', placePin, matchState({ iAmIn: false })],
+  ])('with %s, nothing is sent', async (_, prepare, next) => {
+    const { guess, update } = show(matchState());
+    prepare();
+    update(next);
+    await advance(40_000);
+    expect(guess).not.toHaveBeenCalled();
+  });
+
+  it('a deadline that is brought forward takes the guess with it', async () => {
+    const { guess, update } = show(matchState());
+    placePin();
+    update(matchState({ deadline: iso(START + 15_000) }));
+    await advance(14_999);
+    expect(guess).not.toHaveBeenCalled();
+    await advance(1);
+    expect(guess).toHaveBeenCalledOnce();
+  });
+});
+
+describe('MatchScreen: a server that does not answer', () => {
+  const LOST = 'The game server can’t be reached. Trying again…';
+
+  it.each([
+    ['a round', matchState()],
+    ['a guess that is in', matchState({ myGuess: MY_GUESS })],
+    ['the results', resultsState()],
+    ['the final standings', overState()],
+  ])('is said so during %s, until it answers again', (_, match) => {
+    const { update } = show(match);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    update(match, { unreachable: true });
+    expect(screen.getByRole('alert')).toHaveTextContent(LOST);
+    update(match);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('MatchScreen: leaving', () => {
+  it.each([
+    ['a round', matchState()],
+    ['a round one only watches', matchState({ iAmIn: false })],
+    ['the results', resultsState()],
+  ])('is possible during %s, once confirmed', async (_, match) => {
+    const { leave } = show(match);
+    fireEvent.click(screen.getByRole('button', { name: 'Leave party' }));
+    expect(leave).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Leave' })));
+    expect(leave).toHaveBeenCalledOnce();
   });
 });
 
@@ -279,6 +407,15 @@ describe('MatchScreen: a street that cannot be shown', () => {
     expect(guessButton()).toBeEnabled();
   });
 
+  it('stops asking for a pin once the guess is in', () => {
+    const { update } = show(bad('bad-1'));
+    update(bad('bad-1', { myGuess: MY_GUESS }));
+
+    expect(screen.getByTestId('match-no-street')).toHaveTextContent(
+      /^Street View has nothing to show here\.$/,
+    );
+  });
+
   it('gives way to the street that replaces it, with the pin taken back', () => {
     const { update } = show(bad('bad-1'));
     placePin();
@@ -289,16 +426,32 @@ describe('MatchScreen: a street that cannot be shown', () => {
     expect(screen.getByTestId('mock-pano')).toBeVisible();
   });
 
-  it('is not reported when Google is at fault, or by one who only watches', () => {
-    const first = show(bad('down-1'));
-    expect(first.reportBad).not.toHaveBeenCalled();
-    expect(screen.getByTestId('match-no-street')).toHaveTextContent(NOTHING);
-
-    first.update(bad('bad-1', { iAmIn: false }));
-    expect(first.reportBad).not.toHaveBeenCalled();
+  it('is not reported by one who only watches', () => {
+    const { reportBad } = show(bad('bad-1', { iAmIn: false }));
+    expect(reportBad).not.toHaveBeenCalled();
     expect(screen.getByTestId('match-no-street')).toHaveTextContent(
       /^Street View has nothing to show here\.$/,
     );
+  });
+
+  it('does not take the blame for Google Maps, which stays down in later rounds until it shows a street', () => {
+    const DOWN = 'Google Maps couldn’t load. Check your connection, then reload the page.';
+    // The panorama says so once, and then nothing more, as Google's does when its script is blocked.
+    const { reportBad, update } = show(matchState());
+    act(() => views.pano!.onError?.(new PanoError('provider_down')));
+    expect(reportBad).not.toHaveBeenCalled();
+    expect(screen.getByTestId('match-no-street')).toHaveTextContent(DOWN);
+    expect(announced()).toBe(DOWN);
+
+    update(resultsState());
+    expect(screen.queryByTestId('match-no-street')).not.toBeInTheDocument();
+    views.silent = true;
+    update(matchState({ roundNo: 2 }));
+    expect(screen.getByTestId('match-no-street')).toHaveTextContent(DOWN);
+    expect(screen.queryByText('Finding your street…')).not.toBeInTheDocument();
+
+    act(() => views.pano!.onReady?.());
+    expect(screen.queryByTestId('match-no-street')).not.toBeInTheDocument();
   });
 });
 
@@ -381,6 +534,12 @@ describe('MatchScreen: the end', () => {
     expect(screen.getByText('Waiting for Pīwakawaka…')).toBeInTheDocument();
   });
 
+  it('lets another player take over from a host who is away', () => {
+    const { claimHost } = show(overState(), { host: 'p2', lobby: { hostAway: true } });
+    fireEvent.click(screen.getByTestId('claim-host'));
+    expect(claimHost).toHaveBeenCalledOnce();
+  });
+
   it('lets anyone leave', async () => {
     const { leave } = show(overState(), { host: 'p2' });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Leave party' })));
@@ -406,8 +565,7 @@ describe('MatchScreen: reactions', () => {
 
   it('says why one was refused', () => {
     const { update } = show(matchState());
-    fireEvent.click(screen.getByTestId('reaction-wow'));
-    update(matchState(), { actionError: 'rate_limited' });
+    update(matchState(), { reactError: 'rate_limited' });
 
     expect(screen.getByText('Slow down a moment.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -437,9 +595,8 @@ describe('MatchScreen: presses that overlap', () => {
     const party = fakeParty({ joinLobby: async () => partyWith(first), guess, reportBad, react });
 
     function InLobby() {
-      const { view, busy, actionError, actions } = useLobby('ABC234');
-      if (view.status !== 'ready') return null;
-      return <MatchScreen {...view} busy={busy} actionError={actionError} actions={actions} />;
+      const { view, ...rest } = useLobby('ABC234');
+      return view.status === 'ready' ? <MatchScreen {...view} {...rest} /> : null;
     }
     await act(async () => {
       render(
@@ -460,37 +617,50 @@ describe('MatchScreen: presses that overlap', () => {
     act(async () => held.resolve(value));
   const UNREACHABLE = 'The game server can’t be reached.';
 
-  it('a reaction during a guess leaves the pin locked, and follows the guess', async () => {
-    const { guess, react, guesses } = await play(matchState());
+  it('a guess is sent at once whatever a reaction is doing, and is not lost with it', async () => {
+    const { guess, guesses, react, reacts } = await play(matchState());
     placePin();
-    press('match-guess');
     press('reaction-wow');
-    press('reaction-gg'); // one is held, the last
+    press('match-guess');
 
+    expect(react).toHaveBeenCalledOnce();
+    expect(guess).toHaveBeenCalledOnce();
     expect(guessButton()).toHaveAttribute('aria-busy', 'true');
-    expect(guessMap()).toHaveAttribute('aria-disabled', 'true');
-    expect(react).not.toHaveBeenCalled();
+    await refuse(reacts[0], new GameError('rate_limited'));
+    expect(guessButton()).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('Slow down a moment.')).toBeInTheDocument();
 
     await answer(guesses[0], partyWith(matchState({ myGuess: MY_GUESS })));
-    expect(react.mock.calls).toEqual([['l1', 'gg']]);
+    expect(guessButton()).toHaveTextContent('Waiting for the others…');
     expect(guess).toHaveBeenCalledOnce();
   });
 
-  it('a reaction during a guess does not take the guess’s failure for its own', async () => {
+  it('a reaction during a guess is sent at once too, and leaves the pin locked', async () => {
+    const { guess, react } = await play(matchState());
+    placePin();
+    press('match-guess');
+    press('reaction-wow');
+
+    expect(react.mock.calls).toEqual([['l1', 'wow']]);
+    expect(guess).toHaveBeenCalledOnce();
+    expect(guessButton()).toHaveAttribute('aria-busy', 'true');
+    expect(guessMap()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('each says how it failed in its own place', async () => {
     const { guess, guesses, reacts } = await play(matchState());
     placePin();
     press('match-guess');
     press('reaction-wow');
     await refuse(guesses[0], new GameError('server_unavailable'));
-
-    // Said while the reaction is under way, and after it.
-    const reactionBar = within(screen.getByRole('group', { name: 'Reactions' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(UNREACHABLE);
-    expect(guessButton()).not.toHaveAttribute('aria-busy');
     await refuse(reacts[0], new GameError('rate_limited'));
+
+    const reactionBar = within(screen.getByRole('group', { name: 'Reactions' }));
     expect(screen.getByRole('alert')).toHaveTextContent(UNREACHABLE);
     expect(reactionBar.getByText('Slow down a moment.')).toBeInTheDocument();
     expect(reactionBar.queryByText(UNREACHABLE, { exact: false })).not.toBeInTheDocument();
+    expect(guessButton()).not.toHaveAttribute('aria-busy');
 
     press('match-guess');
     expect(guess).toHaveBeenCalledTimes(2);
@@ -498,33 +668,14 @@ describe('MatchScreen: presses that overlap', () => {
     expect(reactionBar.getByText('Slow down a moment.')).toBeInTheDocument();
   });
 
-  it('a guess during a reaction is locked in at once and sent after it', async () => {
-    const { guess, reacts } = await play(matchState());
+  it('a report of a dead street waits for the guess, and is sent though that fails', async () => {
+    const { guess, reportBad, guesses } = await play(matchState());
     placePin();
-    press('reaction-wow');
-    press('match-guess');
-
-    expect(guess).not.toHaveBeenCalled();
-    expect(guessButton()).toHaveAttribute('aria-busy', 'true');
-    await refuse(reacts[0], new GameError('rate_limited'));
-    expect(guess).toHaveBeenCalledOnce();
-    expect(guessButton()).toHaveAttribute('aria-busy', 'true');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText('Slow down a moment.')).toBeInTheDocument();
-  });
-
-  it('a guess and a report of a dead street that wait together are both sent', async () => {
-    const { guess, reportBad, guesses, reacts } = await play(matchState());
-    placePin();
-    press('reaction-wow');
     press('match-guess');
     act(() => views.pano!.onError?.(new PanoError('not_found')));
-    expect(guess).not.toHaveBeenCalled();
-    expect(reportBad).not.toHaveBeenCalled();
-
-    await answer(reacts[0], undefined);
     expect(guess).toHaveBeenCalledOnce();
     expect(reportBad).not.toHaveBeenCalled();
+
     await refuse(guesses[0], new GameError('server_unavailable'));
     expect(reportBad).toHaveBeenCalledOnce();
     expect(screen.getByRole('alert')).toHaveTextContent(UNREACHABLE);
@@ -535,7 +686,6 @@ describe('MatchScreen: presses that overlap', () => {
     expect(reportBad).toHaveBeenCalledOnce();
     placePin();
     press('match-guess');
-    press('reaction-hmm');
 
     await answer(reports[0], partyWith(matchState({ target: { panoId: 'good-1' } })));
     expect(guess).not.toHaveBeenCalled();
@@ -543,14 +693,12 @@ describe('MatchScreen: presses that overlap', () => {
     expect(screen.queryByTestId('guess-pin')).not.toBeInTheDocument();
   });
 
-  it('a reaction that waited for the last guess is still sent in the results', async () => {
-    const { react, guesses, reacts } = await play(matchState());
+  it('a reaction that is refused once the match has moved on is refused out loud', async () => {
+    const { guesses, reacts } = await play(matchState());
     placePin();
     press('match-guess');
     press('reaction-ouch');
     await answer(guesses[0], partyWith(resultsState()));
-
-    expect(react).toHaveBeenCalledWith('l1', 'ouch');
     await refuse(reacts[0], new GameError('rate_limited'));
     expect(screen.getByText('Slow down a moment.')).toBeInTheDocument();
   });

@@ -40,13 +40,24 @@ describe('PlayerList', () => {
   });
 
   it('says who is online and who is away, not by colour alone', () => {
-    const { rows } = renderList();
+    const { rows } = renderList({ onlineIds: ['p2'] });
 
-    expect(rows[0].getByText('online')).toBeInTheDocument();
-    expect(rows[0].queryByText('away')).not.toBeInTheDocument();
-    expect(rows[1].getByText('away')).toBeInTheDocument();
-    expect(rows[1].queryByText('online')).not.toBeInTheDocument();
+    expect(rows[0].getByText('away')).toBeInTheDocument();
+    expect(rows[0].queryByText('online')).not.toBeInTheDocument();
+    expect(rows[1].getByText('online')).toBeInTheDocument();
+    expect(rows[1].queryByText('away')).not.toBeInTheDocument();
   });
+
+  it.each([[[]], [['p1']]])(
+    'says neither while it cannot tell who is here, as you are not in the list: %j',
+    (onlineIds) => {
+      renderList({ onlineIds });
+
+      expect(screen.queryByText('away')).not.toBeInTheDocument();
+      expect(screen.queryByText('online')).not.toBeInTheDocument();
+      expect(screen.queryByTitle(/away|online/)).not.toBeInTheDocument();
+    },
+  );
 
   it('marks who is ready', () => {
     const { rows } = renderList();

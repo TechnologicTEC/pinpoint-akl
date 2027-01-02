@@ -152,6 +152,7 @@ export function partyWith(
       settings: SETTINGS,
       status: match ? 'in_match' : 'open',
       version: 1,
+      hostAway: false,
       ...lobby,
     },
     members: [...PLAYERS, player(5, { nickname: 'Pīwakawaka' })].map(({ playerId, nickname }) => ({

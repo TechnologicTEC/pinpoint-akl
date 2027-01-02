@@ -17,6 +17,7 @@ const fakeActions = () => ({
   setTeam: vi.fn(),
   update: vi.fn(),
   start: vi.fn(),
+  claimHost: vi.fn(),
   leave: vi.fn(() => Promise.resolve()),
 });
 
@@ -26,6 +27,8 @@ function renderLobby(overrides: Partial<Props> = {}) {
     state: partyState(),
     onlineIds: ['p1', 'p2'],
     connected: true,
+    channelFailed: false,
+    unreachable: false,
     busy: false,
     actionError: null,
     actions,
@@ -191,6 +194,28 @@ describe('LobbyView: starting', () => {
   });
 });
 
+describe('LobbyView: a host who is away', () => {
+  it('says so to the others, and lets one of them take over', async () => {
+    const state = partyState({ lobby: { hostAway: true }, members: AS_GUEST });
+    const { actions, user } = renderLobby({ state });
+
+    expect(screen.getByText('Tūī is away.')).toHaveAttribute('role', 'status');
+    expect(screen.queryByText(/Waiting for/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Take over as host' }));
+
+    expect(actions.claimHost).toHaveBeenCalledOnce();
+  });
+
+  it('offers nothing of the kind while the host is there, or to the host', () => {
+    const { show } = renderLobby({ state: partyState({ members: AS_GUEST }) });
+    expect(screen.queryByTestId('claim-host')).not.toBeInTheDocument();
+
+    show({ state: partyState({ lobby: { hostAway: true } }) });
+    expect(screen.queryByTestId('claim-host')).not.toBeInTheDocument();
+    expect(screen.queryByText(/is away/)).not.toBeInTheDocument();
+  });
+});
+
 describe('LobbyView: leaving and trouble', () => {
   it('leaves, then returns to the party page', async () => {
     const left = deferred<void>();
@@ -226,11 +251,26 @@ describe('LobbyView: leaving and trouble', () => {
     expect(screen.queryByText('Reconnecting…')).not.toBeInTheDocument();
   });
 
+  it('says when live updates do not get through, which is not the server being lost', () => {
+    const { show } = renderLobby({ connected: false, onlineIds: [] });
+    show({ channelFailed: true });
+
+    const note = /^Live updates aren’t getting through/;
+    expect(screen.getByText(note)).toHaveAttribute('role', 'status');
+    expect(screen.queryByText('away')).not.toBeInTheDocument();
+
+    show({ unreachable: true });
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    expect(
+      screen.getByText('The game server can’t be reached. Trying again…'),
+    ).toBeInTheDocument();
+  });
+
   it.each<[GameErrorCode, string]>([
     ['not_host', 'Only the host can do that.'],
     ['match_running', 'A match is already running.'],
     ['rate_limited', 'Slow down a moment.'],
-    ['not_enough_players', 'That didn’t work. Try again.'],
+    ['not_enough_players', 'There aren’t enough players for this mode.'],
   ])('puts %s in an alert in plain words', (actionError, text) => {
     renderLobby({ actionError });
 

@@ -32,6 +32,17 @@ describe('MODE_NAMES and MODE_RULES', () => {
   );
 });
 
+describe('MODE_RULES', () => {
+  it('tells of the countdown in both duels', () => {
+    expect(MODE_RULES.duel).toContain('short countdown');
+    expect(MODE_RULES.team_duel).toContain('short countdown');
+  });
+
+  it('tells that no pin costs a life in Suburb Survival', () => {
+    expect(MODE_RULES.survival).toContain('or no pin at all, costs one');
+  });
+});
+
 describe('startBlocker', () => {
   it.each<[PartyMode, number, string | null]>([
     ['classic', 1, 'Live Classic needs at least 2 players.'],
@@ -73,7 +84,11 @@ describe('actionErrorText', () => {
     ['no_locations', 'That map isn’t ready for online play yet.'],
     ['rate_limited', 'Slow down a moment.'],
     ['server_unavailable', 'The game server can’t be reached. Check your connection.'],
-    ['bad_teams', 'That didn’t work. Try again.'],
+    ['not_enough_players', 'There aren’t enough players for this mode.'],
+    ['too_many_players', 'There are too many players for this mode.'],
+    ['bad_teams', 'Each team needs a player.'],
+    ['lobby_full', 'That party is full.'],
+    ['round_over', 'That didn’t work. Try again.'],
     ['unexpected', 'That didn’t work. Try again.'],
   ] as const)('puts %s in plain words', (code, text) => {
     expect(actionErrorText(code)).toBe(text);
