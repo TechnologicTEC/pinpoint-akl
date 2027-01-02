@@ -1,12 +1,13 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Inbox, OnlineApi, Profile } from '../lib/onlineTypes';
 import { OnlineProvider } from '../online/OnlineProvider';
 import { PartyProvider } from '../party/context';
 import { fakeOnline, fakeParty } from '../test/helpers';
 import { AppLayout } from './AppLayout';
+import { forgetRequestsHeard } from './requestsHeard';
 
 function setup(fields: Partial<Profile>, inbox?: Inbox) {
   const getInbox = vi.fn<OnlineApi['getInbox']>(async () => inbox ?? { requests: 0, invites: [] });
@@ -24,6 +25,8 @@ function setup(fields: Partial<Profile>, inbox?: Inbox) {
           { path: '/friends', element: <h1>Friends page</h1> },
         ],
       },
+      // Outside the layout, as the game screen and a party are.
+      { path: '/game', element: <h1>Game</h1> },
     ],
     { initialEntries: ['/'] },
   );
@@ -40,6 +43,8 @@ function setup(fields: Partial<Profile>, inbox?: Inbox) {
 const header = () => within(screen.getByRole('banner'));
 
 describe('AppLayout: friend requests in the header', () => {
+  beforeEach(forgetRequestsHeard);
+
   it.each([
     [1, '1 friend request'],
     [2, '2 friend requests'],
@@ -87,6 +92,45 @@ describe('AppLayout: friend requests in the header', () => {
     getInbox.mockResolvedValue({ requests: 1, invites: [] });
     await act(async () => tell());
     expect(news).toHaveTextContent(/^New friend request\.$/);
+  });
+
+  it('does not read out a request again after a game, but does one that is new', async () => {
+    const { router, getInbox, subscribePlayer } = setup(
+      { friends: 2, friendRequests: 1 },
+      { requests: 2, invites: [] },
+    );
+    await screen.findByRole('link', { name: '2 friend requests' });
+    expect(screen.getByTestId('request-news')).toHaveTextContent(/^New friend request\./);
+
+    // The profile still says 1 on the way back, until the inbox answers.
+    await act(() => router.navigate('/game'));
+    await act(() => router.navigate('/'));
+    await screen.findByRole('link', { name: '2 friend requests' });
+    const news = screen.getByTestId('request-news');
+    expect(news).toBeEmptyDOMElement();
+
+    getInbox.mockResolvedValue({ requests: 3, invites: [] });
+    const calls = subscribePlayer.mock.calls as unknown as [{ onInbox(): void }][];
+    await act(async () => calls.at(-1)![0].onInbox());
+    expect(news).toHaveTextContent(/^New friend request\. 3 are waiting\.$/);
+  });
+
+  it('reads out a request that came during a game', async () => {
+    const { router, getInbox } = setup(
+      { friends: 2, friendRequests: 1 },
+      { requests: 1, invites: [] },
+    );
+    await screen.findByRole('link', { name: '1 friend request' });
+    await waitFor(() => expect(getInbox).toHaveBeenCalled());
+
+    await act(() => router.navigate('/game'));
+    getInbox.mockResolvedValue({ requests: 2, invites: [] });
+    await act(() => router.navigate('/'));
+
+    await screen.findByRole('link', { name: '2 friend requests' });
+    expect(screen.getByTestId('request-news')).toHaveTextContent(
+      /^New friend request\. 2 are waiting\.$/,
+    );
   });
 
   it('shows no count when nothing is waiting', async () => {

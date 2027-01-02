@@ -5,6 +5,7 @@ import { InboxProvider, useInbox } from '../online/InboxProvider';
 import { OnlineNotice } from '../online/OnlineNotice';
 import { useOnline } from '../online/OnlineProvider';
 import { Button, cx, Wordmark } from '../ui';
+import { hearRequests, requestsHeard } from './requestsHeard';
 
 const PAGES = [
   { to: '/play', label: 'Play' },
@@ -31,14 +32,26 @@ function useRequestCount(): number | null {
 
 /** Reads out a friend request that comes while the site is open. The count shows it to the eye. */
 function RequestNews() {
+  const online = useOnline();
+  const { inbox } = useInbox();
   const count = useRequestCount();
-  const [told, setTold] = useState({ count, words: '' });
+  const player = online.status === 'online' ? online.profile.id : null;
+  const [told, setTold] = useState(() => ({ count: requestsHeard(player), words: '' }));
+  // Until the inbox answers, the profile of a player with friends may be behind what was last heard.
+  const behind =
+    online.status === 'online' &&
+    (online.profile.friends ?? 0) > 0 &&
+    !inbox &&
+    told.count !== null;
   // Set while rendering. Not while the count is unknown: what it was before still counts.
-  if (count !== null && count !== told.count) {
+  if (count !== null && !behind && count !== told.count) {
     const isNews = told.count !== null && count > told.count;
     const others = count > 1 ? ` ${count} are waiting.` : '';
     setTold({ count, words: isNews ? `New friend request.${others}` : '' });
   }
+  useEffect(() => {
+    if (player !== null && told.count !== null) hearRequests(player, told.count);
+  }, [player, told.count]);
 
   return (
     <p aria-live="polite" data-testid="request-news" className="sr-only">
