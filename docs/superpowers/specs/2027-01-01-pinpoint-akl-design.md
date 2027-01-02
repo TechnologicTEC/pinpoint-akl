@@ -87,6 +87,7 @@ Environment variables (all `VITE_`, all public by nature):
 | `south` | South | −37.12, 174.72, −36.92, 175.00 |
 | `east` | East | −36.95, 174.85, −36.84, 175.00 |
 | `waiheke` | Waiheke and Gulf | −36.85, 174.98, −36.75, 175.20 |
+| `north` | Hibiscus Coast and North | −36.68, 174.45, −36.55, 174.86 |
 
 A location belongs to every official map whose bounds contain it.
 

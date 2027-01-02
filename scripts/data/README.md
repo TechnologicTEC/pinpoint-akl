@@ -58,8 +58,10 @@ will not be there for long. Behind a proxy, set `HTTPS_PROXY` and `SSL_CERT_FILE
   With the release above, every random seed from 0 to 19 gives between 470 and 485 locations. The
   tests ask for at least 430. If a later release falls below that, raise a quota instead of looking
   for a lucky random seed.
-- The bounds of the official maps are copied from `src/data/maps.ts`. If they change there, change
-  them in all three scripts.
+- The bounds of the official maps are copied from `src/data/maps.ts` into `MAP_BOUNDS` in
+  `build_seeds.py`, which `build_candidates.py` imports. If they change there, change them here too.
+- The `north` map (Hibiscus Coast and North) was added later and draws on the places already inside
+  All Auckland. It is not in `MAP_BOUNDS` and has no quota, so the scripts still give the same files.
 
 ## When you regenerate the candidate pool
 
