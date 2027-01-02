@@ -104,7 +104,13 @@ describe('createHybridApi', () => {
     expect(server).toHaveBeenCalledWith('west', DEFAULT_SETTINGS);
   });
 
-  it.each(['server_unavailable', 'no_locations', 'unknown_map'] as const)(
+  it.each([
+    'server_unavailable',
+    'no_locations',
+    'unknown_map',
+    'rate_limited',
+    'server_full',
+  ] as const)(
     'startGame falls back to local on %s',
     async (code) => {
       const local = startFn(SHORT_ID);
@@ -115,6 +121,27 @@ describe('createHybridApi', () => {
 
       await expect(api.startGame('west', DEFAULT_SETTINGS)).resolves.toEqual(handle(SHORT_ID));
       expect(local).toHaveBeenCalledWith('west', DEFAULT_SETTINGS);
+    },
+  );
+
+  it.each(['server_unavailable', 'rate_limited', 'server_full', 'unknown_map'] as const)(
+    'a rate_limited start is played in the browser, a community map’s is not: %s',
+    async (code) => {
+      const error = new GameError(code);
+      const local = startFn(SHORT_ID);
+      const server = vi.fn<GameApi['startGame']>().mockRejectedValue(error);
+      const api = createHybridApi({
+        server: fakeApi({ startGame: server }),
+        local: fakeApi({ startGame: local }),
+        now: () => 0,
+      });
+
+      await expect(api.startGame('k7m2p9qx', DEFAULT_SETTINGS)).rejects.toBe(error);
+      await expect(api.startGame('west', DEFAULT_SETTINGS)).resolves.toEqual(handle(SHORT_ID));
+      // Nor while the server is known to be down.
+      await expect(api.startGame('k7m2p9qx', DEFAULT_SETTINGS)).rejects.toBe(error);
+
+      expect(local).toHaveBeenCalledExactlyOnceWith('west', DEFAULT_SETTINGS);
     },
   );
 

@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { GuessMapProps, ResultMapProps } from '../lib/types';
-import { GuessMap, ResultMap } from './index';
-import { MockGuessMap, MockResultMap } from './MockMap';
+import type { EditorMapProps, GuessMapProps, MapPlace, ResultMapProps } from '../lib/types';
+import { EditorMap, GuessMap, ResultMap } from './index';
+import { MockEditorMap, MockGuessMap, MockResultMap } from './MockMap';
 
 vi.mock('../app/config', () => ({ config: { mapsProvider: 'mock', googleMapsApiKey: null } }));
 
@@ -238,5 +239,194 @@ describe('the map selectors without a Google key', () => {
     render(<ResultMap bounds={bounds} rounds={[{ actual: centre, guess: null }]} />);
     expect(screen.getByTestId('mock-result-map')).toBeInTheDocument();
     expect(screen.getAllByTestId('result-round')).toHaveLength(1);
+  });
+});
+
+describe('MockEditorMap', () => {
+  const place = (id: number, overrides: Partial<MapPlace> = {}): MapPlace => ({
+    id,
+    lat: -36.25,
+    lng: 174.25,
+    suburbName: null,
+    stale: false,
+    ...overrides,
+  });
+
+  function editorProps(overrides: Partial<EditorMapProps> = {}): EditorMapProps {
+    return {
+      bounds,
+      places: [],
+      draft: null,
+      selectedId: null,
+      onPick: vi.fn(),
+      onSelect: vi.fn(),
+      ...overrides,
+    };
+  }
+
+  function renderEditorMap(overrides: Partial<EditorMapProps> = {}) {
+    const props = editorProps(overrides);
+    const view = render(<MockEditorMap {...props} />);
+    const map = screen.getByTestId('mock-editor-map');
+    vi.spyOn(map, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, 300, 200, 100));
+    return { props, map, ...view };
+  }
+
+  const button = () => screen.getByRole('button', { name: 'Put a place at the centre' });
+  const crosshair = () => screen.queryByTestId('map-crosshair');
+
+  it('picks the clicked position', () => {
+    const { map, props } = renderEditorMap();
+    fireEvent.click(map, { clientX: 90, clientY: 375 });
+    expect(props.onPick).toHaveBeenCalledWith({ lat: -36.75, lng: 174.25 });
+  });
+
+  it('shows each place where it is', () => {
+    renderEditorMap({ places: [place(1), place(2, { lat: -36.75, lng: 174.5 })] });
+    const [first, second] = screen.getAllByTestId('editor-place');
+    expect(first).toHaveStyle({ left: '25%', top: '25%' });
+    expect(second).toHaveStyle({ left: '50%', top: '75%' });
+  });
+
+  it('rings a stale place in the danger colour and marks it "!"', () => {
+    renderEditorMap({ places: [place(1), place(2, { stale: true })] });
+    const [fresh, stale] = screen.getAllByTestId('editor-place');
+    expect(stale).toHaveTextContent('!');
+    expect(stale.querySelector('circle')).toHaveClass('stroke-danger');
+    expect(fresh).not.toHaveTextContent('!');
+    expect(fresh.querySelector('circle')).not.toHaveClass('stroke-danger');
+  });
+
+  it('draws the selected place larger', () => {
+    renderEditorMap({ places: [place(1), place(2)], selectedId: 2 });
+    const [other, selected] = screen.getAllByTestId('editor-place');
+    expect(selected).toHaveClass('size-[30px]');
+    expect(other).toHaveClass('size-5');
+  });
+
+  it('shows the draft as a pin', () => {
+    const { props, rerender } = renderEditorMap();
+    expect(screen.queryByTestId('editor-draft')).not.toBeInTheDocument();
+    rerender(<MockEditorMap {...props} draft={{ lat: -36.25, lng: 174.75 }} />);
+    expect(screen.getByTestId('editor-draft')).toHaveStyle({ left: '75%', top: '25%' });
+  });
+
+  it('selects a clicked place without picking a spot', () => {
+    const { props } = renderEditorMap({ places: [place(7), place(8)] });
+    fireEvent.click(screen.getAllByTestId('editor-place')[1]);
+    expect(props.onSelect).toHaveBeenCalledWith(8);
+    expect(props.onPick).not.toHaveBeenCalled();
+  });
+
+  it('adds and removes a place without touching the others', () => {
+    const places = Array.from({ length: 500 }, (_, index) => place(index + 1));
+    const { props, rerender, map } = renderEditorMap({ places });
+    const before = screen.getAllByTestId('editor-place');
+
+    rerender(<MockEditorMap {...props} places={[...places, place(501)]} />);
+    const after = screen.getAllByTestId('editor-place');
+    expect(after).toHaveLength(501);
+    expect(after.slice(0, 500).every((node, index) => node === before[index])).toBe(true);
+
+    rerender(<MockEditorMap {...props} places={places.slice(1)} />);
+    const fewer = screen.getAllByTestId('editor-place');
+    expect(fewer).toHaveLength(499);
+    expect(fewer.every((node, index) => node === before[index + 1])).toBe(true);
+    expect(screen.getByTestId('mock-editor-map')).toBe(map);
+  });
+
+  it('keeps one map through a change of every prop', () => {
+    const { rerender, map } = renderEditorMap();
+    rerender(
+      <MockEditorMap
+        {...editorProps({ places: [place(1)], selectedId: 1, disabled: true })}
+        bounds={{ ...bounds, east: 176 }}
+        draft={centre}
+      />,
+    );
+    expect(screen.getByTestId('mock-editor-map')).toBe(map);
+    // The view follows the new bounds.
+    expect(screen.getByTestId('editor-place')).toHaveStyle({ left: '12.5%' });
+  });
+
+  it('moves the crosshair with the arrow keys and picks with Enter', async () => {
+    const user = userEvent.setup();
+    const { map, props } = renderEditorMap();
+    await user.tab();
+    await user.tab();
+    expect(map).toHaveFocus();
+    expect(crosshair()).toHaveStyle({ left: '50%', top: '50%' });
+
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowUp}');
+    expect(parseFloat(crosshair()!.style.left)).toBeCloseTo(60);
+    expect(parseFloat(crosshair()!.style.top)).toBeCloseTo(45);
+    expect(props.onPick).not.toHaveBeenCalled();
+
+    await user.keyboard('{Enter}');
+    expect(props.onPick).toHaveBeenCalledTimes(1);
+    const [picked] = vi.mocked(props.onPick).mock.calls[0];
+    expect(picked.lat).toBeCloseTo(-36.45);
+    expect(picked.lng).toBeCloseTo(174.6);
+  });
+
+  it('keeps the crosshair on the map and the page still', () => {
+    const { map, props } = renderEditorMap();
+    for (let press = 0; press < 15; press += 1) {
+      expect(fireEvent.keyDown(map, { key: 'ArrowLeft' })).toBe(false); // prevented
+    }
+    fireEvent.keyDown(map, { key: 'Enter' });
+    expect(props.onPick).toHaveBeenCalledWith({ lat: -36.5, lng: 174 });
+    expect(fireEvent.keyDown(map, { key: ' ' })).toBe(true);
+  });
+
+  it('picks the same point from the button, which comes first in the tab order', async () => {
+    const user = userEvent.setup();
+    const { props } = renderEditorMap();
+    await user.tab();
+    expect(button()).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(props.onPick).toHaveBeenCalledTimes(1);
+    expect(props.onPick).toHaveBeenCalledWith(centre);
+
+    await user.tab();
+    await user.keyboard('{ArrowDown}');
+    await user.tab({ shift: true });
+    await user.keyboard(' ');
+    expect(vi.mocked(props.onPick).mock.calls[1][0].lat).toBeCloseTo(-36.55);
+  });
+
+  it('shows the crosshair only while it has the keyboard focus', async () => {
+    const user = userEvent.setup();
+    const { map } = renderEditorMap();
+    expect(crosshair()).not.toBeInTheDocument();
+
+    await user.tab();
+    expect(crosshair()).toBeInTheDocument(); // on the button
+    await user.tab();
+    expect(crosshair()).toHaveAttribute('aria-hidden', 'true');
+    expect(crosshair()).toHaveClass('pointer-events-none');
+    await user.tab();
+    expect(crosshair()).not.toBeInTheDocument();
+
+    await user.click(map);
+    expect(map).toHaveFocus();
+    expect(crosshair()).not.toBeInTheDocument();
+  });
+
+  it('takes no input while disabled', () => {
+    const { map, props } = renderEditorMap({ places: [place(1)], disabled: true });
+    fireEvent.click(map, { clientX: 100, clientY: 350 });
+    fireEvent.click(screen.getByTestId('editor-place'));
+    fireEvent.keyDown(map, { key: 'Enter' });
+    fireEvent.click(button());
+    expect(props.onPick).not.toHaveBeenCalled();
+    expect(props.onSelect).not.toHaveBeenCalled();
+    expect(map).toHaveAttribute('aria-disabled', 'true');
+    expect(button()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('is what the selector shows without a Google key', () => {
+    render(<EditorMap {...editorProps()} />);
+    expect(screen.getByTestId('mock-editor-map')).toBeInTheDocument();
   });
 });
