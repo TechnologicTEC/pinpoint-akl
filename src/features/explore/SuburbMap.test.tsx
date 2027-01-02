@@ -95,6 +95,9 @@ describe('SuburbMap', () => {
     render(<Harness />);
     await user.tab();
     expect(picture()).toHaveFocus();
+    expect(picture()).toHaveAccessibleDescription(
+      'Press + and − to zoom. Once it is zoomed in, the arrow keys move it.',
+    );
     await user.tab();
     expect(button('Zoom in')).toHaveFocus();
     expect(picture().querySelectorAll('[tabindex]')).toHaveLength(0);

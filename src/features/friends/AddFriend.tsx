@@ -12,11 +12,14 @@ const UNKNOWN_NAME = 'No player has that name. Check the spelling, macrons inclu
 const sameName = (a: string, b: string) =>
   a.toLocaleLowerCase('en-NZ') === b.toLocaleLowerCase('en-NZ');
 
-function refusal(error: unknown): string {
+/** Why nothing was sent. `wrong`: it is the name that will not do. */
+type Refusal = { text: string; wrong: boolean };
+
+function refusal(error: unknown): Refusal {
   const code = error instanceof GameError ? error.code : 'unexpected';
-  if (code === 'unknown_player') return UNKNOWN_NAME;
-  if (code === 'rate_limited') return TOO_MANY_REQUESTS;
-  return actionErrorText(code);
+  if (code === 'unknown_player') return { text: UNKNOWN_NAME, wrong: true };
+  if (code === 'rate_limited') return { text: TOO_MANY_REQUESTS, wrong: false };
+  return { text: actionErrorText(code), wrong: false };
 }
 
 /** Asks a player to be friends, by their nickname. */
@@ -32,7 +35,7 @@ export function AddFriend({
   const [name, setName] = useState('');
   const [sending, setSending] = useState(false);
   const [news, setNews] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Refusal | null>(null);
 
   const send = (event: FormEvent) => {
     event.preventDefault();
@@ -41,7 +44,7 @@ export function AddFriend({
     setNews('');
     // The server answers the caller's own name as it does a name nobody has.
     if (sameName(nickname, ownNickname)) {
-      setError('That’s you.');
+      setError({ text: 'That’s you.', wrong: true });
       return;
     }
     setError(null);
@@ -77,7 +80,7 @@ export function AddFriend({
           autoComplete="off"
           spellCheck={false}
           value={name}
-          aria-invalid={error !== null}
+          aria-invalid={error?.wrong ?? false}
           aria-describedby={error ? 'friend-name-error' : undefined}
           onChange={(event) => {
             setName(event.target.value);
@@ -91,7 +94,7 @@ export function AddFriend({
       </div>
       {error && (
         <Alert className="mt-3">
-          <p id="friend-name-error">{error}</p>
+          <p id="friend-name-error">{error.text}</p>
         </Alert>
       )}
       {/* Always here, so that a screen reader hears what is put in it. */}

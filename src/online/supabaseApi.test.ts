@@ -119,7 +119,7 @@ describe('createSupabaseApi', () => {
   const CONTRACT: {
     [M in keyof OnlineApi]: [Parameters<OnlineApi[M]>, string, Record<string, unknown>?];
   } = {
-    getProfile: [['p1'], 'get_profile', { p_id: 'p1' }],
+    getProfile: [['00000000-0000-4000-8000-000000000001'], 'get_profile', { p_id: '00000000-0000-4000-8000-000000000001' }],
     setNickname: [['Tūī'], 'set_nickname', { p_nickname: 'Tūī' }],
     myGames: [[5], 'my_games', { p_limit: 5 }],
     leaderboard: [
@@ -220,6 +220,13 @@ describe('createSupabaseApi', () => {
     await api.getProfile();
 
     expect(rpc).toHaveBeenCalledWith('get_profile', { p_id: null });
+  });
+
+  it('getProfile knows without asking that no player has an id that is not one', async () => {
+    const { api, rpc } = setup();
+
+    await expect(api.getProfile('not-an-id')).rejects.toMatchObject({ code: 'not_allowed' });
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it('myGames without a limit leaves it to the server default', async () => {

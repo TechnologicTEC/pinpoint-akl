@@ -1,6 +1,7 @@
 import {
   memo,
   useEffect,
+  useId,
   useRef,
   useState,
   type KeyboardEvent,
@@ -117,6 +118,7 @@ export function SuburbMap({
   onPoint: (id: string | null) => void;
   onChoose: (id: string) => void;
 }) {
+  const keysId = useId();
   const svgRef = useRef<SVGSVGElement>(null);
   const [widthPx, setWidthPx] = useState(MAP_SIZE.width);
   const drag = useRef<{ x: number; y: number; from: MapView; moved: boolean } | null>(null);
@@ -193,10 +195,14 @@ export function SuburbMap({
 
   return (
     <div className="relative overflow-hidden rounded-card border border-line bg-sunken">
+      <p id={keysId} className="sr-only">
+        Press + and − to zoom. Once it is zoomed in, the arrow keys move it.
+      </p>
       <svg
         ref={svgRef}
         role="img"
         aria-label="Map of Auckland’s suburbs, coloured by your medals: a picture of the table"
+        aria-describedby={keysId}
         tabIndex={0}
         viewBox={viewBoxOf(view)}
         onPointerDown={handlePointerDown}

@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import type { Profile } from '../../lib/onlineTypes';
 import { useOnline } from '../../online/OnlineProvider';
 import { RequireOnline } from '../../online/RequireOnline';
-import { Alert, Button } from '../../ui';
+import { Alert, Button, LoadFailed } from '../../ui';
 import { MapCard } from '../play/MapCard';
 import { SentMapCard } from '../play/SentMapCard';
 import { useMapChoice, useMaps } from '../play/useMaps';
@@ -38,12 +38,7 @@ function StreakStart({ profile }: { profile: Profile }) {
           </p>
         )}
         {failed && (
-          <Alert>
-            <p>The maps didn’t load.</p>
-            <Button variant="secondary" className="mt-3" onClick={retry}>
-              Try again
-            </Button>
-          </Alert>
+          <LoadFailed what="The maps" onRetry={retry} />
         )}
         {!loading && !failed && onlineMaps.length === 0 && (
           <p className="text-ink-muted">

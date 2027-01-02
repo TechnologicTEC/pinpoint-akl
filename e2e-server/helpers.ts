@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
+import { admin } from '../server-tests/helpers';
 import { getMap } from '../src/data/maps';
 import type { LatLng, PanoTarget } from '../src/lib/types';
 import { latLngToFraction } from '../src/map/project';
@@ -28,6 +29,28 @@ export async function screenshot(page: Page, name: string) {
 /** The name the server has given this page's player. On a phone it is inside the closed menu. */
 export async function nickname(page: Page): Promise<string> {
   return (await page.getByTestId('nav-profile').textContent())!;
+}
+
+/** Who this page's player is on the server. The page has to show the site's header. */
+export async function playerOn(page: Page): Promise<string> {
+  const { rows } = await admin.query<{ id: string }>('select id from app.profiles where nickname = $1', [
+    await nickname(page),
+  ]);
+  return rows[0].id;
+}
+
+/**
+ * Has the ranked queue to itself while `run` runs. Tests run side by side on one server, and would
+ * otherwise be paired with each other's players.
+ */
+export async function withRankedQueue<T>(run: () => Promise<T>): Promise<T> {
+  const holder = await admin.connect();
+  try {
+    await holder.query(`select pg_advisory_lock(hashtext('e2e-ranked'))`);
+    return await run();
+  } finally {
+    holder.release(true); // the lock goes with the connection
+  }
 }
 
 export async function expectRound(page: Page, round: number) {
@@ -75,12 +98,15 @@ export async function placePin(page: Page, place: LatLng, mapSlug = 'auckland') 
   );
 }
 
-/** Answers every round of the game on screen, each `offBy` degrees north of the place. */
+/**
+ * Answers every round of the game on screen, or only those from `from` on, each `offBy` degrees north of
+ * the place.
+ */
 export async function playGame(
   page: Page,
-  { mapSlug, offBy = 0 }: { mapSlug?: string; offBy?: number } = {},
+  { mapSlug, offBy = 0, from = 1 }: { mapSlug?: string; offBy?: number; from?: number } = {},
 ) {
-  for (let round = 1; round <= ROUNDS; round += 1) {
+  for (let round = from; round <= ROUNDS; round += 1) {
     await expectRound(page, round);
     const { lat, lng } = await answer(page);
     await placePin(page, { lat: lat + offBy, lng }, mapSlug);

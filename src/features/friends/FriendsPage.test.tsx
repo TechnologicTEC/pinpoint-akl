@@ -86,6 +86,18 @@ describe('FriendsPage', () => {
     expect(screen.getByRole('heading', { name: 'Requests to you' })).toHaveFocus();
   });
 
+  it.each(['Accept', 'Decline'])('shows that it is busy on the button pressed: %s', async (word) => {
+    const { user } = setup(SOME, { friendAnswer: () => new Promise(() => {}) });
+    await loaded();
+    const button = (name: string) =>
+      section('Requests to you').getByRole('button', { name: `${name} Weka` });
+
+    await user.click(button(word));
+
+    expect(button(word)).toHaveAttribute('aria-busy', 'true');
+    expect(button(word === 'Accept' ? 'Decline' : 'Accept')).not.toHaveAttribute('aria-busy');
+  });
+
   it('asks before it removes a friend', async () => {
     const friendRemove = vi.fn(async () => ({ ...SOME, friends: [SOME.friends[1]] }));
     const { user } = setup(SOME, { friendRemove });
@@ -202,9 +214,7 @@ describe('FriendsPage', () => {
       .mockResolvedValue(SOME);
     const { user } = setup(SOME, { getFriends });
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The game server can’t be reached. Check your connection.',
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your friends didn’t load.');
     await user.click(screen.getByRole('button', { name: 'Try again' }));
 
     expect(await loaded()).toBeInTheDocument();

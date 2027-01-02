@@ -33,7 +33,14 @@ export function InboxNotice() {
           <p className="min-w-0 flex-1 basis-64 wrap-break-word">
             <span className="font-extrabold">{invite.from.nickname}</span> invited you to a party:{' '}
             {MODE_NAMES[invite.mode]} on {invite.mapName}.
-            {others.length > 0 && <span className="text-ink-muted"> and {others.length} more</span>}
+            {others.length > 0 && (
+              <span className="text-ink-muted">
+                {' '}
+                {others.length === 1
+                  ? '1 more invitation is waiting.'
+                  : `${others.length} more invitations are waiting.`}
+              </span>
+            )}
           </p>
           <div className="flex gap-3">
             <Link

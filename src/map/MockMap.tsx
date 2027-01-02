@@ -18,6 +18,10 @@ const OUTLINE = '#ffffff';
 const AREA_FILL_OPACITY = 0.3;
 const KEY_STEP = 0.05; // how far one arrow key moves the pin or crosshair, as a share of the map
 
+// A hair less for the map maker's crosshair. In whole steps it would only ever stop at round numbers
+// of degrees, where the made-up Street View has nothing.
+const CROSSHAIR_STEP_SHARE = 0.9996;
+
 // A teal rectangle under a faint grid, eight cells each way.
 const GRID_LINE = 'rgba(255, 255, 255, 0.09) 1px, transparent 1px';
 const SURFACE: CSSProperties = {
@@ -291,8 +295,12 @@ export function MockEditorMap(props: EditorMapProps) {
     const step = ARROWS.get(event.key);
     if (disabled || (!step && event.key !== 'Enter')) return;
     event.preventDefault(); // the arrow keys would otherwise scroll the page
-    if (step) setCrosshair(nudge(crosshair, step));
-    else pick(crosshair);
+    if (step) {
+      const { x, y } = step;
+      setCrosshair(
+        nudge(crosshair, { x: x * CROSSHAIR_STEP_SHARE, y: y * CROSSHAIR_STEP_SHARE }),
+      );
+    } else pick(crosshair);
   }
 
   return (

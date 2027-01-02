@@ -107,7 +107,7 @@ Sydney. It adds:
 - Suburb Streak: pick the right suburb as many times in a row as you can
 - parties: up to ten friends on the same streets at the same time
 
-A map goes online once it has 150 checked places. Until then, its games stay in the player's
+A map goes online once it has 150 places with Street View. Until then, its games stay in the player's
 browser.
 
 ### Turn on guest accounts

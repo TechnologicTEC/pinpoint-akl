@@ -101,10 +101,10 @@ export function FinalStandings(props: FinalStandingsProps) {
         </Sign>
       }
     >
-      <RankedResult match={match} me={me} />
-      {xpGained !== null && !ranked?.voided && (
-        <p className="mb-3 text-xl font-bold tabular-nums">+{formatScore(xpGained)} XP</p>
-      )}
+      <div className="mb-3 flex flex-wrap items-start gap-x-4 gap-y-1 font-bold tabular-nums empty:hidden md:text-xl">
+        <RankedResult match={match} me={me} />
+        {xpGained !== null && !ranked?.voided && <p>+{formatScore(xpGained)} XP</p>}
+      </div>
       {error && <Alert className="mb-3">{error}</Alert>}
       <div className="flex flex-wrap items-center gap-3">
         {ranked ? (

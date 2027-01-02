@@ -33,7 +33,7 @@ describe('nextMedal', () => {
 });
 
 describe('tally', () => {
-  it('counts only playable suburbs in the total, and a medal in one that no longer is', () => {
+  it('counts the suburbs found out of those playable, and a medal in one that no longer is', () => {
     expect(
       tally({
         suburbs: [
@@ -44,7 +44,7 @@ describe('tally', () => {
         ],
         available: ['a', 'b', 'c', 'd', 'e'],
       }),
-    ).toEqual({ found: 3, total: 5, gold: 1, silver: 1, bronze: 1 });
+    ).toEqual({ found: 2, total: 5, gold: 1, silver: 1, bronze: 1 });
   });
 
   it('is all noughts for a new player', () => {

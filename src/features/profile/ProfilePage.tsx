@@ -5,7 +5,7 @@ import type { Division, OnlineApi, Profile } from '../../lib/onlineTypes';
 import { GameError } from '../../lib/types';
 import { useOnline } from '../../online/OnlineProvider';
 import { RequireOnline } from '../../online/RequireOnline';
-import { Alert, Button, Card, cx } from '../../ui';
+import { Alert, Card, cx, LoadFailed } from '../../ui';
 import { FriendButton } from '../friends/FriendButton';
 import { AccountCard } from './AccountCard';
 import { BadgeGrid } from './BadgeGrid';
@@ -99,11 +99,11 @@ function Medals({ medals, isMe }: { medals: NonNullable<Profile['medals']>; isMe
   return (
     <>
       <h2 className="mt-10 mb-4">Suburb medals</h2>
-      <ul role="list" aria-label="Suburb medals" className="flex flex-wrap gap-3">
+      <ul role="list" aria-label="Suburb medals" className="grid max-w-sm grid-cols-3 gap-3">
         {MEDALS.map((medal) => (
           <li
             key={medal}
-            className="min-w-24 rounded-card border border-line bg-surface px-5 py-3 text-ink-muted"
+            className="rounded-card border border-line bg-surface px-3 py-3 text-ink-muted sm:px-5"
           >
             <span className="text-2xl font-black text-ink">{formatScore(medals[medal])}</span> {medal}
           </li>
@@ -154,12 +154,7 @@ function PlayerProfile({ api, id }: { api: OnlineApi; id: string | undefined }) 
       return <Alert className="max-w-xl">No player at that address.</Alert>;
     }
     return (
-      <Alert className="max-w-xl">
-        <p>The profile didn’t load.</p>
-        <Button variant="secondary" className="mt-3" onClick={() => setAttempt(attempt + 1)}>
-          Try again
-        </Button>
-      </Alert>
+      <LoadFailed what="The profile" onRetry={() => setAttempt(attempt + 1)} />
     );
   }
 

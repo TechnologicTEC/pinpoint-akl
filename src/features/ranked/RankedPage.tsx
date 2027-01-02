@@ -5,7 +5,7 @@ import { formatScore } from '../../lib/format';
 import type { OnlineApi, RankedStatus } from '../../lib/onlineTypes';
 import type { GameErrorCode } from '../../lib/types';
 import { RequireOnline } from '../../online/RequireOnline';
-import { Alert, Button, Card, focusHeading } from '../../ui';
+import { Alert, Button, Card, focusHeading, LoadFailed } from '../../ui';
 import { actionErrorText, SERVER_LOST } from '../party/modeText';
 import { DivisionBadge } from './DivisionBadge';
 import { nextDivision } from './divisions';
@@ -23,12 +23,9 @@ function Standing({ rating, division }: RankedStatus) {
   const next = nextDivision(rating);
   return (
     <div>
-      <p id="ranked-rating-label" className="font-extrabold text-ink-muted">
-        Your rating
-      </p>
+      <p className="font-extrabold text-ink-muted">Your rating</p>
       <p
         data-testid="ranked-rating"
-        aria-labelledby="ranked-rating-label"
         className="text-6xl leading-none font-[850] tracking-tight tabular-nums"
       >
         {formatScore(rating)}
@@ -108,12 +105,7 @@ function Ladder({ api, onRetry }: { api: OnlineApi; onRetry: () => void }) {
 
   if (view.status === 'failed') {
     return (
-      <Alert className="max-w-xl">
-        <p>Ranked duels can’t be reached right now.</p>
-        <Button variant="secondary" className="mt-3" onClick={onRetry}>
-          Try again
-        </Button>
-      </Alert>
+      <LoadFailed what="Your rating" onRetry={onRetry} />
     );
   }
 

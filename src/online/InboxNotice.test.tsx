@@ -82,8 +82,9 @@ describe('InboxNotice', () => {
 
     const shown = await notice();
 
-    expect(shown).toHaveTextContent('Newest invited you to a party: Team Duel on All Auckland.');
-    expect(shown).toHaveTextContent('and 2 more');
+    expect(shown).toHaveTextContent(
+      'Newest invited you to a party: Team Duel on All Auckland. 2 more invitations are waiting.',
+    );
     expect(shown).not.toHaveTextContent('Middle');
     expect(shown).not.toHaveTextContent('Older');
   });

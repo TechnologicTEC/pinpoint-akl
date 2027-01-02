@@ -30,14 +30,21 @@ export function HealthBar(props: HealthBarProps) {
       data-testid="health-bar"
       className="min-w-0 rounded-control bg-sunken/90 px-2.5 py-1.5 text-left leading-tight text-ink"
     >
-      <p className="font-extrabold break-words">
-        {name}
-        {yours && <span className="font-bold text-ink-muted"> ({yours})</span>}
+      {/* A phone has a line for the name, whole or not, and one for the numbers: the street is
+          behind them. */}
+      <p className="flex gap-1 font-extrabold">
+        <span className="truncate">{name}</span>
+        {yours && <span className="shrink-0 font-bold text-ink-muted"> ({yours})</span>}
       </p>
-      {rating !== undefined && (
-        <p className="font-bold text-ink-muted tabular-nums">Rating {formatScore(rating)}</p>
-      )}
-      <p className="tabular-nums">{number}</p>
+      <p className="flex flex-wrap justify-between gap-x-2 tabular-nums">
+        <span>
+          {formatScore(health)}
+          <span className="max-md:sr-only"> of {formatScore(FULL_HEALTH)}</span>
+        </span>
+        {rating !== undefined && (
+          <span className="font-bold text-ink-muted">Rating {formatScore(rating)}</span>
+        )}
+      </p>
       <div
         role="progressbar"
         aria-label={`Health of ${name}`}
@@ -53,7 +60,9 @@ export function HealthBar(props: HealthBarProps) {
           className="h-full w-(--to) bg-selected transition-[width] delay-300 duration-700 ease-settle motion-reduce:transition-none starting:w-(--from)"
         />
       </div>
-      {members && <p className="mt-1 break-words text-ink-muted">{members}</p>}
+      {members && (
+        <p className="mt-1 text-ink-muted max-md:truncate max-md:text-sm md:break-words">{members}</p>
+      )}
     </div>
   );
 }

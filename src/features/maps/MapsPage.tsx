@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import type { CommunityMap, MapSort, OnlineApi } from '../../lib/onlineTypes';
 import { RequireOnline } from '../../online/RequireOnline';
-import { Alert, Button, focusHeading, SegmentedControl, type SegmentedOption } from '../../ui';
+import { Button, LoadFailed, SegmentedControl, type SegmentedOption } from '../../ui';
 import { CommunityMapCard } from './CommunityMapCard';
 
 type Tab = MapSort | 'mine';
@@ -65,19 +65,7 @@ function MapList({ api, tab }: { api: OnlineApi; tab: Tab }) {
   }
 
   const failure = failed && (
-    <Alert className="max-w-xl">
-      <p>The maps didn’t load.</p>
-      <Button
-        variant="secondary"
-        className="mt-3"
-        onClick={() => {
-          ask(request.page);
-          focusHeading(); // this button goes at once
-        }}
-      >
-        Try again
-      </Button>
-    </Alert>
+    <LoadFailed what="The maps" onRetry={() => ask(request.page)} />
   );
 
   if (!listed) {

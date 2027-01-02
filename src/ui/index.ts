@@ -5,6 +5,7 @@ export { ChoiceCard } from './ChoiceCard';
 export { CopyLinkField } from './CopyLinkField';
 export { cx } from './cx';
 export { focusHeading } from './focusHeading';
+export { LoadFailed } from './LoadFailed';
 export { MapLocator } from './MapLocator';
 export { SegmentedControl, type SegmentedOption } from './SegmentedControl';
 export { Select } from './Select';

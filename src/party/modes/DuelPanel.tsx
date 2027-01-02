@@ -91,7 +91,7 @@ export function DuelStatus({ match, me }: ModeProps) {
   const countdown = match.mode === 'team_duel' ? 20 : 15;
 
   return (
-    <div className="flex w-full max-w-md flex-col items-center gap-1.5">
+    <div className="flex w-full max-w-md flex-col items-center gap-1.5 md:items-start">
       <div className="w-full">
         <HealthBars match={match} me={me} />
       </div>

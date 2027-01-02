@@ -886,7 +886,7 @@ async function soloReporter(uid: string) {
   });
   const round = { p_game_id: game_id, p_round_no: 1 };
   const { target } = await rpc<{ target: { pano_id: string } }>(uid, 'get_round', { p_game_id: game_id });
-  return { pano_id: target.pano_id, report: () => rpc(uid, 'report_bad_location', round) };
+  return { game_id, pano_id: target.pano_id, report: () => rpc(uid, 'report_bad_location', round) };
 }
 
 /**
@@ -930,10 +930,9 @@ test.each(['live', 'solo'])(
     expect((await stateOf(a, s.lobby.id)).match!.target!.pano_id).not.toBe(live.pano_id);
     const { rows } = await admin.query<{ used: number }>(
       `select count(*)::int as used from app.game_rounds r
-       join app.games g on g.id = r.game_id
        join app.locations l on l.id = r.location_id
-       where g.player_id = $1 and r.round_no = 1 and l.pano_id = $2`,
-      [a, solo.pano_id],
+       where r.game_id = $1 and l.pano_id = $2`,
+      [solo.game_id, solo.pano_id],
     );
     expect(rows[0].used).toBe(0);
   },

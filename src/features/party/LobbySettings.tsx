@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { formatTimeLimit, MOVEMENT_LABELS } from '../../lib/format';
 import { MODE_LIMITS, type LobbyInfo, type PartyMode } from '../../lib/partyTypes';
 import type { GameSettings, MapInfo, Movement } from '../../lib/types';
-import { Alert, Button, SegmentedControl, Select, type SegmentedOption } from '../../ui';
+import { LoadFailed, SegmentedControl, Select, type SegmentedOption } from '../../ui';
 import { useMaps, useMyMaps } from '../play/useMaps';
 import { MODE_NAMES, MODE_RULES } from './modeText';
 
@@ -164,12 +164,9 @@ function Controls({ lobby, busy, onChange }: Omit<LobbySettingsProps, 'isHost'>)
         </p>
       )}
       {failed && (
-        <Alert className="mt-3">
-          <p>The maps didn’t load.</p>
-          <Button variant="secondary" className="mt-3" onClick={retry}>
-            Try again
-          </Button>
-        </Alert>
+        <div className="mt-3">
+          <LoadFailed what="The maps" onRetry={retry} />
+        </div>
       )}
 
       <h3 id={movementId} className="mt-5 text-base">

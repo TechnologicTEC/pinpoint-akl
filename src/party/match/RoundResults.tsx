@@ -64,7 +64,7 @@ export function RoundResults(props: RoundResultsProps) {
                 >
                   <PlayerBadge match={match} playerId={playerId} />
                   <div className="min-w-0 flex-1">
-                    <p className="text-lg font-extrabold break-words">
+                    <p className="text-lg leading-tight font-extrabold break-words">
                       {player?.nickname} {playerId === me && <span className="font-bold">(you)</span>}
                     </p>
                     <p>Total {formatScore(player?.totalScore ?? 0)}</p>

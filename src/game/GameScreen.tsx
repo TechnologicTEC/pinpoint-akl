@@ -264,7 +264,9 @@ export function GameScreen() {
           aria-hidden={!reviewing || undefined}
           inert={!reviewing}
           className={cx(
-            'absolute inset-0 grid grid-rows-[40dvh_minmax(0,1fr)] bg-page md:grid-cols-[minmax(20rem,27rem)_minmax(0,1fr)] md:grid-rows-1',
+            // A low phone needs most of its height for the words.
+            '[--map-h:40dvh] [@media(max-height:44rem)]:[--map-h:28dvh]',
+            'absolute inset-0 grid grid-rows-[var(--map-h)_minmax(0,1fr)] bg-page md:grid-cols-[minmax(20rem,27rem)_minmax(0,1fr)] md:grid-rows-1',
             !reviewing && 'invisible opacity-0',
           )}
         >

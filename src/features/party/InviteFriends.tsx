@@ -4,7 +4,7 @@ import type { Friends, OnlineApi } from '../../lib/onlineTypes';
 import type { Member } from '../../lib/partyTypes';
 import { GameError, type GameErrorCode } from '../../lib/types';
 import { useOnline } from '../../online/OnlineProvider';
-import { Alert, Button, Card } from '../../ui';
+import { Alert, Button, Card, LoadFailed } from '../../ui';
 import { actionErrorText } from './modeText';
 
 // The server takes one invitation to the same friend in this time.
@@ -79,12 +79,9 @@ function Invitations({ api, members }: { api: OnlineApi; members: Member[] }) {
     const { friends } = outcome;
     if (!friends) {
       return (
-        <Alert className="mt-3">
-          <p>Your friends didn’t load.</p>
-          <Button variant="secondary" className="mt-3" onClick={() => setAttempt(attempt + 1)}>
-            Try again
-          </Button>
-        </Alert>
+        <div className="mt-3">
+          <LoadFailed what="Your friends" onRetry={() => setAttempt(attempt + 1)} />
+        </div>
       );
     }
     if (friends.length === 0) {

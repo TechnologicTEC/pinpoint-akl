@@ -5,7 +5,7 @@ import type { MapPlace, PanoError } from '../../lib/types';
 import { EditorMap } from '../../map';
 import { RequireOnline } from '../../online/RequireOnline';
 import { PanoView } from '../../pano';
-import { Alert, Button, Card, CopyLinkField, cx, focusHeading } from '../../ui';
+import { Alert, Button, Card, CopyLinkField, cx, LoadFailed } from '../../ui';
 import { mapLink, publishBlocker } from './mapText';
 import { MapTextFields } from './MapTextFields';
 import { PlaceList } from './PlaceList';
@@ -123,6 +123,20 @@ function DeleteMap({ draft, name }: { draft: Draft; name: string }) {
 function Settings({ draft }: { draft: Draft }) {
   const { map, places, text, textProblem, work, notice } = draft;
   const blockerId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // A map taken off the list may be too small to publish. The button then shuts under the focus.
+  const isPublished = map?.published;
+  const wasPublished = useRef(isPublished);
+  useEffect(() => {
+    const takenOff = wasPublished.current && !isPublished;
+    wasPublished.current = isPublished;
+    const held = document.activeElement;
+    if (takenOff && (held === document.body || held?.matches(':disabled'))) {
+      headingRef.current?.focus();
+    }
+  }, [isPublished]);
+
   if (!map) return null;
   const { published } = map;
   const blocker = published ? null : publishBlocker(places);
@@ -134,7 +148,9 @@ function Settings({ draft }: { draft: Draft }) {
 
   return (
     <Card as="section">
-      <h2>Settings</h2>
+      <h2 ref={headingRef} tabIndex={-1} className="w-fit rounded-sm">
+        Settings
+      </h2>
       {published ? (
         <>
           <dl className="mt-4 space-y-3">
@@ -216,19 +232,7 @@ function MapEditor({ api, slug }: { api: OnlineApi; slug: string }) {
   }
   if (status === 'failed' || !map) {
     return (
-      <Alert className="max-w-xl">
-        <p>The map didn’t load.</p>
-        <Button
-          variant="secondary"
-          className="mt-3"
-          onClick={() => {
-            draft.reload();
-            focusHeading(); // this button goes at once
-          }}
-        >
-          Try again
-        </Button>
-      </Alert>
+      <LoadFailed what="The map" onRetry={draft.reload} />
     );
   }
 

@@ -54,6 +54,8 @@ describe('RankedPage', () => {
     renderPage();
 
     expect(await screen.findByTestId('ranked-rating')).toHaveTextContent(/^1,016$/);
+    // ARIA gives a paragraph no name, so the label is only the words before the number.
+    expect(screen.getByTestId('ranked-rating')).not.toHaveAttribute('aria-labelledby');
     expect(screen.getByText('Silver')).toBeInTheDocument();
     expect(screen.getByText('84 points to Gold')).toBeInTheDocument();
     expect(await find()).toHaveTextContent('Find a match');
@@ -142,16 +144,14 @@ describe('RankedPage', () => {
     expect(screen.getByTestId('ranked-find')).toBeInTheDocument();
   });
 
-  it('says once that the server cannot be reached, as before it has ranked duels, and tries again', async () => {
+  it('says once that the rating did not load, as before the server has ranked duels, and tries again', async () => {
     const status = vi
       .fn<OnlineApi['rankedStatus']>()
       .mockRejectedValueOnce(new GameError('server_unavailable'))
       .mockResolvedValue(rankedStatus());
     const { user } = renderPage({ rankedStatus: status });
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Ranked duels can’t be reached right now.',
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your rating didn’t load.');
     expect(screen.queryByTestId('ranked-board')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByTestId('ranked-rating')).toBeInTheDocument();

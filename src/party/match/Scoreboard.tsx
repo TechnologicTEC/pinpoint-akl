@@ -3,15 +3,26 @@ import type { MatchPlayer, MatchState } from '../../lib/partyTypes';
 import { cx } from '../../ui';
 import { initialOf, mineFirst } from './matchText';
 import { colourFor, indexOfPlayer } from './playerColours';
+import { Strip } from './Strip';
+
+type PlayerBadgeProps = {
+  match: MatchState;
+  playerId: string;
+  /** Smaller on a phone, where there is a row of them. */
+  inStrip?: boolean;
+};
 
 /** A player's initial in their colour, as it is on their pin. Always beside their name. */
-export function PlayerBadge({ match, playerId }: { match: MatchState; playerId: string }) {
+export function PlayerBadge({ match, playerId, inStrip = false }: PlayerBadgeProps) {
   const index = indexOfPlayer(match, playerId);
   return (
     <span
       aria-hidden="true"
       style={{ backgroundColor: colourFor(index) }}
-      className="grid size-7 shrink-0 place-items-center rounded-full border-2 border-sand-50 pt-0.5 text-sm leading-none font-extrabold text-sand-50"
+      className={cx(
+        'grid size-7 shrink-0 place-items-center rounded-full border-2 border-sand-50 pt-0.5 text-sm leading-none font-extrabold text-sand-50',
+        inStrip && 'max-md:size-6 max-md:text-xs',
+      )}
     >
       {initialOf(match.players[index]?.nickname ?? '')}
     </span>
@@ -74,11 +85,7 @@ export function Scoreboard({ match, me, onlineIds }: ScoreboardProps) {
   }
 
   return (
-    <ul
-      role="list"
-      aria-label="Players"
-      className="flex max-w-full gap-1 overflow-x-auto p-1 text-sm md:gap-1.5 md:flex-wrap md:justify-center"
-    >
+    <Strip label="Players" count={match.players.length}>
       {mineFirst(match.players, me).map((player) => {
         const { playerId, nickname, totalScore, hasGuessed } = player;
         const gone = absence(player);
@@ -87,13 +94,13 @@ export function Scoreboard({ match, me, onlineIds }: ScoreboardProps) {
           <li
             key={playerId}
             data-testid="match-player"
-            className="flex shrink-0 items-center gap-2 rounded-control bg-sunken/90 py-1 pr-2 pl-1.5 text-ink"
+            className="flex items-center gap-1.5 rounded-control bg-sunken/90 py-1 pr-1.5 pl-1 text-ink md:gap-2 md:pr-2 md:pl-1.5"
           >
             <span className="relative">
-              <PlayerBadge match={match} playerId={playerId} />
+              <PlayerBadge match={match} playerId={playerId} inStrip />
               {hasGuessed && <GuessedTick />}
             </span>
-            <div className="leading-tight">
+            <div className="min-w-0 leading-tight max-md:text-[0.8125rem]">
               <p className="flex gap-1">
                 <PlayerName
                   nickname={nickname}
@@ -105,14 +112,15 @@ export function Scoreboard({ match, me, onlineIds }: ScoreboardProps) {
                   )}
                 />
               </p>
-              <p className="tabular-nums">
+              {/* What does not fit beside the score goes under it. */}
+              <p className="flex flex-wrap gap-x-1.5 tabular-nums">
                 {formatScore(totalScore)}
-                {gone && <span className="ml-1.5 text-ink-muted">{gone}</span>}
+                {gone && <span className="text-ink-muted">{gone}</span>}
               </p>
             </div>
           </li>
         );
       })}
-    </ul>
+    </Strip>
   );
 }

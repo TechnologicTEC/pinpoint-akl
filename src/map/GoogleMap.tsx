@@ -138,7 +138,7 @@ function drawPlaces(
   onClick: (id: number) => void,
 ) {
   const gone = new Map(drawn);
-  for (const { id, lat, lng, stale } of places) {
+  for (const { id, lat, lng, suburbName, stale } of places) {
     gone.delete(id);
     const selected = id === selectedId;
     const shown = drawn.get(id);
@@ -146,6 +146,7 @@ function drawPlaces(
       const marker = new google.maps.Marker({
         map,
         position: { lat, lng },
+        title: suburbName ?? 'Outside the suburbs', // its name to a screen reader
         ...placeLook(stale, selected),
       });
       marker.addListener('click', () => onClick(id));

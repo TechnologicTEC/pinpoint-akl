@@ -63,8 +63,8 @@ describe('DuelStatus', () => {
     render(<DuelStatus match={duel({ ranked })} me="p2" />);
 
     expect(bars()).toEqual([
-      'Kererū (you)Rating 1,0844,200 of 6,000',
-      'TūīRating 1,0006,000 of 6,000',
+      'Kererū (you)4,200 of 6,000Rating 1,084',
+      'Tūī6,000 of 6,000Rating 1,000',
     ]);
   });
 

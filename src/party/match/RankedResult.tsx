@@ -18,16 +18,16 @@ export function RankedResult({ match, me }: { match: MatchState; me: string }) {
   const climbed = rank - DIVISIONS.indexOf(divisionAt(rating - (change ?? 0)));
 
   return (
-    <div className="mb-3">
+    <div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p data-testid="ranked-change" className="text-xl font-bold tabular-nums">
+        <p data-testid="ranked-change" className="font-bold tabular-nums">
           Rating {formatScore(rating)}
           {change !== null && changeText(change)}
         </p>
         <DivisionBadge division={division} />
       </div>
       {climbed !== 0 && (
-        <p className="mt-1 font-bold">
+        <p className="mt-1 text-base font-bold">
           You’re {climbed > 0 ? 'up' : 'down'} to {DIVISIONS[rank].name}.
         </p>
       )}

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Alert, Button } from '../../ui';
+import { Alert, LoadFailed } from '../../ui';
 import { MapCard } from './MapCard';
 import { makerLine, type SentMap } from './useMaps';
 
@@ -31,14 +31,13 @@ export function SentMapCard({ sent, selected, onSelect, children }: SentMapCardP
       );
     case 'failed':
       return (
-        <Alert className="mb-4">
-          <p>That map didn’t load.</p>
-          {sent.retry && (
-            <Button variant="secondary" className="mt-3" onClick={sent.retry}>
-              Try again
-            </Button>
+        <div className="mb-4">
+          {sent.retry ? (
+            <LoadFailed what="That map" onRetry={sent.retry} />
+          ) : (
+            <Alert>That map didn’t load.</Alert>
           )}
-        </Alert>
+        </div>
       );
     case 'ready':
       return (

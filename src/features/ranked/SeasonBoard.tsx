@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { formatScore } from '../../lib/format';
 import type { OnlineApi, RankedBoard, RankedEntry } from '../../lib/onlineTypes';
-import { Alert, Button, cx } from '../../ui';
+import { cx, LoadFailed } from '../../ui';
 import { DivisionBadge } from './DivisionBadge';
 
 const monthFormat = new Intl.DateTimeFormat('en-NZ', {
@@ -111,12 +111,7 @@ export function SeasonBoard({ api }: { api: OnlineApi }) {
 
   if (!outcome.board) {
     return (
-      <Alert className="max-w-xl">
-        <p>The board didn’t load.</p>
-        <Button variant="secondary" className="mt-3" onClick={() => setAttempt(attempt + 1)}>
-          Try again
-        </Button>
-      </Alert>
+      <LoadFailed what="The board" onRetry={() => setAttempt(attempt + 1)} />
     );
   }
 

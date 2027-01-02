@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { formatScore } from '../../lib/format';
 import type { ChallengeResults, OnlineApi } from '../../lib/onlineTypes';
 import { GameError } from '../../lib/types';
-import { Alert, Button, cx } from '../../ui';
+import { cx, LoadFailed } from '../../ui';
 
 type Outcome = { attempt: number; results: ChallengeResults } | { attempt: number; error: unknown };
 
@@ -128,12 +128,9 @@ export function ResultsBoard({ api, slug }: { api: OnlineApi; slug: string }) {
   if ('error' in outcome) {
     if (outcome.error instanceof GameError && outcome.error.code === 'not_allowed') return null;
     return (
-      <Alert className="mt-8 max-w-xl">
-        <p>The results didn’t load.</p>
-        <Button variant="secondary" className="mt-3" onClick={() => setAttempt((n) => n + 1)}>
-          Try again
-        </Button>
-      </Alert>
+      <div className="mt-8">
+        <LoadFailed what="The results" onRetry={() => setAttempt((n) => n + 1)} />
+      </div>
     );
   }
 

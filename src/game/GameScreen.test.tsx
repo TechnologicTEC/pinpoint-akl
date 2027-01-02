@@ -134,7 +134,9 @@ async function startGame(api: GameApi, settings: Partial<GameSettings> = {}) {
 async function play(settings: Partial<GameSettings> = {}, api = createApi()) {
   const { gameId, map } = await startGame(api, settings);
   const router = renderAt(api, `/game/${gameId}`);
-  await screen.findByTestId('hud-round');
+  // The round can be on screen a moment before its effects have run. The last of them gives its
+  // number the focus, which would otherwise come in the middle of the test.
+  await waitFor(() => expect(screen.getByTestId('hud-round')).toHaveFocus());
   return { api, gameId, map, router, user: userEvent.setup() };
 }
 

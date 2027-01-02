@@ -24,7 +24,8 @@ export function NicknameForm({
   const [name, setName] = useState(nickname);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // `wrong`: it is the name that will not do.
+  const [error, setError] = useState<{ text: string; wrong: boolean } | null>(null);
 
   const save = (event: FormEvent) => {
     event.preventDefault();
@@ -42,7 +43,10 @@ export function NicknameForm({
       (reason: unknown) => {
         setSaving(false);
         const refusal = reason instanceof GameError ? REFUSALS[reason.code] : undefined;
-        setError(refusal ?? 'Your nickname wasn’t saved. Try again.');
+        setError({
+          text: refusal ?? 'Your nickname wasn’t saved. Try again.',
+          wrong: refusal !== undefined,
+        });
       },
     );
   };
@@ -60,7 +64,7 @@ export function NicknameForm({
           autoComplete="nickname"
           spellCheck={false}
           value={name}
-          aria-invalid={error !== null}
+          aria-invalid={error?.wrong ?? false}
           aria-describedby={error ? 'nickname-error' : undefined}
           onChange={(event) => {
             setName(event.target.value);
@@ -75,7 +79,7 @@ export function NicknameForm({
       </div>
       {error && (
         <Alert className="mt-3">
-          <p id="nickname-error">{error}</p>
+          <p id="nickname-error">{error.text}</p>
         </Alert>
       )}
       {/* Always here, so that a screen reader hears what is put in it. */}

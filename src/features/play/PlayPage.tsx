@@ -3,7 +3,15 @@ import { Link, useLocation } from 'react-router';
 import { formatTimeLimit, MOVEMENT_LABELS } from '../../lib/format';
 import { DEFAULT_SETTINGS, type GameSettings, type Movement } from '../../lib/types';
 import { useOnline } from '../../online/OnlineProvider';
-import { Alert, Button, Card, SegmentedControl, Select, type SegmentedOption } from '../../ui';
+import {
+  Alert,
+  Button,
+  Card,
+  LoadFailed,
+  SegmentedControl,
+  Select,
+  type SegmentedOption,
+} from '../../ui';
 import { ChallengeButton } from '../challenge/ChallengeButton';
 import { MapCard } from './MapCard';
 import { SentMapCard } from './SentMapCard';
@@ -83,12 +91,7 @@ export function PlayPage() {
             </p>
           )}
           {failed && (
-            <Alert>
-              <p>The maps didn’t load.</p>
-              <Button variant="secondary" className="mt-3" onClick={retry}>
-                Try again
-              </Button>
-            </Alert>
+            <LoadFailed what="The maps" onRetry={retry} />
           )}
           {!loading && !failed && maps.length === 0 && (
             <p className="text-ink-muted">There are no maps to play yet.</p>

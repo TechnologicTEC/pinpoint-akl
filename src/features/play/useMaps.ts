@@ -5,7 +5,6 @@ import { getMap } from '../../data/maps';
 import type { CommunityMap, OnlineApi } from '../../lib/onlineTypes';
 import { GameError, type MapInfo } from '../../lib/types';
 import { useOnline } from '../../online/OnlineProvider';
-import { focusHeading } from '../../ui';
 import { DEFAULT_MAP_SLUG } from './useStartGame';
 
 type Outcome = { attempt: number; maps: MapInfo[] | null };
@@ -52,10 +51,7 @@ export function useMaps() {
     loading: settled === null,
     failed: settled !== null && settled.maps === null,
     maps: settled?.maps ?? [],
-    retry() {
-      setAttempt((n) => n + 1);
-      focusHeading(); // the button that was pressed goes at once
-    },
+    retry: () => setAttempt((n) => n + 1),
   };
 }
 
@@ -107,15 +103,7 @@ function useCommunityMap(slug: string | null): SentMap {
   if (wanted === null) return { status: 'none' };
   const result = outcome?.request === request ? outcome.result : null;
   if (result && result.status !== 'failed') return result;
-  if (result) {
-    return {
-      status: 'failed',
-      retry() {
-        setAttempt((n) => n + 1);
-        focusHeading();
-      },
-    };
-  }
+  if (result) return { status: 'failed', retry: () => setAttempt((n) => n + 1) };
   if (api || online.status === 'connecting') return { status: 'loading' };
   // With no server, or an old one. The site says elsewhere how to reach a server that is lost.
   return { status: 'failed', retry: null };

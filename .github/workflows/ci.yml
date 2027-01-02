@@ -32,10 +32,19 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e -- --trace off
+      - name: Keep what the browser tests left behind
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-browser-tests
+          path: |
+            test-results/
+            e2e/screenshots/
+          retention-days: 7
 
   server:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -47,6 +56,15 @@ jobs:
       - run: npm run test:server
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e:server -- --trace off
+      - name: Keep what the browser tests left behind
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: server-browser-tests
+          path: |
+            test-results/
+            e2e/screenshots/
+          retention-days: 7
       - name: Service logs
         if: failure()
         run: |

@@ -59,6 +59,18 @@ describe('PlayerList', () => {
     },
   );
 
+  it('keeps the names where they are when it learns who is here', () => {
+    const room = () => screen.queryAllByTestId('presence').length;
+    const props = { members, teams: false, onTeam: vi.fn() };
+    const { rerender } = render(<PlayerList {...props} onlineIds={[]} />);
+    expect(room()).toBe(2);
+
+    rerender(<PlayerList {...props} onlineIds={['p2']} />);
+
+    expect(room()).toBe(2);
+    expect(screen.getByTitle('online')).toBe(screen.getAllByTestId('presence')[1]);
+  });
+
   it('marks who is ready', () => {
     const { rows } = renderList();
 
