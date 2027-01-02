@@ -160,12 +160,12 @@ export function MapsPage() {
   return (
     <div className="shell pt-8 pb-16 sm:pt-12">
       <h1>Maps</h1>
-      <p className="mt-3 max-w-[46ch] text-lg text-ink-muted">
+      <p className="mt-3 max-w-[56ch] text-lg text-ink-muted">
         Corners of Auckland picked out by other players. Play one on your own or with friends, or
-        make your own.
+        make your own. Games on them earn XP, but no medals, score badges or leaderboard place.
       </p>
       <div className="mt-8">
-        <RequireOnline>{(api) => <Maps api={api} />}</RequireOnline>
+        <RequireOnline phase4>{(api) => <Maps api={api} />}</RequireOnline>
       </div>
     </div>
   );

@@ -34,7 +34,14 @@ vi.mock('../../pano', async () => {
   };
 });
 
+const config = vi.hoisted(() => ({ mapsProvider: 'mock', supabaseUrl: '' }));
+vi.mock('../../app/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../app/config')>()),
+  config,
+}));
+
 beforeEach(() => {
+  Object.assign(config, { mapsProvider: 'mock', supabaseUrl: 'http://127.0.0.1:54321' });
   street.verify.mockReset().mockResolvedValue('pano-1');
   street.made = 0;
   street.props = null;
@@ -353,6 +360,10 @@ describe('EditMapPage, settings', () => {
       .mockResolvedValue({ map: draftMap(), newBadges: [] });
     const { user } = await open({ map: published, places: mapPlaces(5) }, { publishMap });
 
+    // Said above the map, where a click does nothing.
+    const locked = 'This map is on the list, so it’s locked. Take it off the list to change it.';
+    expect(screen.getByText(locked)).toBeInTheDocument();
+    expect(screen.queryByText(/Click the map to add a place/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
     expect(screen.getByText('Volcano loop')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Map link' })).toBeInTheDocument();
@@ -366,6 +377,8 @@ describe('EditMapPage, settings', () => {
 
     expect(publishMap).toHaveBeenCalledExactlyOnceWith('abcd2345', false);
     expect(await screen.findByLabelText('Name')).toHaveValue('Volcano loop');
+    expect(screen.getByText(/Click the map to add a place/)).toBeInTheDocument();
+    expect(screen.queryByText(locked)).not.toBeInTheDocument();
   });
 
   it('asks before it deletes the map', async () => {
@@ -399,6 +412,16 @@ describe('EditMapPage, settings', () => {
 });
 
 describe('EditMapPage, opening', () => {
+  it('edits nothing for a real server on sample views, whose checks are made up', async () => {
+    Object.assign(config, { supabaseUrl: 'https://example.supabase.co' });
+    const getMapDraft = vi.fn<OnlineApi['getMapDraft']>();
+    await open({}, { getMapDraft });
+
+    expect(screen.getByText(/Maps can’t be edited on sample views/)).toBeInTheDocument();
+    expect(screen.queryByTestId('mock-editor-map')).not.toBeInTheDocument();
+    expect(getMapDraft).not.toHaveBeenCalled();
+  });
+
   it('says when the map is not the player’s or is unknown, and links to the maps', async () => {
     await open({}, { getMapDraft: () => Promise.reject(new GameError('unknown_map')) });
 

@@ -604,7 +604,10 @@ describe('PlayPage, sent with a community map', () => {
 
   it.each([
     ['rate_limited', 'That’s a lot of games for one day. Try again tomorrow.'],
-    ['server_full', 'The game server is full right now. Try an official map.'],
+    [
+      'server_full',
+      'The game server is full right now. You can still play a solo game on an official map.',
+    ],
     ['unknown_map', 'That map can’t be played any more. Choose another one.'],
   ] as const)('says why it did not start: %s', async (code, message) => {
     const { user } = renderSent({}, { startGame: () => Promise.reject(new GameError(code)) });

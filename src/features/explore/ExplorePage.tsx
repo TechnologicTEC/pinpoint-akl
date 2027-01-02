@@ -266,7 +266,7 @@ export function ExplorePage() {
     <div className="shell pt-8 pb-16 sm:pt-12">
       <h1>Explore</h1>
       <div className="mt-6">
-        <RequireOnline>{(api) => <LoadExplorer api={api} />}</RequireOnline>
+        <RequireOnline phase4>{(api) => <LoadExplorer api={api} />}</RequireOnline>
       </div>
     </div>
   );

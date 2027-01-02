@@ -196,10 +196,13 @@ begin
     perform app.rate_match(m, v_status);
   end if;
   if v_status = 'finished' and v_played then
+    -- When one statement deletes both players of a ranked match, the one who has not left yet has no
+    -- account any more. This would be the second change to their profile, which checks for it again.
     update app.profiles p
     set xp = p.xp + mp.xp_awarded, last_seen_at = now()
     from app.match_players mp
-    where mp.match_id = m.id and mp.player_id = p.id and mp.left_at is null;
+    where mp.match_id = m.id and mp.player_id = p.id and mp.left_at is null
+      and exists (select from auth.users u where u.id = p.id);
     perform app.award_badge(mp.player_id, 'first_win')
     from app.match_players mp
     where mp.match_id = m.id and mp.left_at is null and mp.place = 1;
@@ -263,9 +266,10 @@ as $$
   cross join lateral (
     select
       count(*) as games,
-      coalesce(max(g.total_score) filter (where g.mode = 'classic' and g.rounds = 5), 0)
-        as best_score
+      coalesce(max(g.total_score) filter (
+        where g.mode = 'classic' and g.rounds = 5 and m.kind = 'official'), 0) as best_score
     from app.games g
+    join app.maps m on m.id = g.map_id
     where g.player_id = p.id and g.status = 'finished'
   ) played
   where p.id = profile_json.profile_id;

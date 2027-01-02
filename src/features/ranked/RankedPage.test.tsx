@@ -15,7 +15,7 @@ afterEach(() => void vi.useRealTimers());
 
 function renderPage(overrides: Partial<OnlineApi> = {}, server = true) {
   const api = fakeOnline({
-    getProfile: async () => ({ nickname: 'Tūī' }) as Profile,
+    getProfile: async () => ({ nickname: 'Tūī', rating: 1_016 }) as Profile,
     rankedStatus: async () => rankedStatus(),
     rankedEnqueue: async () => waiting(5, 140),
     rankedCancel: async () => rankedStatus(),
@@ -48,6 +48,9 @@ describe('RankedPage', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Ranked duels' })).toBeInTheDocument();
     expect(screen.getByTestId('online-required')).toBeInTheDocument();
     expect(screen.getByText(/Leaving a match counts as a loss\.$/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Street View isn’t available for you.*first two times in 24 hours.*After that.*a loss/),
+    ).toBeInTheDocument();
   });
 
   it('has the rating, the division, how far the next one is and the board', async () => {
@@ -79,6 +82,8 @@ describe('RankedPage', () => {
     expect(await screen.findByText('5 seconds so far')).toBeInTheDocument();
     expect(screen.getByText('Within 140 points')).toBeInTheDocument();
     expect(screen.getByText(/Keep this tab open/)).toBeInTheDocument();
+    // Two who have met that often wait for ever if nobody else comes.
+    expect(screen.getByText(/the same player at most five times in 24 hours/)).toBeInTheDocument();
     expect(screen.queryByTestId('ranked-find')).not.toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(1_000));
     expect(screen.getByText('6 seconds so far')).toBeInTheDocument();
@@ -144,7 +149,7 @@ describe('RankedPage', () => {
     expect(screen.getByTestId('ranked-find')).toBeInTheDocument();
   });
 
-  it('says once that the rating did not load, as before the server has ranked duels, and tries again', async () => {
+  it('says once that the rating did not load, and tries again', async () => {
     const status = vi
       .fn<OnlineApi['rankedStatus']>()
       .mockRejectedValueOnce(new GameError('server_unavailable'))

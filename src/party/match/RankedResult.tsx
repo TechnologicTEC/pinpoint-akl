@@ -1,8 +1,7 @@
-import { divisionAt, DIVISIONS } from '../../features/ranked/divisions';
 import { DivisionBadge } from '../../features/ranked/DivisionBadge';
 import { formatScore } from '../../lib/format';
 import type { MatchState } from '../../lib/partyTypes';
-import { rankingOf } from './matchText';
+import { divisionNews, rankingOf } from './matchText';
 
 function changeText(change: number): string {
   if (change === 0) return ' (no change)';
@@ -14,8 +13,7 @@ export function RankedResult({ match, me }: { match: MatchState; me: string }) {
   const mine = rankingOf(match, me);
   if (!mine) return null;
   const { rating, division, change } = mine;
-  const rank = DIVISIONS.findIndex(({ slug }) => slug === division);
-  const climbed = rank - DIVISIONS.indexOf(divisionAt(rating - (change ?? 0)));
+  const news = divisionNews(mine);
 
   return (
     <div>
@@ -26,11 +24,7 @@ export function RankedResult({ match, me }: { match: MatchState; me: string }) {
         </p>
         <DivisionBadge division={division} />
       </div>
-      {climbed !== 0 && (
-        <p className="mt-1 text-base font-bold">
-          You’re {climbed > 0 ? 'up' : 'down'} to {DIVISIONS[rank].name}.
-        </p>
-      )}
+      {news && <p className="mt-1 text-base font-bold">{news}</p>}
     </div>
   );
 }

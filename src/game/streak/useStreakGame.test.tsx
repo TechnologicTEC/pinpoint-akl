@@ -380,7 +380,9 @@ describe('a streak game: the ending', () => {
     await waitFor(() =>
       expect(screen.getByTestId('streak-summary').textContent).toBe(ending),
     );
-    expect(screen.getByRole('status')).toHaveTextContent(/^Final streak: 1\.$/);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /^Final streak: 1\. New badge: First game\.$/,
+    );
     expect(screen.getAllByTestId('result-round')).toHaveLength(1); // the last answer
     expect(screen.queryByTestId('summary')).not.toBeInTheDocument();
   });

@@ -55,6 +55,7 @@ const ERRORS: Partial<Record<GameErrorCode | 'unexpected', string>> = {
   bad_teams: 'Each team needs a player.',
   lobby_full: 'That party is full.',
   no_locations: 'That map isn’t ready for online play yet.',
+  unknown_map: 'That map can’t be played any more. Choose another one.',
   rate_limited: 'Slow down a moment.',
   server_full:
     'The game server is full just now, so nothing new can be started or added. Try again later.',

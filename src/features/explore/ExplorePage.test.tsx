@@ -45,7 +45,7 @@ function renderPage({
   server = true,
 }: { explorerProgress?: OnlineApi['explorerProgress']; server?: boolean } = {}) {
   const online = fakeOnline({
-    getProfile: () => Promise.resolve({ nickname: 'Tūī' } as Profile),
+    getProfile: () => Promise.resolve({ nickname: 'Tūī', rating: 1_000 } as Profile),
     explorerProgress,
   });
   render(

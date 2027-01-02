@@ -8,7 +8,7 @@ import { deferred, fakeOnline } from '../test/helpers';
 import { OnlineProvider } from './OnlineProvider';
 import { RequireOnline } from './RequireOnline';
 
-const tui = { nickname: 'Tūī' } as Profile;
+const tui = { nickname: 'Tūī' } as Profile; // as a server from before Phase 4 says it
 
 function renderGate(api: OnlineApi | null) {
   return render(
@@ -28,6 +28,36 @@ function renderGate(api: OnlineApi | null) {
 }
 
 describe('RequireOnline', () => {
+  it('a page of Phase 4 is not available yet on a server from before', async () => {
+    const page = vi.fn(() => null);
+    render(
+      <MemoryRouter>
+        <OnlineProvider api={fakeOnline({ getProfile: () => Promise.resolve(tui) })}>
+          <RequireOnline phase4>{page}</RequireOnline>
+        </OnlineProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId('online-required')).toHaveTextContent(
+      'This isn’t available yet. Check back soon.',
+    );
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/play');
+    expect(page).not.toHaveBeenCalled();
+  });
+
+  it('and opens where the server has it', async () => {
+    const getProfile = () => Promise.resolve({ ...tui, rating: 1_000 });
+    render(
+      <MemoryRouter>
+        <OnlineProvider api={fakeOnline({ getProfile })}>
+          <RequireOnline phase4>{() => <p>The page</p>}</RequireOnline>
+        </OnlineProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('The page')).toBeInTheDocument();
+  });
+
   it('shows its children, with the api and the profile, once online', async () => {
     renderGate(fakeOnline({ getProfile: () => Promise.resolve(tui) }));
 

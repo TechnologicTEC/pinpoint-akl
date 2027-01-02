@@ -13,6 +13,7 @@ const AGAIN_MS = 30_000;
 const REFUSALS: Partial<Record<GameErrorCode | 'unexpected', string>> = {
   not_in_lobby: 'You’re no longer in that party.',
   unknown_player: 'They’re no longer on your friends list.',
+  rate_limited: 'They were invited a moment ago. Try again in 30 seconds.',
 };
 
 type FriendList = Friends['friends'];

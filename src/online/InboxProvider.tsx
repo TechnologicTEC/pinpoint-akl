@@ -14,6 +14,10 @@ import type { Inbox } from '../lib/onlineTypes';
 import { useParty } from '../party/context';
 import { useOnline } from './OnlineProvider';
 
+// How long an invitation lasts, and how often to ask about one: it may end without a word.
+const INVITE_LASTS_MS = 10 * 60_000;
+const ASK_AGAIN_MS = 60_000;
+
 type InboxValue = {
   /** Null until it is fetched, and for a player who does not listen. */
   inbox: Inbox | null;
@@ -85,6 +89,21 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   const look = useCallback(() => {
     if (api && listening) ask(api.getInbox());
   }, [api, listening, ask]);
+
+  // The server leaves out what has ended, which spares comparing its clock with this device's. When it
+  // cannot be asked, all that it last told of is over by the time one invitation lasts.
+  useEffect(() => {
+    if (!listening || !held?.invites.length) return;
+    const again = setInterval(look, ASK_AGAIN_MS);
+    const over = setTimeout(
+      () => setHeld((now) => (now === held ? { ...held, invites: [] } : now)),
+      INVITE_LASTS_MS,
+    );
+    return () => {
+      clearInterval(again);
+      clearTimeout(over);
+    };
+  }, [listening, held, look]);
 
   const refresh = useCallback(() => {
     refreshProfile();

@@ -11,7 +11,7 @@ function failureMessage(error: unknown): string {
       return 'That’s enough challenges for today. Try again tomorrow.';
     }
     if (error.code === 'server_full') {
-      return 'The game server is full right now. Try an official map.';
+      return 'The game server is full right now. You can still play a solo game on an official map.';
     }
   }
   return 'The challenge wasn’t made. Try again.';

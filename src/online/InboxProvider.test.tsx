@@ -125,6 +125,50 @@ describe('InboxProvider: a player with friends', () => {
     expect(getInbox).toHaveBeenCalledTimes(before + 1);
   });
 
+  it('looks again each minute while an invitation is held, as it ends by itself, and then no more', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { getInbox } = setup(
+        { friends: 1 },
+        {},
+        { requests: 0, invites: [invite('AAA222')] },
+      );
+      await waitFor(() => expect(codes()).toHaveTextContent('AAA222'));
+      const before = getInbox.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(getInbox).toHaveBeenCalledTimes(before + 1);
+      expect(codes()).toHaveTextContent('AAA222');
+
+      // It is 10 minutes old, or its party has closed, and this page was not told.
+      getInbox.mockResolvedValue({ requests: 0, invites: [] });
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(codes()).toBeEmptyDOMElement();
+      await act(() => vi.advanceTimersByTimeAsync(300_000));
+      expect(getInbox).toHaveBeenCalledTimes(before + 2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops an invitation ten minutes after it came, also when the server cannot be asked', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { getInbox } = setup(
+        { friends: 1 },
+        {},
+        { requests: 2, invites: [invite('AAA222')] },
+      );
+      await waitFor(() => expect(codes()).toHaveTextContent('AAA222'));
+      getInbox.mockRejectedValue(new Error('lost'));
+      await act(() => vi.advanceTimersByTimeAsync(9 * 60_000));
+      expect(codes()).toHaveTextContent('AAA222');
+      await act(() => vi.advanceTimersByTimeAsync(61_000));
+      expect(codes()).toBeEmptyDOMElement();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('fetches it again on reconnecting', async () => {
     const { getInbox, say } = setup({ friends: 1 });
     await waitFor(() => expect(getInbox).toHaveBeenCalled());

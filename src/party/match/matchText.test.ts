@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { describeMatch, finalHeadline, initialOf, leavingOf, ranked, roundText } from './matchText';
+import {
+  describeMatch,
+  DOWN_LOSS,
+  downLossText,
+  finalHeadline,
+  initialOf,
+  leavingOf,
+  ranked,
+  roundText,
+} from './matchText';
 import {
   guessOf,
   matchState,
@@ -130,6 +139,48 @@ describe('the words of a match', () => {
     ],
   ])('says who won: %s', (_, match, words) => {
     expect(finalHeadline(match, 'p1')).toBe(words);
+  });
+
+  it.each([
+    ['a rise', rankedOver(), 'You won! Your rating is 1,016, up 16.'],
+    [
+      'a fall',
+      rankedOver({ winners: ['p2'], ranked: rankedResult([-16, 16]) }),
+      'Kererū won. Your rating is 984, down 16.',
+    ],
+    [
+      'no change',
+      rankedOver({ winners: ['p1', 'p2'], ranked: rankedResult([0, 0]) }),
+      'It’s a draw. Your rating stays at 1,000.',
+    ],
+    [
+      'another division',
+      rankedOver({
+        ranked: rankedResult(null, {
+          players: [{ playerId: 'p1', rating: 1_104, change: 12, division: 'gold' }],
+        }),
+      }),
+      'You won! Your rating is 1,104, up 12. You’re up to Gold.',
+    ],
+  ])('says out loud what a ranked match did to the rating: %s', (_, match, words) => {
+    expect(describeMatch(match, 'p1')).toBe(`Match over. ${words}`);
+  });
+
+  it('explains a match lost because Street View failed for the player once too often', () => {
+    const lost = rankedOver({
+      winners: ['p2'],
+      players: [player(1, { left: true, place: 2 }), player(2, { place: 1 })],
+      ranked: rankedResult([-16, 16]),
+    });
+    expect(downLossText(lost, 'p1')).toBe(DOWN_LOSS);
+    expect(describeMatch(lost, 'p1')).toBe(
+      `Match over. Kererū won. ${DOWN_LOSS} Your rating is 984, down 16.`,
+    );
+    expect(downLossText(lost, 'p2')).toBeNull();
+    expect(downLossText(rankedOver(), 'p1')).toBeNull();
+    // A party's match says 'Left' of a player who came back to watch.
+    expect(downLossText({ ...lost, ranked: null }, 'p1')).toBeNull();
+    expect(downLossText({ ...lost, phase: 'results' }, 'p1')).toBeNull();
   });
 
   const PARTY = { label: 'Leave party', question: 'Leave this party?', to: '/party' };

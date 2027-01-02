@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { createRef } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
@@ -65,6 +65,19 @@ describe('Summary', () => {
   it('the note about a game kept in the browser is outside it too', () => {
     renderSummary({ xpGained: undefined, newBadges: undefined, medals: undefined }, true);
     expect(footer()).not.toContainElement(screen.getByTestId('summary-local'));
+  });
+
+  it('says what a community map leaves out, and nothing of it on an official one', () => {
+    const map = { ...summary.map, slug: 'u-abcd2345', kind: 'community' } as const;
+    renderSummary({ map, medals: [] });
+    expect(screen.getByTestId('summary-community')).toHaveTextContent(
+      'Games on community maps earn XP, but no medals, score badges or leaderboard place.',
+    );
+    expect(footer()).not.toContainElement(screen.getByTestId('summary-community'));
+
+    cleanup();
+    renderSummary();
+    expect(screen.queryByTestId('summary-community')).not.toBeInTheDocument();
   });
 
   it('names the medals of the game in round order and links to the map of them', () => {

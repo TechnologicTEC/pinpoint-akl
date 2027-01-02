@@ -100,7 +100,10 @@ describe('ChallengePage', () => {
 
   it.each([
     ['rate_limited', 'That’s a lot of games for one day. Try again tomorrow.'],
-    ['server_full', 'The game server is full right now. Try an official map.'],
+    [
+      'server_full',
+      'The game server is full right now. You can still play a solo game on an official map.',
+    ],
   ] as const)('says why the game did not start: %s', async (code, message) => {
     const { user } = renderChallenge(
       {},

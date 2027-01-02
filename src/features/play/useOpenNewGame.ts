@@ -12,7 +12,8 @@ type FailureMessages = {
 /** What the server says no to in the same words for every kind of game. */
 const REFUSALS: Partial<Record<GameErrorCode, string>> = {
   rate_limited: 'That’s a lot of games for one day. Try again tomorrow.',
-  server_full: 'The game server is full right now. Try an official map.',
+  server_full:
+    'The game server is full right now. You can still play a solo game on an official map.',
   unknown_map: 'That map can’t be played any more. Choose another one.',
 };
 

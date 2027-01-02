@@ -240,7 +240,8 @@ revoke execute on function app.own_draft(text) from public, anon;
 
 -- Set a map's bounds to the rectangle around its places, and its scale to the diagonal. A rectangle with
 -- a diagonal under 2,000 m is widened to that, by the same distance on every side: otherwise a guess one
--- street away would score nothing.
+-- street away would score nothing. One still under 1,000 m wide or high, as of places along one straight
+-- road, is widened to that: a map with no width has nowhere to put a pin.
 create or replace function app.set_map_bounds(p_map_id int)
 returns void
 language plpgsql
@@ -248,6 +249,7 @@ set search_path = ''
 as $$
 declare
   c_min_diagonal constant float8 := 2000;
+  c_min_side constant float8 := 1000;
   c_earth_radius constant float8 := 6371008.8; -- as in app.haversine_m
   b record;
   v_mid_lat float8;
@@ -269,8 +271,9 @@ begin
   if v_width ^ 2 + v_height ^ 2 < c_min_diagonal ^ 2 then
     v_pad := (sqrt(2 * c_min_diagonal ^ 2 - (v_width - v_height) ^ 2) - (v_width + v_height)) / 4;
   end if;
-  v_pad_lat := degrees(v_pad / c_earth_radius);
-  v_pad_lng := degrees(v_pad / (c_earth_radius * cos(radians(v_mid_lat))));
+  v_pad_lat := degrees(greatest(v_pad, (c_min_side - v_height) / 2) / c_earth_radius);
+  v_pad_lng := degrees(
+    greatest(v_pad, (c_min_side - v_width) / 2) / (c_earth_radius * cos(radians(v_mid_lat))));
   update app.maps
   set south = b.south - v_pad_lat,
       west = b.west - v_pad_lng,
@@ -1227,6 +1230,9 @@ grant execute on function app.like_map(text, boolean) to authenticated;
 -- Make a draft with no places: at most 10 in any 24 hours per player, deleted ones included, and 20
 -- maps in all. Until it is published it has the bounds of All Auckland. Names are stored as nicknames
 -- are: a letter typed with a separate macron becomes the single letter.
+--
+-- Work on a map sets last_seen_at, here and below. It keeps the guest purge away from a maker who has
+-- never finished a game.
 create or replace function app.create_map(p_name text, p_description text)
 returns jsonb
 language plpgsql
@@ -1242,7 +1248,7 @@ begin
   perform app.check_map_texts(v_name, v_description);
   perform app.need_room();
   -- Requests at the same time count one after the other, so that together they cannot pass a limit.
-  perform from app.profiles p where p.id = v_uid for no key update;
+  update app.profiles set last_seen_at = now() where id = v_uid;
   if (
     select count(*) filter (where o.created_at > now() - interval '24 hours') >= 10
       or count(*) filter (where o.removed_at is null) >= 20
@@ -1286,6 +1292,7 @@ begin
   set name = v_name, description = v_description
   where id = m.id
   returning * into m;
+  update app.profiles set last_seen_at = now() where id = m.owner;
   return app.community_map_json(m, app.uid());
 end;
 $$;
@@ -1350,7 +1357,7 @@ begin
   ) then
     perform app.fail('place_too_close');
   end if;
-  perform from app.profiles p where p.id = v_uid for no key update;
+  update app.profiles set last_seen_at = now() where id = v_uid;
   if (
     select count(*) from app.locations o
     where o.added_by = v_uid and o.checked_at > now() - interval '24 hours'
@@ -1418,6 +1425,7 @@ begin
   elsif not coalesce(p_published, false) then
     update app.maps set published = false where id = m.id;
   end if;
+  update app.profiles set last_seen_at = now() where id = m.owner;
   select * into m from app.maps where id = m.id;
   return jsonb_build_object(
     'map', app.community_map_json(m, m.owner),

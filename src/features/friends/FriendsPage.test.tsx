@@ -24,7 +24,7 @@ function setup(friends: Friends = SOME, api: Partial<OnlineApi> = {}) {
   const getFriends = vi.fn<OnlineApi['getFriends']>(async () => friends);
   const online = fakeOnline({
     getProfile: async () =>
-      ({ id: 'me', nickname: 'Tūī', friends: 0, friendRequests: 0 }) as Profile,
+      ({ id: 'me', nickname: 'Tūī', rating: 1_000, friends: 0, friendRequests: 0 }) as Profile,
     getFriends,
     ...api,
   });
@@ -244,7 +244,7 @@ describe('FriendsPage', () => {
       <OnlineProvider
         api={fakeOnline({
           getProfile: async () =>
-            ({ id: 'me', nickname: 'Tūī', friends: 2, friendRequests: 0 }) as Profile,
+            ({ id: 'me', nickname: 'Tūī', rating: 1_000, friends: 2, friendRequests: 0 }) as Profile,
           getFriends,
           getInbox,
         })}

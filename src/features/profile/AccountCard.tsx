@@ -87,7 +87,7 @@ export function AccountCard({
 
   const kept = isGuest === false;
   // The server links the account before the player is back, so losing the way back undoes nothing.
-  const told = kept && news === 'failed' ? 'linked' : news;
+  const told = kept && (news === 'failed' || news === 'taken') ? 'linked' : news;
   const taken = news === 'taken' && !kept;
   const offered = ready && mayKeep && !taken;
 

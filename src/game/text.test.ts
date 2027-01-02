@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { GuessResult } from '../lib/types';
-import { describeResult, formatPoints } from './text';
+import type { GameSummary, GuessResult } from '../lib/types';
+import { describeFinalScore, describeResult, formatPoints } from './text';
 
 const result: GuessResult = {
   roundNo: 1,
@@ -32,5 +32,28 @@ describe('describeResult', () => {
     [noGuess, true, 'The clock ran out. No guess was made. 0 points.'],
   ])('puts a result into words', (given, timedOut, text) => {
     expect(describeResult(given, timedOut)).toBe(text);
+  });
+});
+
+describe('describeFinalScore', () => {
+  const summary = { rounds: [result, result], totalScore: 4_000 } as GameSummary;
+
+  it('has the score alone when the game earned nothing more', () => {
+    expect(describeFinalScore(summary)).toBe('Final score: 4,000 out of 10,000.');
+    expect(describeFinalScore({ ...summary, newBadges: [], medals: [] })).toBe(
+      'Final score: 4,000 out of 10,000.',
+    );
+  });
+
+  it('has the new badges and the medals too', () => {
+    const newBadges = ['First game', 'Big game'].map((name) => ({ slug: name, name, description: '' }));
+    const medals: GameSummary['medals'] = [
+      { suburbName: 'Ponsonby', medal: 'gold' },
+      { suburbName: 'Epsom', medal: 'bronze' },
+    ];
+    expect(describeFinalScore({ ...summary, newBadges, medals })).toBe(
+      'Final score: 4,000 out of 10,000. New badge: First game. New badge: Big game. ' +
+        'Medals this game: gold in Ponsonby, bronze in Epsom.',
+    );
   });
 });

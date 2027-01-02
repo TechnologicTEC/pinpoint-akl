@@ -39,6 +39,13 @@ function renderMaps(overrides: Partial<OnlineApi> | null = {}, address = '/maps'
 const names = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
 
 describe('MapsPage', () => {
+  it('says what games on these maps leave out', () => {
+    renderMaps(null);
+    expect(
+      screen.getByText(/earn XP, but no medals, score badges or leaderboard place/),
+    ).toBeInTheDocument();
+  });
+
   it('needs the server', () => {
     renderMaps(null);
     expect(screen.getByRole('heading', { level: 1, name: 'Maps' })).toBeInTheDocument();

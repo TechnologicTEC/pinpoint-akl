@@ -10,6 +10,9 @@ import { useParty } from '../../party/context';
 const ASK_AGAIN_MS = 3_000;
 // How many calls running have to fail before the server counts as out of reach. One may be a blip.
 const LOST_AFTER = 2;
+// How many times the page of a player who has gone asks to take them out. By the last the server has
+// dropped them by itself.
+const LEAVE_TRIES = 6;
 
 export type RankedView =
   | { status: 'loading' }
@@ -33,6 +36,8 @@ export type RankedView =
 const codeOf = (error: unknown): GameErrorCode =>
   error instanceof GameError ? error.code : 'server_unavailable';
 
+let visits = 0; // to the page, in this tab
+
 /** Runs the queue for the page until `leave` is called, telling `publish` of every change. */
 function visitQueue(
   api: OnlineApi,
@@ -40,10 +45,12 @@ function visitQueue(
   publish: (view: RankedView) => void,
   openMatch: (code: string) => void,
 ) {
+  const visit = ++visits;
   let left = false; // the page has gone, or the match is being opened
   let looking = false;
   let stopping = false;
   let inQueue = false; // as far as is known: then the server is asked every few seconds
+  let mayBeQueued = true; // until the server has said that the player is not
   let standing: RankedStatus | null = null;
   let wait: { since: number; gap: number | null } | null = null;
   let failures = 0; // in a row
@@ -65,6 +72,7 @@ function visitQueue(
         if (left || mine !== latest) return;
         failures = 0;
         standing = answer;
+        mayBeQueued = answer.status === 'waiting';
         onAnswer(answer);
       },
       (error: unknown) => {
@@ -123,6 +131,19 @@ function visitQueue(
     );
   }
 
+  /** Joining was not answered, and may have been done. Asks until the server says which it was. */
+  function askWhetherJoined() {
+    request(
+      api.rankedStatus(),
+      (answer) =>
+        answer.status === 'idle' ? showIdle(answer, 'server_unavailable') : keepLooking(answer),
+      () => {
+        showLooking();
+        timer = setTimeout(askWhetherJoined, ASK_AGAIN_MS);
+      },
+    );
+  }
+
   function ask() {
     request(api.rankedStatus(), keepLooking, () => {
       showLooking();
@@ -154,12 +175,16 @@ function visitQueue(
   function join(onFailure: (code: GameErrorCode) => void) {
     wait = null;
     inQueue = false;
+    mayBeQueued = true;
     const call = api.rankedEnqueue();
     joined = call.catch(() => {});
     request(
       call,
       (answer) => (answer.status === 'idle' ? showIdle(answer) : keepLooking(answer)),
-      onFailure,
+      (code) => {
+        mayBeQueued = code === 'server_unavailable'; // and not when it has refused
+        onFailure(code);
+      },
     );
   }
 
@@ -168,7 +193,13 @@ function visitQueue(
     looking = true;
     failures = 0;
     showLooking();
-    join((code) => (standing ? showIdle(standing, code) : arrive(code)));
+    join((code) => {
+      if (code === 'server_unavailable') {
+        showLooking();
+        askWhetherJoined();
+      } else if (standing) showIdle(standing, code);
+      else arrive(code);
+    });
   }
 
   /** Asks until the server answers: until then the player may be given a match. */
@@ -207,16 +238,22 @@ function visitQueue(
   function leave() {
     const wasLooking = looking;
     end();
-    if (!wasLooking) return;
-    joined
-      .then(() => api.rankedCancel())
-      .then(
-        // A match that was made first goes on without the player, who would lose it.
-        ({ status, code }) => {
-          if (status === 'matched' && code !== null) openMatch(code);
-        },
-        () => {}, // the server gives up on the player by itself
-      );
+    if (mayBeQueued) void joined.then(() => takeOut(wasLooking, LEAVE_TRIES));
+  }
+
+  /** Takes a player who has gone from the page off the queue. */
+  async function takeOut(wasLooking: boolean, tries: number) {
+    try {
+      const { status, code } = await api.rankedCancel();
+      // A match that was made first goes on without the player, who would lose it.
+      if (wasLooking && status === 'matched' && code !== null) openMatch(code);
+    } catch {
+      if (tries === 1) return;
+      setTimeout(() => {
+        // Once they are back, that visit looks after their place.
+        if (visit === visits) void takeOut(wasLooking, tries - 1);
+      }, ASK_AGAIN_MS);
+    }
   }
 
   return { arrive, find, stop, leave };
@@ -238,7 +275,9 @@ export function useRankedQueue(): { view: RankedView; find(): void; stop(): void
   const [view, setView] = useState<RankedView>({ status: 'loading' });
   const visit = useRef<ReturnType<typeof visitQueue> | null>(null);
 
-  const openMatch = useEffectEvent((code: string) => void navigate(`/party/${code}`));
+  const openMatch = useEffectEvent((code: string) =>
+    void navigate(`/party/${code}`, { state: { found: true } }),
+  );
   const begin = useEffectEvent((entered: ReturnType<typeof visitQueue>) => {
     if (!asksToFind(state)) return entered.arrive();
     entered.find();
