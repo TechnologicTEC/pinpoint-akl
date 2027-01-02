@@ -200,3 +200,38 @@ Minor findings, points reviewers could not verify and implementer concerns, by t
 
 - Intermittent tests seen by the controller and other tasks, to diagnose and fix at the root in Task 13 (do not just retry): server-tests/matches.test.ts "solo and live reports share the ten a day: a live report is the tenth, and no other counts" failed once in four full `npm run test:server` runs on merged phase-4 (passes alone); src/app/RouteErrorPage.test.tsx "explains a failed load… takes the focus" and an unhandled "Failed to fetch dynamically imported module" from that file under load; src/data/candidatesFile.test.ts "keeps the first 2,000 points at least 60 m apart" timed out at 5 s once; one GameScreen test failed once under load (name not recorded).
 - Gate on merged phase-4: lint clean, 1,868 unit tests, build 489 kB with no warning, 512 server tests. Neither end-to-end server suite has met the Phase 4 pages yet.
+
+## Task 13: Phone layout, accessibility and polish (clean)
+
+- T13 minor: [Minor] Health bar names are now truncated on wide screens too (src/party/modes/HealthBar.tsx:36)
+- T13 minor: [Minor] Keyboard walk does not check focus visibility on controls that disappear when pressed (e2e-server/keyboard.ts:33)
+- T13 minor: [Minor] Auto-scroll can push the round heading and mode note out of sight (src/game/Roadside.tsx:260)
+- T13 not verified by the reviewer: deploy.yml and ci.yml have not run on GitHub. Watch the first run: commit.txt 404 must deploy, and a failed browser job must upload artifacts.
+- T13 not verified by the reviewer: Gate results were not re-run. After the last edits the other server e2e specs were not run; run the full test:e2e:server.
+- T13 not verified by the reviewer: Step 4: the report says only 'most' screenshots above 360 px were viewed. I spot-checked four; review the rest.
+- T13 not verified by the reviewer: Layout checks of match results run inside the 8 s results phase; confirm they are not flaky on slower CI runners.
+- T13 not verified by the reviewer: Real Google maps, Street View, Google sign-in, real phones and screen readers were unavailable; keep them on the live checklist.
+- T13 implementer concern: deploy.yml and ci.yml have not run on GitHub. is-older.sh is tested on a throwaway repository; the workflow steps are only checked as text. The first deploy will find no commit.txt on the live site and will deploy.
+- T13 implementer concern: Files beyond the brief's list: e2e-server/screenCheck.ts, e2e-server/keyboard.ts, e2e/layout.spec.ts, src/party/match/Strip.tsx, a commit.txt plugin in vite.config.ts, one README line. New dev dependency @axe-core/playwright, as briefed.
+- T13 implementer concern: On phones, health bars now cut long names and team member lists to one line and hide 'of 6,000' (still read out). Full names show in the results and standings.
+- T13 implementer concern: Load failures on ranked, explore and friends now read 'Your rating/medals/friends didn’t load.' in place of their earlier sentences, because LoadFailed gives every page the same wording.
+- T13 implementer concern: Explore's 'N of M suburbs found' now counts only playable suburbs, which reverses a Task 12 choice. Medals elsewhere still count in the medal totals and are named on the page.
+- T13 implementer concern: Intermittent tests were diagnosed and fixed at the root: GameScreen, RouteErrorPage, candidatesFile and matches.test.ts. 25 runs of the first three under CPU load then passed.
+- T13 implementer concern: Not checked: real Google maps and Street View, Google sign-in, real phones and screen readers, and a drawn or void ranked match in the browser.
+- T13 implementer concern: No client/server mismatch was found and no migration was changed. Remaining per-task minors, such as the ranked queue's two paths without a cancel, are left for the whole-project review.
+- T13 implementer concern: The CI server job's time limit went from 20 to 30 minutes, as the layout spec adds about 1.5 minutes here.
+- T13 implementer concern: fix round 1: A player far down a long list now starts with the round heading and the mode's note (who is out, duel damage) scrolled off above; one scroll up shows them.
+- T13 implementer concern: fix round 1: The full test:e2e:server suite (59 passed) ran just before a last lint-driven refactor of src/game/Roadside.tsx; afterwards only the layout, party and duel specs were re-run.
+
+## Task 14: End-to-end tests and owner guide (clean)
+
+- T14 minor: [Minor] The 'no Google button' assertion can pass before the page has acted on the settings answer (e2e-server/account.spec.ts:417)
+- T14 not verified by the reviewer: README names of Supabase pages (Usage, Database size, SQL Editor, Authentication) and Google console wording need checking against the live dashboards.
+- T14 not verified by the reviewer: Gate results, mutation check, screenshots and the take-down command run are implementer claims; I did not re-run them.
+- T14 not verified by the reviewer: Report notes set_map_bounds can give a zero-width map when all places share one longitude; outside this diff. Controller should triage it.
+- T14 implementer concern: Touched src/features/party/LobbyView.tsx and its test, outside the file list: Start is now aria-disabled while the lobby is busy, when presses are ignored. chooseSetting had nothing else to wait for.
+- T14 implementer concern: The brief names no file for the keys scenario. It is in e2e-server/explore.spec.ts, to stay within the listed files.
+- T14 implementer concern: For up to 15 s after a tab is closed, its player can still be paired (the plan's rule). The closed-tab test waits 16 s first; without that wait it fails.
+- T14 implementer concern: Found by reading, not fixed: a community map whose places share one exact longitude and span over 2 km gets zero-width bounds, so the sample map cannot place a pin on it.
+- T14 implementer concern: README names for Supabase dashboard pages and Google console wording could not be checked from here. Real Google sign-in, maps and Street View were not exercised; they are in the live checklist.
+- T14 implementer concern: I looked at new screenshots at 1,280 x 800 and 390 x 844 only. For 360 x 640 and 1,440 x 900 I relied on Task 13's look, and its layout spec passing at 360 x 640.
