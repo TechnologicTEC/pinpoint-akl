@@ -117,3 +117,86 @@ Minor findings, points reviewers could not verify and implementer concerns, by t
 - T12 implementer concern: Four small files beyond the brief's list, all in src/features/explore: mapView.ts, search.ts, MedalMark.tsx, useSuburbFile.ts.
 - T12 implementer concern: For Task 14: map shapes carry data-suburb and data-medal. A medal cell's textContent is 'GGold' (hidden letter plus word), so match by accessible name or contains.
 - T12 implementer concern: Loading and failure states were checked only in unit tests, not by screenshot. No real phone or screen reader was used. Drawing the map blocks for about 0.5 to 0.65 s at 4x CPU slowdown.
+
+## Task 1: Phase 4 client plumbing (clean)
+
+- T1 minor: [Minor] Late player-channel listeners get onStatus(true) synchronously, before subscribePlayer returns (src/online/realtime.ts:172)
+- T1 minor: [Minor] invalid_name text explains only name rules, though descriptions raise the same code (src/features/party/modeText.ts:46)
+- T1 minor: [Minor] Main bundle is within 1 kB of Vite's 500 kB warning (src/app/routes.tsx:4)
+- T1 not verified by the reviewer: Header overflow at 360, 1,023, 1,024 and 1,280 px with a 20-character nickname: only the report attests it. Check screenshots if needed.
+- T1 not verified by the reviewer: Lint, unit, build and e2e results are taken from the report; the suites were not re-run.
+- T1 not verified by the reviewer: The shared player channel was tested only against a fake. Confirm against real Realtime in Tasks 9, 10 or 14.
+- T1 not verified by the reviewer: /friends, /maps/new and /maps/:id/edit have no link yet, as the brief's header list omits them. Confirm Tasks 7 and 10 add keyboard-reachable entry points.
+- T1 implementer concern: Main script is now 499.17 kB (was 494.52) and Vite warns above 500 kB. The next track to add a page will probably break the no-warnings gate. Lazy routes in src/app/routes.tsx would fix it, but no later track owns that file.
+- T1 implementer concern: LeaveButton did exist in LobbyView.tsx, contrary to the dispatch context, with no confirm step; existing tests expect one click. I moved it as it was. The confirm step stays in LeaveParty.tsx, unchanged, which still always goes to /party.
+- T1 implementer concern: Touched one file outside the task's list: src/features/party/useLeaveParty.ts gained an optional second argument, to = '/party', which LeaveButton's to prop needs.
+- T1 implementer concern: Beyond the brief: all subscribePlayer callers share one channel, because supabase-js allows only one per topic. A caller joining while it is up gets onStatus(true) before subscribePlayer returns. Tested against a fake channel only, not real Realtime.
+- T1 implementer concern: unknown_player covers several cases (no such name, oneself, nothing waiting, not a friend), so its text is general: 'That player can’t be found.' Friends pages may want their own words.
+- T1 implementer concern: main deploys on push, so if this is released before the later tracks land, the live header will link to 'Coming soon.' pages.
+
+## Task 2: Limits, clean-up and explorer medals (clean)
+
+- T2 minor: [Minor] Deletion test assumes an order that `id = any($1)` does not guarantee (server-tests/explorer.test.ts:253)
+- T2 minor: [Minor] Community-map test cleans up only when it passes (server-tests/explorer.test.ts:290)
+- T2 not verified by the reviewer: Full database does not yet refuse match starts. The plan assigns `need_room()` to Task 4's `app.begin_match`; check Task 4 does it.
+- T2 not verified by the reviewer: Applying to a populated database and the reported 348 server tests were not re-run.
+- T2 not verified by the reviewer: Whether pg_cron schedules both jobs on the hosted project; the guarded block only raises a notice. Check `cron.job` at release.
+- T2 implementer concern: The brief's test title says "the three jobs so far", but with purge-old-lobbies there are four. The test is named and written for four.
+- T2 implementer concern: start_match does not yet refuse a full database. The plan gives need_room() in app.begin_match to Task 4, so matches still start over 420 MB until then.
+- T2 implementer concern: A guess in a live round that never resolves, because players leaving ended the match, earns no medal. This follows from recording only in resolve_round.
+
+## Task 3: Community maps on the server (clean)
+
+- T3 minor: [Minor] Open streaks, matches and swaps deal places from a map that is now a draft (supabase/migrations/20270103000300_community_maps.sql:393)
+- T3 minor: [Minor] One dead panorama on a five-place map ends the match or streak early (supabase/migrations/20270103000300_community_maps.sql:379)
+- T3 minor: [Minor] Daily limits can be reset by purging, and a recheck counts against the maker again (supabase/migrations/20270103000300_community_maps.sql:1259)
+- T3 minor: [Minor] Profile best_score still counts community-map games, so a maker can show 25,000 (supabase/migrations/20270103000200_explorer.sql:265)
+- T3 minor: [Minor] Republishing rescales games and challenges already open on the map (supabase/migrations/20270103000300_community_maps.sql:1318)
+- T3 minor: [Minor] Reported test output includes an intermittent unhandled import error (src/app/RouteErrorPage.test.tsx:1)
+- T3 minor: [Minor] New comment overclaims that a swapped-out place is never dealt (supabase/migrations/20270103000300_community_maps.sql:539)
+- T3 not verified by the reviewer: Gate results (419 server tests, 1229 unit tests, lint, build) are taken from the report; I did not re-run them.
+- T3 not verified by the reviewer: The upgrade over 20,000 existing locations and an open game is reported only; no test in the diff covers it.
+- T3 not verified by the reviewer: Confirm `purge-maps` is in `cron.job` on the hosted project at release; the scheduling block downgrades failure to a notice.
+- T3 implementer concern: Intermittent, not from this task: one of eight npm test runs failed with an unhandled 'Failed to fetch dynamically imported module' from src/app/RouteErrorPage.test.tsx, though all 1229 tests passed.
+- T3 implementer concern: Beyond the brief's list: app.start_match now also goes through app.playable_map, so a party cannot start a new match on an unpublished or deleted map. Task 4 must build on this definition.
+- T3 implementer concern: Beyond the brief's list: new nullable column app.locations.added_by, so the 1,000-places-a-day limit also counts places that were removed again.
+- T3 implementer concern: plays is counted in app.settle_match, not app.end_match, because matches settle there since Phase 3's fix wave. Only community maps are counted; official maps stay at 0.
+- T3 implementer concern: If a place on a five-place map goes stale, four remain and app.deal_locations stops dealing (the rule of five as written). The current round is replaced, but a running match or streak then ends early.
+- T3 implementer concern: The blocked-word rule joins words, as written, so innocent descriptions such as 'Finish it here' are refused with invalid_name.
+- T3 implementer concern: A profile's best_score still counts five-round games on community maps, because the rules do not mention it. A maker can show 25,000 from their own map.
+- T3 implementer concern: browse_maps pages start at 1 (the contract does not say), and anything lower returns page 1. Task 7's client must ask for page 1 first.
+- T3 implementer concern: Republishing a map with different bounds changes scale_m for games and challenges already open on it, so later rounds score on the new scale.
+
+## Task 4: Ranked duels on the server (clean)
+
+- T4 minor: [Minor] A party member who is only watching a running match cannot enqueue (supabase/migrations/20270103000400_ranked.sql:843)
+- T4 minor: [Minor] pair_ranked tries the rival's move lock instead of taking both in id order (supabase/migrations/20270103000400_ranked.sql:791)
+- T4 not verified by the reviewer: Test and build results (475 server tests, 1229 unit tests, clean lint and build) are the implementer's claim; I did not re-run them. Controller: confirm from CI or the saved output.
+- T4 not verified by the reviewer: The manual upgrade check, a party duel in progress across `supabase migration up`, is not in the diff. The new columns do have defaults or are nullable. Controller: repeat it before release.
+- T4 not verified by the reviewer: match_guess now refuses a guess with `round_over` within 1 s of a restarted round. Controller: check that the match screen then refetches and lets the player guess again.
+- T4 implementer concern: pair_ranked only tries the rival's lock_moves and gives up until the next heartbeat, instead of waiting as the brief says. Waiting deadlocks when a queued player joins the party the caller is leaving; shown by test.
+- T4 implementer concern: rate_match is called from app.settle_match, where matches are settled since Phase 3's fix wave. app.end_match and app.leave_match needed no change; leaving after the deciding round is tested for ranked and party duels.
+- T4 implementer concern: My ruling: leaving a ranked match before anyone has guessed moves both ratings, so nobody can dodge an opponent for free. It still pays no XP or first_win, following the Phase 3 no-guess rule.
+- T4 implementer concern: Edited tests outside the task's list (matches, duels, explorer, communityMaps, games): server_now is now clock time, guesses are refused for 1 s after a restart, and profiles gained rating and division.
+- T4 implementer concern: The player-topic subscription test is in server-tests/realtime.test.ts, beside its sign-in and subscribe helpers, not in ranked.test.ts.
+- T4 implementer concern: streak.test.ts failed once: today's daily pointed at locations resetPool had removed, depending on file order. It predates this task. Reproduced, and fixed in fixtures.ts.
+- T4 implementer concern: As the rules are written, a losing player can void two matches a day by reporting Street View down.
+- T4 implementer concern: app.rating_history has no clean-up and grows by two rows a match.
+
+## Task 5: Friends, invitations and the inbox on the server (clean)
+
+- T5 minor: [Minor] friend_answer treats a null p_accept as a decline (supabase/migrations/20270103000500_friends.sql:407)
+- T5 minor: [Minor] An invitation stays in the inbox after the two stop being friends (supabase/migrations/20270103000500_friends.sql:432)
+- T5 minor: [Minor] 30 s invite limit also blocks a different member of the same party (supabase/migrations/20270103000500_friends.sql:493)
+- T5 not verified by the reviewer: Migration over a populated database was not exercised (reset only). It adds empty tables and replaces functions, so check at release when applying to the hosted project.
+- T5 implementer concern: app.lobby_invites has one column beyond the brief, `ended boolean not null default false`: deleting a dismissed or ended invitation would also have lifted the 30 s limit.
+- T5 implementer concern: The 30 s invitation limit also holds per party: a second member inviting the same friend within 30 s gets rate_limited, because the primary key (lobby_id, to_id) keeps only one sender.
+- T5 implementer concern: server-tests/games.test.ts is outside the task's file list; its exact profile shape needed the four new profile fields.
+- T5 implementer concern: When a decliner asks later, they become friends at once if the sender's request still shows as waiting; if the sender took it back, it becomes a new request. The brief left this open.
+- T5 implementer concern: The three new realtime.test.ts tests pin behaviour that already existed, so they passed before the migration and have no RED.
+- T5 implementer concern: The migration was applied by database reset only, not on top of a populated database. It adds new tables and replaces functions, touching no existing rows.
+
+## Controller notes after merging every track
+
+- Intermittent tests seen by the controller and other tasks, to diagnose and fix at the root in Task 13 (do not just retry): server-tests/matches.test.ts "solo and live reports share the ten a day: a live report is the tenth, and no other counts" failed once in four full `npm run test:server` runs on merged phase-4 (passes alone); src/app/RouteErrorPage.test.tsx "explains a failed load… takes the focus" and an unhandled "Failed to fetch dynamically imported module" from that file under load; src/data/candidatesFile.test.ts "keeps the first 2,000 points at least 60 m apart" timed out at 5 s once; one GameScreen test failed once under load (name not recorded).
+- Gate on merged phase-4: lint clean, 1,868 unit tests, build 489 kB with no warning, 512 server tests. Neither end-to-end server suite has met the Phase 4 pages yet.
