@@ -34,6 +34,10 @@ type Profile = {
   is_me: boolean;
   is_admin: boolean;
   created_at: string;
+  friendship: string | null;
+  is_guest: boolean | null;
+  friends: number | null;
+  friend_requests: number | null;
 };
 
 afterAll(closePools);
@@ -133,6 +137,43 @@ test('a new user gets a profile with a generated nickname', async () => {
     ['first_win', 'First win'],
     ['first_map', 'Map maker'],
   ]);
+});
+
+test('a profile has these fields and no others, whoever asks', async () => {
+  const [me, other] = [await newUser(), await newUser()];
+  const fields = [
+    'avatar',
+    'badges',
+    'best_score',
+    'best_streak',
+    'created_at',
+    'daily_streak',
+    'division',
+    'friend_requests',
+    'friends',
+    'friendship',
+    'games_played',
+    'id',
+    'is_admin',
+    'is_guest',
+    'is_me',
+    'level',
+    'medals',
+    'nickname',
+    'rating',
+    'xp',
+  ];
+  const mine = await rpc<Profile>(me, 'get_profile');
+  expect(Object.keys(mine).sort()).toEqual(fields);
+  expect(mine).toMatchObject({ friendship: null, is_guest: true, friends: 0, friend_requests: 0 });
+  const theirs = await rpc<Profile>(me, 'get_profile', { p_id: other });
+  expect(Object.keys(theirs).sort()).toEqual(fields);
+  expect(theirs).toMatchObject({
+    friendship: 'none',
+    is_guest: null,
+    friends: null,
+    friend_requests: null,
+  });
 });
 
 test('every generated nickname is one a player could choose', async () => {

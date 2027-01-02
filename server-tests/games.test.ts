@@ -243,6 +243,10 @@ test('every answer has exactly the agreed shape', async () => {
     is_me: true,
     is_admin: false,
     created_at: expect.stringMatching(/\+00:00$/),
+    friendship: null,
+    is_guest: true,
+    friends: 0,
+    friend_requests: 0,
   });
   expect(profile.badges[0]).toEqual({
     slug: 'first_game',

@@ -116,6 +116,35 @@ export async function makeMap(
   return slug;
 }
 
+/** What `uid` is called. */
+export async function nicknameOf(uid: string): Promise<string> {
+  return (await rpc<{ nickname: string }>(uid, 'get_profile')).nickname;
+}
+
+/** Ask `other` to be a friend of `uid`, the way the friends page does. */
+export async function askFriend<T>(uid: string, other: string): Promise<T> {
+  return rpc<T>(uid, 'friend_request', { p_nickname: await nicknameOf(other) });
+}
+
+/** Make the two friends: `one` asks and `two` accepts. */
+export async function befriend(one: string, two: string): Promise<void> {
+  await askFriend(one, two);
+  await rpc(two, 'friend_answer', { p_player_id: one, p_accept: true });
+}
+
+/** Give `uid` this many new players as friends, without counting as requests. */
+export async function addFriends(uid: string, count: number): Promise<void> {
+  const { rows } = await admin.query<{ id: string }>(
+    `select test_support.create_user(gen_random_uuid()) as id from generate_series(1, $1::int)`,
+    [count],
+  );
+  await admin.query(
+    `insert into app.friendships (requester, addressee, status, answered_at)
+     select $1, id, 'accepted', now() from unnest($2::uuid[]) as id`,
+    [uid, rows.map((row) => row.id)],
+  );
+}
+
 /**
  * Empty the pool, the lobbies with their matches, all else that refers to them, the medals, the
  * ranked queue with its history and the community maps with their games, and forget how full the
