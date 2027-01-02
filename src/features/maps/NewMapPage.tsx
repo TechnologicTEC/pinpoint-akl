@@ -95,7 +95,7 @@ export function NewMapPage() {
         Give your map a name, then pick its places. Nobody else sees it until you publish it.
       </p>
       <div className="mt-8">
-        <RequireOnline>{(api) => <NewMapForm api={api} />}</RequireOnline>
+        <RequireOnline phase4>{(api) => <NewMapForm api={api} />}</RequireOnline>
       </div>
     </div>
   );

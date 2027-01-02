@@ -323,7 +323,7 @@ export function FriendsPage() {
     <div className="shell pt-8 pb-16 sm:pt-12">
       <h1>Friends</h1>
       <div className="mt-8 max-w-2xl">
-        <RequireOnline>{(api, profile) => <Lists api={api} profile={profile} />}</RequireOnline>
+        <RequireOnline phase4>{(api, profile) => <Lists api={api} profile={profile} />}</RequireOnline>
       </div>
     </div>
   );
