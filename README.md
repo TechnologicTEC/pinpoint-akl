@@ -171,7 +171,9 @@ mode, the map and the round time, and starts each match. To invite people, eithe
 - read out the six-character party code, which they type in under **Party**.
 
 Nobody has to sign up. Someone who arrives during a match watches it, and plays in the next one. A
-player who reloads the page comes back to the same round.
+player who reloads the page comes back to the same round. Closing the page is not leaving: to go for
+good, choose **Leave party**, which is there in the lobby and during a match. If the host's page has
+been closed for a minute and a half, anyone else can choose **Take over as host**.
 
 There are five modes:
 
@@ -180,13 +182,14 @@ There are five modes:
   whoever runs out loses.
 - **Team Duel** (2 to 6 players): a duel between two teams, where a team scores as well as its best
   guess.
-- **Last One Standing** (3 to 10 players): the lowest scorer goes out each round until one player is
-  left.
-- **Suburb Survival** (3 to 10 players): everyone has three lives, and a pin in the wrong suburb
-  costs one.
+- **Last One Standing** (3 to 10 players): the lowest scorer goes out each round, or the lowest two
+  while more than six are in, until one player is left.
+- **Suburb Survival** (3 to 10 players): everyone has three lives, and a pin in the wrong suburb, or
+  no pin, costs one. From round 6 the farthest pin costs a life too. The last player in wins.
 
-A round ends as soon as everyone has guessed, or when its time runs out. In the two duels, the first
-guess also leaves the others only a short time to make theirs.
+A round ends as soon as everyone has guessed, or when its time runs out. A pin that was placed but not
+confirmed by then counts as the guess. In the two duels, the first guess also leaves the others only a
+short time to make theirs. A match in which nobody guesses has no winner and earns nobody any XP.
 
 ## How publishing works
 
@@ -266,9 +269,10 @@ For party play, use two devices, such as a computer and a phone:
   clock.
 - Reload the page on one device in the middle of a round. It returns to the same round, with the
   clock still running.
-- Play a **Duel** until one of you has no health left. One device says "You won!" and the other names
-  the winner.
+- Play on to the end. After the results of the last round, both devices show the final standings.
 - Choose **Back to lobby** on the host's device. Both devices return to the lobby.
+- Change **Mode** to **Duel** and play until one of you has no health left. One device says "You won!"
+  and the other names the winner.
 
 ## Rebuild the location and suburb data
 

@@ -26,7 +26,7 @@ test('plays Last One Standing with three friends, from the invitation back to th
   page: a,
   browser,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
 
   // Each is listening before the next comes in.
   const { code, link } = await startParty(a);
@@ -83,7 +83,7 @@ test('plays Last One Standing with three friends, from the invitation back to th
     await expect(page.getByTestId('match-result-row')).toHaveCount(3);
     await expect(inResults(page, nameA)).toContainText('5,000 points');
     await expect(page.getByTestId('match-result-row').last()).toContainText(nameC);
-    await expect(page.getByText(`${nameC} is out.`)).toBeVisible();
+    await expect(page.getByTestId('match-results').getByText(`${nameC} is out.`)).toBeVisible();
     await expect(page.getByTestId('result-guess')).toHaveCount(3);
   }
   await screenshot(a, 'party-results');
@@ -98,6 +98,7 @@ test('plays Last One Standing with three friends, from the invitation back to th
   await guessInMatch(b, { lat: second.lat + 0.05, lng: second.lng });
   const waiting = b.getByRole('button', { name: 'Waiting for the others…' });
   await expect(waiting).toBeVisible();
+  await expect(b.getByRole('button', { name: /map$/ })).toBeHidden();
   const pinned = await b.getByTestId('guess-pin').getAttribute('style');
   const shownBefore = await secondsOnClock(b);
   const reloadedAt = Date.now();
@@ -111,11 +112,17 @@ test('plays Last One Standing with three friends, from the invitation back to th
   await expect(b.getByTestId('match-player').filter({ hasText: nameB })).toContainText('5,000');
   await screenshot(b, 'party-reloaded');
 
-  // The guess that leaves one player in ends the match at once.
+  // The guess that leaves one player in decides the match. The round shows its results all the same.
   await guessInMatch(a, second);
   for (const page of [a, b, c]) {
+    await expectSoon(page.getByTestId('match-results').getByText(`${nameB} is out.`)).toBeVisible();
+    await expect(page.getByText(/^Final standings in \d$/)).toBeVisible();
+    await expect(page.getByTestId('match-result-row')).toHaveCount(2);
+  }
+  await screenshot(a, 'party-last-results');
+  for (const page of [a, b, c]) {
     const places = page.getByTestId('match-final').getByRole('listitem');
-    await expectSoon(places).toHaveCount(3);
+    await expect(places).toHaveCount(3, { timeout: RESULTS_MS });
     await expect(places.nth(0)).toContainText(nameA);
     await expect(places.nth(0)).toContainText('Winner');
     await expect(places.nth(1)).toContainText(nameB);
