@@ -332,7 +332,8 @@ export function MatchScreen(props: MatchScreenProps) {
             !reviewing && 'invisible opacity-0',
           )}
         >
-          <div className="overflow-y-auto max-md:row-start-3">
+          {/* New in each phase, so that none starts where the last was scrolled to. */}
+          <div key={phaseKey} className="overflow-y-auto max-md:row-start-3">
             {match?.phase === 'results' && (
               <RoundResults
                 match={match}

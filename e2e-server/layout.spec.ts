@@ -18,6 +18,7 @@ import {
   expectRound,
   farFrom,
   guessInMatch,
+  nameInLobby,
   newGuest,
   placePin,
   playerOn,
@@ -135,6 +136,20 @@ async function fullLobby(page: Page, count: number, mode: string) {
 async function othersGuess(others: string[], state: State, apartM: number) {
   for (const [index, player] of others.entries())
     await guess(player, state, offset(answerOf(state), (index + 1) * apartM));
+}
+
+/**
+ * The player's own row is in sight as the results come up. They are up for 8 s, which is not long to
+ * go looking for it.
+ */
+async function expectOwnRow(page: Page) {
+  const mine = page.getByTestId('match-result-row').filter({ hasText: '(you)' });
+  await expect(mine).toBeInViewport({ ratio: 1 });
+  const [row, footer] = [
+    (await mine.boundingBox())!,
+    (await page.getByTestId('roadside-footer').boundingBox())!,
+  ];
+  expect(row.y + row.height, 'above the footer').toBeLessThanOrEqual(footer.y);
 }
 
 const SETS = [
@@ -261,6 +276,25 @@ for (const { title, tag, sizes } of SETS) {
       await check(page, 'match-final');
     });
 
+    test('the last of ten sees their own result, then the standings from the top', async ({
+      page,
+    }) => {
+      const { host, others, lobbyId } = await fullLobby(page, 10, 'classic');
+      await nameInLobby(page);
+      const state = await startMatch(host, lobbyId);
+      await expect(page.getByTestId('match-round')).toHaveText('Round 1 of 1');
+      await othersGuess(others, state, 900);
+      await page.setViewportSize(sizes[0]);
+      await guessInMatch(page, farFrom(answerOf(state)));
+      await expect(page.getByTestId('match-result-row')).toHaveCount(10);
+      await expect(page.getByTestId('match-result-row').last()).toContainText('(you)');
+      await expectOwnRow(page);
+      await expect(page.getByTestId('match-final')).toBeVisible({ timeout: RESULTS_MS });
+      await expect(
+        page.getByRole('region', { name: 'Final standings' }).getByRole('heading'),
+      ).toBeInViewport({ ratio: 1 });
+    });
+
     test('the party modes with more to show', async ({ page }) => {
       for (const [mode, count] of [
         ['survival', 10],
@@ -276,8 +310,10 @@ for (const { title, tag, sizes } of SETS) {
         );
         await check(page, `match-round-${mode}`);
         await guess(others[0], state, answerOf(state));
+        await page.setViewportSize(sizes[0]);
         await guessInMatch(page, farFrom(answerOf(state)));
         await expect(page.getByTestId('match-result-row')).toHaveCount(count);
+        await expectOwnRow(page);
         await check(page, `match-results-${mode}`);
       }
     });
@@ -306,19 +342,11 @@ for (const { title, tag, sizes } of SETS) {
       await guess(rival, state, farFrom(answerOf(state)));
       await expect(page.getByText(/guessed first/)).toBeVisible();
       await check(page, 'ranked-round');
+      await page.setViewportSize(sizes[0]);
       await guessInMatch(page, answerOf(state));
       await expect(page.getByTestId('match-results')).toBeVisible();
+      await expectOwnRow(page);
       await check(page, 'ranked-results');
-      if (sizes === PHONES) {
-        // Results are up for 8 s, which is not long to go looking for one's own.
-        await page.setViewportSize(PHONES[0]);
-        const mine = page.getByTestId('match-result-row').filter({ hasText: '(you)' });
-        const footer = page.getByTestId('roadside-footer');
-        await expect(async () => {
-          const [row, end] = [(await mine.boundingBox())!, (await footer.boundingBox())!];
-          expect(row.y + row.height).toBeLessThanOrEqual(end.y);
-        }).toPass({ timeout: 1_000 });
-      }
       await rpc(rival, 'leave_lobby', { p_lobby_id: id });
       await expect(page.getByTestId('ranked-change')).toBeVisible({ timeout: RESULTS_MS });
       await check(page, 'ranked-final');
