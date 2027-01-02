@@ -14,6 +14,7 @@ import {
 } from './fixtures';
 import { admin, closePools, newUser, overlap, rpc, rpcError } from './helpers';
 import {
+  afterRestart,
   answerOf,
   joinAll,
   makeLobby,
@@ -974,6 +975,7 @@ test('a dead panorama on a five-place map deals a used place again, never a repo
     expect(reported).not.toContain(next);
     reported.push(next);
   }
+  await afterRestart(state.match!.match_id);
   const done = await playLastRound(state, { [b]: answerOf(state), [c]: null });
   expect(done.match).toMatchObject({ status: 'finished', round_no: 5, winners: [b] });
 });

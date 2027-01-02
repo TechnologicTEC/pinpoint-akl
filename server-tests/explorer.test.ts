@@ -2,7 +2,16 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { LatLng } from '../src/lib/types';
 import { loadSuburbs, makeAdmin, resetPool, seedPool } from './fixtures';
 import { admin, closePools, newUser, rpc, rpcError } from './helpers';
-import { guess, joinAll, makeLobby, nextRound, offset, playRound, startMatch } from './party';
+import {
+  afterRestart,
+  guess,
+  joinAll,
+  makeLobby,
+  nextRound,
+  offset,
+  playRound,
+  startMatch,
+} from './party';
 
 type Place = LatLng & { id: string; suburb_id: string | null; suburb_name: string | null };
 type Progress = {
@@ -228,6 +237,7 @@ test('a party round records for everyone who guessed, once it resolves, and not 
   const matchId = state.match!.match_id;
   await guess(host, state, here);
   await rpc(guesser, 'match_report_bad', { p_match_id: matchId, p_round_no: 1 });
+  await afterRestart(matchId);
 
   await moveMatchRound(matchId, there);
   await guess(leaver, state, there);

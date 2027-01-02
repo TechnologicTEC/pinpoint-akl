@@ -117,18 +117,22 @@ export async function makeMap(
 }
 
 /**
- * Empty the pool, the lobbies with their matches, all else that refers to them, the medals and the
- * community maps with their games, and forget how full the database was. Suburbs stay.
+ * Empty the pool, the lobbies with their matches, all else that refers to them, the medals, the
+ * ranked queue with its history and the community maps with their games, and forget how full the
+ * database was. Suburbs stay.
  */
 export async function resetPool(): Promise<void> {
   await admin.query(
-    'truncate app.locations, app.map_locations, app.lobbies, app.explorer_progress cascade',
+    `truncate app.locations, app.map_locations, app.lobbies, app.explorer_progress,
+       app.ranked_queue, app.rating_history cascade`,
   );
   for (const table of ['games', 'challenges'])
     await admin.query(
       `delete from app.${table} where map_id in (select id from app.maps where kind = 'community')`,
     );
   await admin.query(`delete from app.maps where kind = 'community'`);
+  // Today's daily was dealt from the pool that has just gone; the next caller makes another.
+  await admin.query('update app.challenges set daily_date = null where daily_date is not null');
   await admin.query('update app.site_state set db_bytes = 0');
   await admin.query('select app.refresh_map_counts()');
 }

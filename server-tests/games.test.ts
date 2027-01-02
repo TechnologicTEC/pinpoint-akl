@@ -232,6 +232,8 @@ test('every answer has exactly the agreed shape', async () => {
     avatar: 0,
     xp: 0,
     level: 1,
+    rating: 1000,
+    division: 'silver',
     best_streak: 0,
     daily_streak: 0,
     games_played: 1,

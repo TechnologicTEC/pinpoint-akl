@@ -7,7 +7,15 @@ import {
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
 import { makeAdmin, resetPool, seedPool } from './fixtures';
 import { admin, closePools, newUser, rpc, rpcError } from './helpers';
-import { broadcasts, clearBroadcasts, joinAll, makeLobby, S90, type State } from './party';
+import {
+  broadcasts,
+  clearBroadcasts,
+  joinAll,
+  makeLobby,
+  pairUp,
+  S90,
+  type State,
+} from './party';
 
 const CHANGED_MS = 5_000; // the longest a broadcast may take to arrive
 const QUIET_MS = 1_000; // long enough that a broadcast would have arrived
@@ -230,4 +238,21 @@ test('a member can track presence on the topic', async () => {
   await expect
     .poll(() => Object.values(watching.presenceState()).flat(), { timeout: CHANGED_MS })
     .toEqual([expect.objectContaining({ player_id: member.uid })]);
+});
+
+test('a player can subscribe to their own player topic and to nobody else’s', async () => {
+  const [player, other] = [await signIn(), await signIn()];
+  const topicOf = (client: SupabaseClient, uid: string) =>
+    client.channel(`player:${uid}`, { config: { private: true } });
+
+  const received: string[] = [];
+  const own = topicOf(player.client, player.uid);
+  own.on('broadcast', { event: '*' }, (message) => received.push(message.event));
+  expect(await subscribe(own)).toBe(REALTIME_SUBSCRIBE_STATES.SUBSCRIBED);
+  expect(await subscribe(topicOf(other.client, player.uid))).toBe(
+    REALTIME_SUBSCRIBE_STATES.CHANNEL_ERROR,
+  );
+
+  await pairUp(player.uid, other.uid);
+  await expect.poll(() => received, { timeout: CHANGED_MS }).toEqual(['ranked']);
 });
