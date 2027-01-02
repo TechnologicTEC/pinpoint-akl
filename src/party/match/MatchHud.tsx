@@ -1,10 +1,12 @@
 import type { ReactNode, Ref } from 'react';
 import { Compass } from '../../game/Compass';
 import { Posts, Sign } from '../../game/Sign';
+import { ViewControls } from '../../game/ViewControls';
 import type { MatchState } from '../../lib/partyTypes';
+import type { PanoTrail } from '../../lib/types';
 import { cx } from '../../ui';
 import { LeaveParty } from './LeaveParty';
-import { isHurried, roundText } from './matchText';
+import { isHurried, leavingOf, roundText } from './matchText';
 import { useSecondsLeft } from './useSecondsLeft';
 
 const URGENT_S = 10;
@@ -53,11 +55,14 @@ type MatchHudProps = {
   offsetMs: number;
   /** Where the player is facing. */
   heading: number;
+  trail: PanoTrail;
   /** The round number, which takes the focus as a round begins. */
   roundRef: Ref<HTMLHeadingElement>;
   /** Left out when the player cannot do it. */
   onFaceNorth?: () => void;
   onReturnToStart?: () => void;
+  onStepBack?: () => void;
+  onToggleMark?: () => void;
   onLeave: () => Promise<void>;
   /** What hangs under the sign: the mode's own status and the players. */
   children: ReactNode;
@@ -65,8 +70,8 @@ type MatchHudProps = {
 
 /** The round, the clock and the view, on a sign over the road as in a solo game. */
 export function MatchHud(props: MatchHudProps) {
-  const { match, offsetMs, heading, roundRef, children } = props;
-  const { onFaceNorth, onReturnToStart, onLeave } = props;
+  const { match, offsetMs, heading, trail, roundRef, children } = props;
+  const { onFaceNorth, onReturnToStart, onStepBack, onToggleMark, onLeave } = props;
   const { deadline } = match;
 
   return (
@@ -91,21 +96,16 @@ export function MatchHud(props: MatchHudProps) {
             />
           )}
           <Compass heading={heading} onFaceNorth={onFaceNorth} />
-          {onReturnToStart && (
-            <button
-              type="button"
-              data-testid="return-to-start"
-              aria-keyshortcuts="R"
-              title="Back to start (R)"
-              onClick={onReturnToStart}
-              className="min-h-11 rounded-r-sm px-2 font-extrabold transition-colors duration-150 hover:bg-sand-50/15 active:bg-sand-50/25 sm:px-4"
-            >
-              Back to start
-            </button>
-          )}
         </Sign>
       </div>
-      <LeaveParty onLeave={onLeave} />
+      <LeaveParty onLeave={onLeave} {...leavingOf(match)}>
+        <ViewControls
+          trail={trail}
+          onReturnToStart={onReturnToStart}
+          onStepBack={onStepBack}
+          onToggleMark={onToggleMark}
+        />
+      </LeaveParty>
       {children}
     </div>
   );

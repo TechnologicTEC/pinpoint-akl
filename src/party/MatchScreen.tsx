@@ -19,6 +19,7 @@ import {
   MAPS_DOWN,
   NO_STREET,
   NO_STREET_GUESS,
+  OUT_WATCHING,
   WAITING,
   WATCHING,
 } from './match/matchText';
@@ -28,7 +29,7 @@ import { RoundResults } from './match/RoundResults';
 import { Scoreboard } from './match/Scoreboard';
 import { useRequests, type RequestKind } from './match/useRequests';
 import { modePanels } from './modes';
-import type { LobbyView, useLobby } from './useLobby';
+import { REPORT_AGAIN_MS, type LobbyView, type useLobby } from './useLobby';
 
 type MatchScreenProps = {
   state: PartyState;
@@ -45,7 +46,7 @@ type MatchScreenProps = {
   reactError: GameErrorCode | null;
   actions: Pick<
     ReturnType<typeof useLobby>['actions'],
-    'guess' | 'reportBad' | 'rematch' | 'claimHost' | 'react' | 'leave'
+    'guess' | 'reportBad' | 'reportDown' | 'rematch' | 'claimHost' | 'react' | 'leave'
   >;
   /** The lobby is showing. The panorama and the maps wait here for the next match. */
   hidden?: boolean;
@@ -90,7 +91,7 @@ function areasToShow({ mode, result }: MatchState): ResultMapProps['areas'] {
 }
 
 /** The keys of a solo game, for as long as this is mounted. */
-function GuessKeys(props: Parameters<typeof useGameKeys>[0]) {
+function GameKeys(props: Parameters<typeof useGameKeys>[0]) {
   useGameKeys(props);
   return null;
 }
@@ -112,6 +113,8 @@ export function MatchScreen(props: MatchScreenProps) {
   const guessing = phase === 'guessing' ? match : null;
   const reviewing = phase === 'results' || phase === 'over';
   const playing = guessing !== null && canGuess(guessing, me);
+  const isOut = match !== null && findPlayer(match, me)?.eliminatedRound != null;
+  const isRanked = match ? !!match.ranked : lobby.ranked === true;
 
   // The match the views were last set up for, which they keep while the lobby is showing.
   const [lastMatch, setLastMatch] = useState(match);
@@ -130,7 +133,9 @@ export function MatchScreen(props: MatchScreenProps) {
   const [mapsDown, setMapsDown] = useState(false);
   const [pin, setPin] = useState<{ key: string | null; at: LatLng } | null>(null);
   const phaseKey = match ? [match.matchId, match.roundNo, match.phase].join() : '';
-  const reported = useRef(new Set<string>());
+  // How often each dead street has been reported, and which match that Google Maps is down in.
+  const reports = useRef(new Map<string, number>());
+  const downIn = useRef<string | null>(null);
   const requests = useRequests({ busy, actionError, phase: phaseKey, street: key });
   const errorOf = (kind: RequestKind) => {
     const code = requests.errorOf(kind);
@@ -146,18 +151,38 @@ export function MatchScreen(props: MatchScreenProps) {
       const notFound = error instanceof PanoError && error.kind === 'not_found';
       setFailedKey(key);
       setMapsDown(!notFound);
-      if (key === null || !notFound || !playing || reported.current.has(key)) return;
-      reported.current.add(key);
+      if (!notFound && match && isRanked && downIn.current !== match.matchId) {
+        downIn.current = match.matchId;
+        actions.reportDown();
+      }
+      if (key === null || !notFound || !playing || reports.current.has(key)) return;
+      reports.current.set(key, 1);
       requests.ask('report', actions.reportBad);
     },
   });
+
+  // A report that the connection lost is made once more.
+  const reportLost = requests.errorOf('report') === 'server_unavailable';
+  const reportAgain = useEffectEvent((street: string) => {
+    if (reports.current.get(street) !== 1) return;
+    reports.current.set(street, 2);
+    requests.ask('report', actions.reportBad);
+  });
+  useEffect(() => {
+    if (!reportLost || key === null) return;
+    const timer = setTimeout(() => reportAgain(key), REPORT_AGAIN_MS);
+    return () => clearTimeout(timer);
+  }, [reportLost, key]);
 
   const guessed = guessing?.myGuess ?? null;
   const noStreet = key !== null && (mapsDown || failedKey === key);
   const noStreetText = mapsDown ? MAPS_DOWN : playing && !guessed ? NO_STREET_GUESS : NO_STREET;
   const looking = guessing !== null && !noStreet;
   const movement = setting?.settings.movement;
-  const returnToStart = looking && movement === 'move' ? view.returnToStart : undefined;
+  const canWalk = looking && movement === 'move';
+  const returnToStart = canWalk ? view.returnToStart : undefined;
+  const stepBack = canWalk ? view.stepBack : undefined;
+  const toggleMark = canWalk ? view.toggleMark : undefined;
   const faceNorth = looking && movement !== 'nmpz' ? view.faceNorth : undefined;
 
   const placed = guessed ?? (key !== null && pin?.key === key ? pin.at : null);
@@ -223,7 +248,8 @@ export function MatchScreen(props: MatchScreenProps) {
       {!hidden && (
         <>
           <h1 className="sr-only">
-            {MODE_NAMES[match?.mode ?? lobby.mode]}, {(match ?? lobby).map.name}
+            {isRanked ? 'Ranked duel' : MODE_NAMES[match?.mode ?? lobby.mode]},{' '}
+            {(match ?? lobby).map.name}
           </h1>
           <p role="status" data-testid="match-status" className="sr-only">
             {match &&
@@ -245,9 +271,12 @@ export function MatchScreen(props: MatchScreenProps) {
             movement={setting.settings.movement}
             resetSignal={view.resetSignal}
             northSignal={view.northSignal}
+            undoSignal={view.undoSignal}
+            markSignal={view.markSignal}
             onReady={view.onReady}
             onError={view.onError}
             onHeadingChange={view.onHeadingChange}
+            onTrailChange={view.onTrailChange}
           />
         </div>
       )}
@@ -268,16 +297,19 @@ export function MatchScreen(props: MatchScreenProps) {
           match={guessing}
           offsetMs={offsetMs}
           heading={view.heading}
+          trail={view.trail}
           roundRef={roundRef}
           onFaceNorth={faceNorth}
           onReturnToStart={returnToStart}
+          onStepBack={stepBack}
+          onToggleMark={toggleMark}
           onLeave={actions.leave}
         >
           {panel && <panel.Status match={guessing} me={me} />}
           <Scoreboard match={guessing} me={me} onlineIds={onlineIds} />
           {!playing && (
             <p className="rounded-control bg-tide-700 px-4 py-1.5 font-bold text-sand-50">
-              {WATCHING}
+              {isOut ? OUT_WATCHING : WATCHING}
             </p>
           )}
           {playError && (
@@ -370,11 +402,13 @@ export function MatchScreen(props: MatchScreenProps) {
           onSubmit={submit}
         />
       )}
-      {playing && (
-        <GuessKeys
-          mainButton={() => guessRef.current}
+      {guessing && (
+        <GameKeys
+          mainButton={() => (playing ? guessRef.current : null)}
           returnToStart={returnToStart}
           faceNorth={faceNorth}
+          stepBack={stepBack}
+          toggleMark={toggleMark}
         />
       )}
     </main>

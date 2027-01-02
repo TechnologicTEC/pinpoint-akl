@@ -1,7 +1,15 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MatchState, RoundResult } from '../../lib/partyTypes';
-import { iso, matchState, player, resultsState, roundResult, START } from '../match/testMatch';
+import {
+  iso,
+  matchState,
+  player,
+  rankedResult,
+  resultsState,
+  roundResult,
+  START,
+} from '../match/testMatch';
 import { DuelRoundNote, DuelStatus } from './DuelPanel';
 
 const SETTINGS = { movement: 'move', timeLimitS: 60, rounds: 5 } as const;
@@ -40,11 +48,24 @@ const falls = () =>
     return [style.getPropertyValue('--from'), style.getPropertyValue('--to')];
   });
 
+afterEach(() => void vi.useRealTimers());
+
 describe('DuelStatus', () => {
   it('has two health bars out of 6,000, the caller’s first', () => {
     render(<DuelStatus match={duel()} me="p2" />);
 
     expect(bars()).toEqual(['Kererū (you)4,200 of 6,000', 'Tūī6,000 of 6,000']);
+  });
+
+  it('has both ratings by the bars of a ranked duel', () => {
+    const ranked = rankedResult();
+    ranked.players[1].rating = 1_084;
+    render(<DuelStatus match={duel({ ranked })} me="p2" />);
+
+    expect(bars()).toEqual([
+      'Kererū (you)Rating 1,0844,200 of 6,000',
+      'TūīRating 1,0006,000 of 6,000',
+    ]);
   });
 
   it('keeps the match’s order for one who only watches', () => {
@@ -117,6 +138,32 @@ describe('DuelRoundNote', () => {
       ['100%', '100%'],
       ['100%', '70%'],
     ]);
+  });
+
+  it('lets no bar fall from more than full', () => {
+    const players = [player(1, { health: 6_000 }), player(2, { health: 5_500 })];
+    const match = results(duel({ players }), { toPlayer: 'p2', toTeam: null, amount: 1_800 });
+    render(<DuelRoundNote match={match} me="p1" />);
+    expect(falls()[1][0]).toBe('100%');
+  });
+
+  it('has both ratings by the bars of a ranked duel', () => {
+    render(<DuelRoundNote match={results(duel({ ranked: rankedResult() }), null)} me="p1" />);
+    expect(screen.getAllByText('Rating 1,000')).toHaveLength(2);
+  });
+
+  it('is in a region that a screen reader knows before its words come', async () => {
+    vi.useFakeTimers();
+    const match = results(duel(), { toPlayer: 'p2', toTeam: null, amount: 1_800 });
+    render(<DuelRoundNote match={match} me="p1" />);
+    const region = screen.getByRole('status');
+    const words = () => screen.getByText('Kererū takes 1,800 damage');
+    expect(region).toContainElement(words());
+    expect(words()).toHaveAttribute('aria-hidden', 'true');
+
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(screen.getByRole('status')).toBe(region);
+    expect(words()).not.toHaveAttribute('aria-hidden');
   });
 
   it('lets no bar fall for damage that took a side to none: how much it had is not known', () => {

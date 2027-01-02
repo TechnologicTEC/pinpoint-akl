@@ -1,13 +1,22 @@
 // The words of a live match.
 import { formatPoints } from '../../game/text';
-import type { MatchPlayer, MatchState, ReactionKind, RoundGuess } from '../../lib/partyTypes';
+import type {
+  MatchPlayer,
+  MatchState,
+  RankedResult,
+  ReactionKind,
+  RoundGuess,
+} from '../../lib/partyTypes';
 import { isSpared, livesText, lossText } from './lives';
 
 export const WAITING = 'Waiting for the others…';
 export const WATCHING = 'You’re watching this round.';
+export const OUT_WATCHING = 'You’re out. Watching the rest.';
 export const NO_STREET = 'Street View has nothing to show here.';
 export const NO_STREET_GUESS = `${NO_STREET} Pin your best guess.`;
 export const MAPS_DOWN = 'Google Maps couldn’t load. Check your connection, then reload the page.';
+
+const VOID = 'No result. Street View wasn’t available, so nobody’s rating changed.';
 
 export const REACTIONS: [ReactionKind, string][] = [
   ['wave', 'Wave'],
@@ -48,6 +57,28 @@ export function initialOf(nickname: string): string {
 
 export function findPlayer(match: MatchState, playerId: string): MatchPlayer | undefined {
   return match.players.find((player) => player.playerId === playerId);
+}
+
+/** A player's rating and what the match has done to it. None in a party's match. */
+export function rankingOf(
+  { ranked }: MatchState,
+  playerId: string,
+): RankedResult['players'][number] | undefined {
+  return ranked?.players.find((player) => player.playerId === playerId);
+}
+
+/** Two who end a ranked match level have both won it, as far as their places go. */
+export function isRankedDraw({ ranked, winners }: MatchState): boolean {
+  return !!ranked && winners !== null && winners.length > 1;
+}
+
+/** What leaving a match is called, what is asked first and the page it leads to. */
+export function leavingOf({ ranked, status }: MatchState) {
+  if (!ranked) return { label: 'Leave party', question: 'Leave this party?', to: '/party' };
+  // Once the match is settled, in the results of its last round, leaving changes nothing.
+  const question =
+    status === 'active' ? 'Leave? This match will count as a loss.' : 'Leave this match?';
+  return { label: 'Leave match', question, to: '/ranked' };
 }
 
 /** The player at the screen first, where a narrow strip always shows them. The others keep their order. */
@@ -106,9 +137,11 @@ function describeResults(match: MatchState, me: string): string {
 /** How the match ended. */
 export function finalHeadline(match: MatchState, me: string): string {
   const { status, players, winners, winningTeam } = match;
+  if (match.ranked?.voided) return VOID;
   if (status === 'abandoned') return 'Nobody was guessing, so the match was called off.';
   if (winningTeam !== null)
     return winners?.includes(me) ? 'Your team won!' : `Team ${winningTeam} won`;
+  if (isRankedDraw(match)) return 'It’s a draw';
   if (winners?.includes(me)) return 'You won!';
   const names = players
     .filter((player) => winners?.includes(player.playerId))

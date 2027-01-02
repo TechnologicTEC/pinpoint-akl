@@ -1,16 +1,24 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MatchHud } from './MatchHud';
-import { iso, matchState, START } from './testMatch';
+import { iso, matchState, rankedGuessing, START } from './testMatch';
 
 beforeEach(() => void vi.useFakeTimers({ now: START }));
 afterEach(() => void vi.useRealTimers());
 
 const onLeave = () => Promise.resolve();
+const NO_TRAIL = { canUndo: false, marked: false };
 const hud = (overrides = {}, offsetMs = 0) => (
-  <MatchHud match={matchState(overrides)} offsetMs={offsetMs} heading={90} roundRef={null} onLeave={onLeave}>
+  <MatchHud
+    match={matchState(overrides)}
+    offsetMs={offsetMs}
+    heading={90}
+    trail={NO_TRAIL}
+    roundRef={null}
+    onLeave={onLeave}
+  >
     <p>The scoreboard</p>
   </MatchHud>
 );
@@ -24,6 +32,40 @@ describe('MatchHud', () => {
     expect(screen.getByTestId('match-round')).toHaveTextContent(/^Round 2 of 5$/);
     expect(screen.getByTestId('compass')).toHaveAccessibleName(/^Facing east/);
     expect(screen.getByText('The scoreboard')).toBeInTheDocument();
+  });
+
+  it('has the ways back along the street that it is given', () => {
+    const ways = { onReturnToStart: vi.fn(), onStepBack: vi.fn(), onToggleMark: vi.fn() };
+    show(
+      <MatchHud
+        match={matchState()}
+        offsetMs={0}
+        heading={90}
+        trail={{ canUndo: true, marked: false }}
+        roundRef={null}
+        onLeave={onLeave}
+        {...ways}
+      >
+        <p>The scoreboard</p>
+      </MatchHud>,
+    );
+
+    for (const name of ['Back to start', 'Step back', 'Mark this spot'])
+      fireEvent.click(screen.getByRole('button', { name }));
+    for (const way of Object.values(ways)) expect(way).toHaveBeenCalledOnce();
+  });
+
+  it('has none of them where the player cannot move', () => {
+    show(hud());
+    expect(screen.queryByRole('group', { name: 'View' })).not.toBeInTheDocument();
+  });
+
+  it('asks before a ranked match is left, and says what it costs', () => {
+    show(hud(rankedGuessing()));
+    fireEvent.click(screen.getByRole('button', { name: 'Leave match' }));
+    expect(
+      screen.getByRole('group', { name: 'Leave? This match will count as a loss.' }),
+    ).toBeInTheDocument();
   });
 
   it('counts down once a second to none', async () => {

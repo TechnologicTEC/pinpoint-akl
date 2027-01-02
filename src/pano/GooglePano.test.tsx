@@ -20,12 +20,21 @@ class FakePanorama {
   static instances: FakePanorama[] = [];
   private listeners = new Map<string, Set<() => void>>();
   private pov: google.maps.StreetViewPov = { heading: 0, pitch: 0 };
-  setPano = vi.fn<(pano: string) => void>();
+  private pano = '';
+  private zoom = 1;
+  // As Google's does, it tells its listeners before it returns.
+  setPano = vi.fn((pano: string) => {
+    if (pano === this.pano) return;
+    this.pano = pano;
+    this.fire('pano_changed');
+  });
   setPosition = vi.fn();
   setPov = vi.fn((pov: google.maps.StreetViewPov) => {
     this.pov = pov;
   });
-  setZoom = vi.fn<(zoom: number) => void>();
+  setZoom = vi.fn((zoom: number) => {
+    this.zoom = zoom;
+  });
   setOptions = vi.fn<(options: google.maps.StreetViewPanoramaOptions) => void>();
 
   constructor(
@@ -39,6 +48,18 @@ class FakePanorama {
     return this.pov;
   }
 
+  getPano() {
+    return this.pano;
+  }
+
+  getZoom() {
+    return this.zoom;
+  }
+
+  private fire(name: string) {
+    this.listeners.get(name)?.forEach((listener) => listener());
+  }
+
   addListener(name: string, listener: () => void) {
     const listeners = this.listeners.get(name) ?? new Set();
     this.listeners.set(name, listeners.add(listener));
@@ -48,7 +69,13 @@ class FakePanorama {
   // What Google does when the player drags the view.
   turnTo(heading: number, pitch = 0) {
     this.pov = { heading, pitch };
-    this.listeners.get('pov_changed')?.forEach((listener) => listener());
+    this.fire('pov_changed');
+  }
+
+  // What Google does when the player walks to another panorama.
+  walkTo(pano: string) {
+    this.pano = pano;
+    this.fire('pano_changed');
   }
 }
 
@@ -482,6 +509,123 @@ describe('GooglePano', () => {
 
     expect(screen.getByTestId('pano-lock')).toBeInTheDocument();
     expect(panorama().container).toHaveAttribute('inert');
+  });
+
+  describe('the trail', () => {
+    /** Shows the street, with the signals at 0, and gives back how to change them. */
+    async function onTheStreet(overrides: Partial<PanoViewProps> = {}) {
+      const p = props({
+        heading: 120,
+        resetSignal: 0,
+        undoSignal: 0,
+        markSignal: 0,
+        onTrailChange: vi.fn(),
+        ...overrides,
+      });
+      const { rerender } = render(<GooglePano {...p} />);
+      await waitFor(() => expect(p.onReady).toHaveBeenCalledTimes(1));
+      const view = panorama();
+      view.setPano.mockClear();
+      const update = (next: Partial<PanoViewProps>) => {
+        Object.assign(p, next);
+        rerender(<GooglePano {...p} />);
+      };
+      return { p, view, update };
+    }
+
+    const lastTrail = (p: PanoViewProps) => vi.mocked(p.onTrailChange!).mock.lastCall?.[0];
+
+    it('undoSignal shows the previous panorama with its heading and pitch and does not record that as a move', async () => {
+      const { p, view, update } = await onTheStreet();
+      expect(p.onTrailChange).not.toHaveBeenCalled(); // showing the street is not a move
+      view.turnTo(30, 10);
+      view.setZoom(2);
+      view.walkTo('second');
+      view.turnTo(200);
+      view.walkTo('third');
+      expect(lastTrail(p)).toEqual({ canUndo: true, marked: false });
+
+      update({ undoSignal: 1 });
+      expect(view.setPano).toHaveBeenLastCalledWith('second');
+      expect(view.getPov()).toEqual({ heading: 200, pitch: 0 });
+      expect(lastTrail(p)).toEqual({ canUndo: true, marked: false });
+
+      update({ undoSignal: 2 });
+      expect(view.setPano).toHaveBeenLastCalledWith('resolved-pano');
+      expect(view.getPov()).toEqual({ heading: 30, pitch: 10 });
+      expect(view.getZoom()).toBe(2);
+      expect(lastTrail(p)).toEqual({ canUndo: false, marked: false });
+
+      update({ undoSignal: 3 });
+      expect(view.setPano).toHaveBeenCalledTimes(2);
+    });
+
+    it('takes back the way to the start as a move', async () => {
+      const { view, update } = await onTheStreet();
+      view.walkTo('second');
+      view.turnTo(75);
+      update({ resetSignal: 1 });
+      expect(view.getPano()).toBe('resolved-pano');
+
+      update({ undoSignal: 1 });
+      expect(view.getPano()).toBe('second');
+      expect(view.getPov()).toEqual({ heading: 75, pitch: 0 });
+    });
+
+    it('markSignal marks the spot, and then goes back to it and lifts the mark', async () => {
+      const { p, view, update } = await onTheStreet();
+      view.walkTo('second');
+      view.turnTo(75, 5);
+      update({ markSignal: 1 });
+      expect(lastTrail(p)).toEqual({ canUndo: true, marked: true });
+      expect(view.setPano).not.toHaveBeenCalled();
+      view.walkTo('third');
+
+      update({ markSignal: 2 });
+      expect(view.getPano()).toBe('second');
+      expect(view.getPov()).toEqual({ heading: 75, pitch: 5 });
+      expect(lastTrail(p)).toEqual({ canUndo: true, marked: false });
+
+      update({ undoSignal: 1 });
+      expect(view.getPano()).toBe('third');
+    });
+
+    it.each(['nomove', 'nmpz'] as const)('in %s neither signal does anything', async (movement) => {
+      const { p, view, update } = await onTheStreet({ movement });
+      view.setPov.mockClear();
+
+      update({ undoSignal: 1, markSignal: 1 });
+      update({ undoSignal: 2, markSignal: 2 });
+
+      expect(view.setPano).not.toHaveBeenCalled();
+      expect(view.setPov).not.toHaveBeenCalled();
+      expect(p.onTrailChange).not.toHaveBeenCalled();
+    });
+
+    it('starts again with a new street, whose lookup is not a move', async () => {
+      const { p, view, update } = await onTheStreet();
+      view.walkTo('second');
+      update({ markSignal: 1 });
+
+      update({ target: { panoId: 'abc' }, resetSignal: 1 });
+      expect(lastTrail(p)).toEqual({ canUndo: false, marked: false });
+      await waitFor(() => expect(p.onReady).toHaveBeenCalledTimes(2));
+      update({ undoSignal: 1 });
+
+      expect(view.getPano()).toBe('abc');
+      expect(lastTrail(p)).toEqual({ canUndo: false, marked: false });
+    });
+
+    it('starts again when a new round opens on the street already showing', async () => {
+      const { p, view, update } = await onTheStreet();
+      view.walkTo('second');
+      update({ markSignal: 1 });
+
+      update({ target: { ...seed }, resetSignal: 1 });
+
+      expect(view.getPano()).toBe('resolved-pano');
+      expect(lastTrail(p)).toEqual({ canUndo: false, marked: false });
+    });
   });
 
   it('leaves the view free in move', async () => {

@@ -5,11 +5,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { deferred } from '../../test/helpers';
 import { LeaveParty } from './LeaveParty';
 
-function show(onLeave: () => Promise<void>) {
+function show(
+  onLeave: () => Promise<void>,
+  props: Omit<Parameters<typeof LeaveParty>[0], 'onLeave'> = {},
+) {
   const router = createMemoryRouter(
     [
-      { path: '/party/:code', element: <LeaveParty onLeave={onLeave} /> },
+      { path: '/party/:code', element: <LeaveParty onLeave={onLeave} {...props} /> },
       { path: '/party', element: <h1>Start or join</h1> },
+      { path: '/ranked', element: <h1>Ranked duels</h1> },
     ],
     { initialEntries: ['/party/ABC234'] },
   );
@@ -48,5 +52,24 @@ describe('LeaveParty', () => {
 
     expect(screen.getByTestId('match-leave')).toHaveFocus();
     expect(onLeave).not.toHaveBeenCalled();
+  });
+
+  it('goes by other words and to another page when given them', async () => {
+    const onLeave = vi.fn().mockResolvedValue(undefined);
+    const user = show(onLeave, { label: 'Leave match', question: 'Sure?', to: '/ranked' });
+
+    await user.click(screen.getByRole('button', { name: 'Leave match' }));
+    expect(screen.getByRole('group', { name: 'Sure?' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Leave' }));
+
+    expect(onLeave).toHaveBeenCalledOnce();
+    expect(await screen.findByText('Ranked duels')).toBeInTheDocument();
+  });
+
+  it('has what it is given beside its button, until it asks', async () => {
+    const user = show(vi.fn(), { children: <button type="button">Step back</button> });
+    expect(screen.getByRole('button', { name: 'Step back' })).toBeInTheDocument();
+    await user.click(screen.getByTestId('match-leave'));
+    expect(screen.queryByRole('button', { name: 'Step back' })).not.toBeInTheDocument();
   });
 });

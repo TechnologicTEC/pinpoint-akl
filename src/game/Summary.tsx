@@ -5,6 +5,7 @@ import { formatDistance, formatScore } from '../lib/format';
 import { MAX_ROUND_SCORE } from '../lib/scoring';
 import type { GameSummary } from '../lib/types';
 import { Alert, Button } from '../ui';
+import { NewBadges } from './NewBadges';
 import { Roadside } from './Roadside';
 import { Sign } from './Sign';
 
@@ -22,12 +23,17 @@ function resultsPath({ challengeSlug }: GameSummary): string | null {
   return challengeSlug ? `/c/${challengeSlug}` : null;
 }
 
+function describeMedals(medals: NonNullable<GameSummary['medals']>): string {
+  return medals.map(({ suburbName, medal }) => `${medal} in ${suburbName}`).join(', ');
+}
+
 /**
  * The finished game, on a distance sign with a line for each round. It must unmount when the
  * next game opens: `useStartGame` starts one game in its lifetime.
  */
 export function Summary({ summary, browserOnly, playAgainRef }: SummaryProps) {
-  const { map, settings, rounds, totalScore, xpGained, newBadges = [] } = summary;
+  const { map, settings, rounds, totalScore, xpGained, newBadges = [], medals = [] } = summary;
+  const hasMore = browserOnly || newBadges.length > 0 || medals.length > 0;
   const { start, starting, error } = useStartGame();
   const results = resultsPath(summary);
 
@@ -71,39 +77,44 @@ export function Summary({ summary, browserOnly, playAgainRef }: SummaryProps) {
           </table>
         </Sign>
       }
+      more={
+        hasMore && (
+          <>
+            {browserOnly && (
+              <p data-testid="summary-local" className="text-ink-muted">
+                This game is saved only in this browser. It earns no XP and isn’t on the
+                leaderboards.
+              </p>
+            )}
+            <NewBadges badges={newBadges} />
+            {medals.length > 0 && (
+              <p data-testid="summary-medals">
+                {/* The margin keeps it clear of the footer when it takes the focus. */}
+                <Link to="/explore" className="inline-block scroll-mb-48 py-2.5 font-bold">
+                  Medals this game: {describeMedals(medals)}
+                </Link>
+              </p>
+            )}
+          </>
+        )
+      }
     >
-      <p data-testid="summary-total" className="leading-tight tabular-nums">
-        <span className="text-4xl font-[850] tracking-tight md:text-5xl">
-          {formatScore(totalScore)}
-        </span>{' '}
-        <span className="ml-1 text-lg text-ink-muted">
-          / {formatScore(rounds.length * MAX_ROUND_SCORE)}
-        </span>
-      </p>
-      {/* Only the server counts these. */}
-      {xpGained !== undefined && (
-        <p data-testid="summary-xp" className="mt-1 font-bold tabular-nums">
-          +{formatScore(xpGained)} XP
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <p data-testid="summary-total" className="leading-tight tabular-nums">
+          <span className="text-4xl font-[850] tracking-tight md:text-5xl">
+            {formatScore(totalScore)}
+          </span>{' '}
+          <span className="ml-1 text-lg text-ink-muted">
+            / {formatScore(rounds.length * MAX_ROUND_SCORE)}
+          </span>
         </p>
-      )}
-      {browserOnly && (
-        <p data-testid="summary-local" className="mt-1 text-ink-muted">
-          This game is saved only in this browser. It earns no XP and isn’t on the leaderboards.
-        </p>
-      )}
-      {newBadges.length > 0 && (
-        <ul aria-label="New badges" className="mt-2 flex flex-wrap gap-2">
-          {newBadges.map(({ slug, name }) => (
-            <li
-              key={slug}
-              data-testid="summary-badge"
-              className="rounded-control border border-selected px-3 py-1 text-sm font-bold"
-            >
-              New badge: {name}
-            </li>
-          ))}
-        </ul>
-      )}
+        {/* Only the server counts these. */}
+        {xpGained !== undefined && (
+          <p data-testid="summary-xp" className="text-lg font-bold tabular-nums">
+            +{formatScore(xpGained)} XP
+          </p>
+        )}
+      </div>
       {error && <Alert className="mt-3">{error}</Alert>}
       <div className="mt-4 flex items-center gap-6">
         {results ? (

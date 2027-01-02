@@ -4,6 +4,7 @@ import type {
   MatchPlayer,
   MatchState,
   PartyState,
+  RankedResult,
   RoundGuess,
   RoundResult,
 } from '../../lib/partyTypes';
@@ -134,6 +135,58 @@ export function overState(overrides: Partial<MatchState> = {}): MatchState {
     ...overrides,
   });
 }
+
+/** What makes a duel a ranked one: p1 and p2 at 1,000 each, and no change until the end. */
+export function rankedResult(
+  changes: [number, number] | null = null,
+  overrides: Partial<RankedResult> = {},
+): RankedResult {
+  const before = 1_000;
+  return {
+    voided: false,
+    players: [0, 1].map((index) => ({
+      playerId: `p${index + 1}`,
+      rating: before + (changes?.[index] ?? 0),
+      division: 'silver',
+      change: changes?.[index] ?? null,
+    })),
+    ...overrides,
+  };
+}
+
+const RANKED_DUEL: Partial<MatchState> = {
+  mode: 'duel',
+  totalRounds: null,
+  settings: { movement: 'move', timeLimitS: 60, rounds: 5 },
+  players: [player(1, { health: 6_000 }), player(2, { health: 4_200 })],
+  ranked: rankedResult(),
+};
+const DUEL_GUESSES = [guessOf(1, 4_200, 840), guessOf(2, 2_400, 2_000)];
+
+/** A ranked duel of p1 and p2 while they guess, in its results and at its end, which p1 has won. */
+export const rankedGuessing = (overrides: Partial<MatchState> = {}) =>
+  matchState({ ...RANKED_DUEL, ...overrides });
+export const rankedResults = (overrides: Partial<MatchState> = {}) =>
+  resultsState({
+    ...RANKED_DUEL,
+    result: roundResult({
+      guesses: DUEL_GUESSES,
+      damage: { toPlayer: 'p2', toTeam: null, amount: 1_800 },
+    }),
+    ...overrides,
+  });
+export const rankedOver = (overrides: Partial<MatchState> = {}) =>
+  overState({
+    ...RANKED_DUEL,
+    players: [
+      player(1, { health: 2_000, totalScore: 9_000, place: 1 }),
+      player(2, { health: 0, totalScore: 7_000, place: 2 }),
+    ],
+    winners: ['p1'],
+    xpGained: 200,
+    ranked: rankedResult([16, -16]),
+    ...overrides,
+  });
 
 /** The lobby around a match, or with none once the host has gone back to it. */
 export function partyWith(

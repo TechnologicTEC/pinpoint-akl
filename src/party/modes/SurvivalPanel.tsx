@@ -3,6 +3,7 @@ import { farthestOf, isSpared, LIVES, livesText, lossText } from '../match/lives
 import { findPlayer, mineFirst } from '../match/matchText';
 import { PlayerBadge, PlayerName } from '../match/Scoreboard';
 import type { ModeProps } from './index';
+import { LiveNote } from './LiveNote';
 import { StandingRoundNote } from './StandingPanel';
 
 /** Three marks, filled for each life left and hollow for each lost. */
@@ -77,9 +78,7 @@ export function SurvivalRoundNote({ match, me }: ModeProps) {
   return (
     <div className="mt-3">
       {result.actualSuburb && (
-        <p role="status" className="text-xl font-extrabold">
-          That was {result.actualSuburb.name}.
-        </p>
+        <LiveNote className="text-xl font-extrabold">That was {result.actualSuburb.name}.</LiveNote>
       )}
       <StandingRoundNote match={match} me={me} />
       <ul role="list" aria-label="Suburbs and lives" className="mt-2 flex flex-wrap gap-1.5">

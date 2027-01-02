@@ -12,6 +12,8 @@ type HealthBarProps = {
   /** It is the side of the player at the screen. */
   yours?: 'you' | 'yours';
   health: number;
+  /** In a ranked duel, the player's. */
+  rating?: number;
   /** What it was before the round: the bar falls from there. */
   from?: number;
   /** The players of a team. */
@@ -19,7 +21,8 @@ type HealthBarProps = {
 };
 
 /** A side's health: its name, the number and a bar. */
-export function HealthBar({ name, yours, health, from = health, members }: HealthBarProps) {
+export function HealthBar(props: HealthBarProps) {
+  const { name, yours, health, rating, from = health, members } = props;
   const number = `${formatScore(health)} of ${formatScore(FULL_HEALTH)}`;
 
   return (
@@ -31,6 +34,9 @@ export function HealthBar({ name, yours, health, from = health, members }: Healt
         {name}
         {yours && <span className="font-bold text-ink-muted"> ({yours})</span>}
       </p>
+      {rating !== undefined && (
+        <p className="font-bold text-ink-muted tabular-nums">Rating {formatScore(rating)}</p>
+      )}
       <p className="tabular-nums">{number}</p>
       <div
         role="progressbar"
