@@ -21,6 +21,7 @@ function renderParty(
   overrides: Partial<PartyApi> = {},
   online: OnlineApi | null = signedIn(),
   link?: ServerLink,
+  state?: unknown,
 ) {
   const api = {
     joinLobby: vi.fn<PartyApi['joinLobby']>(async () => partyState()),
@@ -32,7 +33,7 @@ function renderParty(
       { path: '/party', element: <h1>Start or join</h1> },
       { path: '/party/:code', element: <PartyPage /> },
     ],
-    { initialEntries: ['/party/ABC234'] },
+    { initialEntries: [{ pathname: '/party/ABC234', state }] },
   );
   render(
     <ApiProvider api={fakeApi({ listMaps: () => Promise.resolve(TEST_MAPS) })}>
@@ -73,6 +74,15 @@ describe('PartyPage', () => {
     // The same element, so that the focus it was given stays.
     expect(screen.getByRole('heading', { level: 1 })).toBe(heading);
     expect(screen.getByTestId('lobby-ready')).toBeInTheDocument();
+  });
+
+  it('says that an opponent was found when the ranked queue has opened it, not that it is a party', async () => {
+    renderParty({ joinLobby: () => new Promise(() => {}) }, undefined, undefined, { found: true });
+
+    const words = 'Opponent found. Starting your match…';
+    expect(await screen.findByText(words)).toHaveAttribute('role', 'status');
+    expect(screen.getByRole('heading', { level: 1, name: 'Ranked duel' })).toBeInTheDocument();
+    expect(screen.queryByText(/party/i)).not.toBeInTheDocument();
   });
 
   it.each([

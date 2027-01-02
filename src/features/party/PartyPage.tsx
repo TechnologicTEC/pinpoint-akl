@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import { pageTitle } from '../../lib/pageTitle';
 import type { GameErrorCode } from '../../lib/types';
 import { useOnline } from '../../online/OnlineProvider';
@@ -16,7 +16,15 @@ const MatchScreen = lazy(() =>
 );
 
 /** The page around the lobby. It is outside the site's layout, so it has a header of its own. */
-function Frame({ onBuilt, children }: { onBuilt: () => void; children: ReactNode }) {
+function Frame({
+  title = 'Party',
+  onBuilt,
+  children,
+}: {
+  title?: string;
+  onBuilt: () => void;
+  children: ReactNode;
+}) {
   useEffect(onBuilt, [onBuilt]);
   return (
     <div className="flex min-h-dvh flex-col">
@@ -29,7 +37,7 @@ function Frame({ onBuilt, children }: { onBuilt: () => void; children: ReactNode
         </Link>
       </header>
       <main className="shell flex-1 pt-8 pb-16">
-        <h1>Party</h1>
+        <h1>{title}</h1>
         <div className="mt-6">{children}</div>
       </main>
     </div>
@@ -70,10 +78,14 @@ function JoinFailure({
   );
 }
 
+/** Whether the ranked queue has opened the page, for the match it has just found. */
+const isFoundMatch = (state: unknown) => (state as { found?: unknown } | null)?.found === true;
+
 /** Joins the party and shows its lobby, or its match once there is one. */
 function Party(props: { code: string; onRetry: () => void; onFrameBuilt: () => void }) {
   const { code, onRetry, onFrameBuilt } = props;
   const { view, busy, actionError, reactError, actions } = useLobby(code);
+  const found = isFoundMatch(useLocation().state);
   // Fetched on the way into the lobby, to be there when the match starts.
   useEffect(() => {
     loadMatchScreen().catch(() => {}); // it is asked for again when it is needed
@@ -102,10 +114,10 @@ function Party(props: { code: string; onRetry: () => void; onFrameBuilt: () => v
   return (
     <>
       {!inMatch && (
-        <Frame onBuilt={onFrameBuilt}>
+        <Frame title={found ? 'Ranked duel' : undefined} onBuilt={onFrameBuilt}>
           {view.status === 'joining' && (
             <p role="status" className="text-ink-muted">
-              Joining the party…
+              {found ? 'Opponent found. Starting your match…' : 'Joining the party…'}
             </p>
           )}
           {view.status === 'failed' && <JoinFailure code={view.code} onRetry={onRetry} />}

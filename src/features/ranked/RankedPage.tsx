@@ -78,6 +78,10 @@ function Looking({ view, onStop }: LookingProps) {
       <p className="mt-4 text-ink-muted">
         Keep this tab open. The match starts by itself as soon as there is one.
       </p>
+      <p className="mt-2 text-ink-muted">
+        You can meet the same player at most five times in 24 hours. After that, somebody else has
+        to be looking too.
+      </p>
     </>
   );
 }
@@ -156,8 +160,12 @@ export function RankedPage() {
         Two players, the same Auckland streets and 60 seconds a round: win and your rating goes up,
         lose and it goes down. Leaving a match counts as a loss.
       </p>
+      <p className="mt-3 max-w-[60ch] text-ink-muted">
+        If Street View isn’t available for you in a match, the first two times in 24 hours the match
+        is called off and no rating changes. After that, it counts as a loss.
+      </p>
       <div className="mt-8">
-        <RequireOnline>
+        <RequireOnline phase4>
           {(api) => (
             <Ladder key={attempt} api={api} onRetry={() => setAttempt((count) => count + 1)} />
           )}

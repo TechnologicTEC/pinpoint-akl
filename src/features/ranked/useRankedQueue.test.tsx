@@ -37,7 +37,7 @@ async function arrive(
   };
   const unsubscribe = vi.fn();
   const subscribePlayer = vi.fn<PartyApi['subscribePlayer']>(() => unsubscribe);
-  const online = fakeOnline({ getProfile: async () => ({ nickname: 'Tūī' }) as Profile, ...api });
+  const online = fakeOnline({ getProfile: async () => ({ nickname: 'Tūī', rating: 1_016 }) as Profile, ...api });
   const party = fakeParty({ subscribePlayer });
 
   let children: ReactNode;
@@ -271,6 +271,56 @@ describe('useRankedQueue: looking', () => {
     expect(page.subscribePlayer).not.toHaveBeenCalled();
   });
 
+  it('opens the match when the answer that it was joined, and matched, is lost', async () => {
+    const page = await arrive({ rankedEnqueue: lost });
+    page.rankedStatus.mockImplementation(async () => matched());
+
+    await page.find();
+
+    expect(page.path()).toBe('/party/ABC234');
+  });
+
+  it('keeps looking, and can stop, when the answer that it was joined is lost', async () => {
+    const page = await arrive({ rankedEnqueue: lost });
+    page.rankedStatus.mockImplementation(async () => waiting(1));
+    await page.find();
+
+    expect(page.view()).toMatchObject({ status: 'looking', wait: { gap: 100 } });
+    expect(page.subscribePlayer).toHaveBeenCalledOnce();
+    await page.stop();
+    expect(page.rankedCancel).toHaveBeenCalledOnce();
+    expect(page.view().status).toBe('idle');
+  });
+
+  it.each([
+    ['from the page', undefined],
+    ['with { find: true }', { find: true }],
+  ])('asks until the server says whether it was joined, %s, and can stop meanwhile', async (_, state) => {
+    const page = await arrive(
+      { rankedEnqueue: lost, rankedStatus: state ? lost : undefined },
+      state,
+    );
+    page.rankedStatus.mockImplementation(lost);
+    if (!state) await page.find();
+
+    expect(page.view()).toMatchObject({ status: 'looking', stopping: false });
+    await advance(6_000);
+    expect(page.view()).toMatchObject({ status: 'looking', unreachable: true });
+    page.rankedStatus.mockImplementation(async () => matched());
+    await advance(3_000);
+    expect(page.path()).toBe('/party/ABC234');
+    expect(page.rankedEnqueue).toHaveBeenCalledOnce();
+  });
+
+  it('says that the server was lost once it turns out that the player was not joined', async () => {
+    const page = await arrive({ rankedEnqueue: lost });
+    await page.find();
+
+    expect(page.view()).toMatchObject({ status: 'idle', error: 'server_unavailable' });
+    await advance(10_000);
+    expect(page.rankedStatus).toHaveBeenCalledTimes(2);
+  });
+
   it('a second press joins nothing more', async () => {
     const page = await arrive();
     await page.find();
@@ -374,6 +424,53 @@ describe('useRankedQueue: leaving the page', () => {
     const page = await arrive();
     await go(page);
     expect(page.rankedCancel).not.toHaveBeenCalled();
+  });
+
+  it('asks again to be taken out when that fails, and opens a match made first', async () => {
+    const page = await arrive();
+    await page.find();
+    page.rankedCancel
+      .mockImplementationOnce(lost)
+      .mockImplementationOnce(lost)
+      .mockImplementation(async () => matched());
+    await go(page);
+    expect(page.rankedCancel).toHaveBeenCalledOnce();
+
+    await advance(6_000);
+
+    expect(page.rankedCancel).toHaveBeenCalledTimes(3);
+    expect(page.path()).toBe('/party/ABC234');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('gives up once the server has dropped the player by itself', async () => {
+    const page = await arrive();
+    await page.find();
+    page.rankedCancel.mockImplementation(lost);
+    await go(page);
+    await advance(60_000);
+    expect(page.rankedCancel).toHaveBeenCalledTimes(6);
+  });
+
+  it('does not take the player out again once they are back on the page', async () => {
+    const page = await arrive();
+    await page.find();
+    page.rankedCancel.mockImplementation(lost);
+    await go(page);
+    await act(async () => void (await page.router.navigate('/ranked')));
+    await advance(10_000);
+    expect(page.rankedCancel).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['has not said', () => new Promise<RankedStatus>(() => {})],
+    ['could not say', lost],
+  ])('leaves the queue also when the server %s whether the player is in it', async (_, answer) => {
+    const page = await arrive({ rankedStatus: answer, rankedCancel: async () => matched() });
+    await go(page);
+
+    expect(page.rankedCancel).toHaveBeenCalledOnce();
+    expect(page.path()).toBe('/play'); // they asked for no match here
   });
 
   it('opens the match that was made first: not being there would be a loss', async () => {
