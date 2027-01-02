@@ -21,13 +21,36 @@ const NAV_LINK =
   'inline-flex min-h-11 items-center rounded-sm px-1 font-bold text-ink no-underline ' +
   'decoration-selected decoration-2 underline-offset-8 hover:underline aria-[current=page]:underline';
 
-/** The friend requests waiting, which leads to them. Nothing when there are none. */
-function RequestCount() {
+/** How many friend requests wait. Null while that is not known. */
+function useRequestCount(): number | null {
   const online = useOnline();
   const { inbox } = useInbox();
   if (online.status !== 'online') return null;
-  const count = inbox?.requests ?? online.profile.friendRequests ?? 0;
-  if (count === 0) return null;
+  return inbox?.requests ?? online.profile.friendRequests ?? null;
+}
+
+/** Reads out a friend request that comes while the site is open. The count shows it to the eye. */
+function RequestNews() {
+  const count = useRequestCount();
+  const [told, setTold] = useState({ count, words: '' });
+  // Set while rendering. Not while the count is unknown: what it was before still counts.
+  if (count !== null && count !== told.count) {
+    const isNews = told.count !== null && count > told.count;
+    const others = count > 1 ? ` ${count} are waiting.` : '';
+    setTold({ count, words: isNews ? `New friend request.${others}` : '' });
+  }
+
+  return (
+    <p aria-live="polite" data-testid="request-news" className="sr-only">
+      {told.words}
+    </p>
+  );
+}
+
+/** The friend requests waiting, which leads to them. Nothing when there are none. */
+function RequestCount() {
+  const count = useRequestCount();
+  if (!count) return null;
 
   return (
     <Link
@@ -164,6 +187,7 @@ export function AppLayout() {
         </header>
         <OnlineNotice />
         <InboxNotice />
+        <RequestNews />
         <main className="flex flex-1 flex-col">
           <Outlet />
         </main>

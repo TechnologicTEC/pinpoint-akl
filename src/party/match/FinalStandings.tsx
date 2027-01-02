@@ -9,7 +9,7 @@ import type { MatchPlayer, MatchState } from '../../lib/partyTypes';
 import { Alert, Button } from '../../ui';
 import { LeaveButton } from '../LeaveButton';
 import { livesText } from './lives';
-import { finalHeadline, isRankedDraw } from './matchText';
+import { downLossText, finalHeadline, isRankedDraw } from './matchText';
 import { RankedResult } from './RankedResult';
 import { PlayerBadge } from './Scoreboard';
 
@@ -57,6 +57,7 @@ export function FinalStandings(props: FinalStandingsProps) {
   const { match, me, isHost, hostName, hostAway, claiming, returning, error, headingRef } = props;
   const { onRematch, onClaimHost, onLeave } = props;
   const { players, winners, xpGained, ranked } = match;
+  const downLoss = downLossText(match, me);
   const navigate = useNavigate();
 
   return (
@@ -105,6 +106,7 @@ export function FinalStandings(props: FinalStandingsProps) {
         <RankedResult match={match} me={me} />
         {xpGained !== null && !ranked?.voided && <p>+{formatScore(xpGained)} XP</p>}
       </div>
+      {downLoss && <p className="mb-3">{downLoss}</p>}
       {error && <Alert className="mb-3">{error}</Alert>}
       <div className="flex flex-wrap items-center gap-3">
         {ranked ? (

@@ -88,7 +88,7 @@ function announcementFor(state: PlayState, timedOut: boolean): string | null {
     case 'answered':
       return describeAnswer(state.result);
     case 'ending':
-      return describeEnding(state.result, state.streak);
+      return describeEnding(state.result, state.streak, state.summary?.newBadges);
     default:
       return null;
   }

@@ -8,6 +8,7 @@ import { Alert, Button } from '../ui';
 import { NewBadges } from './NewBadges';
 import { Roadside } from './Roadside';
 import { Sign } from './Sign';
+import { describeMedals } from './text';
 
 type SummaryProps = {
   summary: GameSummary;
@@ -23,17 +24,14 @@ function resultsPath({ challengeSlug }: GameSummary): string | null {
   return challengeSlug ? `/c/${challengeSlug}` : null;
 }
 
-function describeMedals(medals: NonNullable<GameSummary['medals']>): string {
-  return medals.map(({ suburbName, medal }) => `${medal} in ${suburbName}`).join(', ');
-}
-
 /**
  * The finished game, on a distance sign with a line for each round. It must unmount when the
  * next game opens: `useStartGame` starts one game in its lifetime.
  */
 export function Summary({ summary, browserOnly, playAgainRef }: SummaryProps) {
   const { map, settings, rounds, totalScore, xpGained, newBadges = [], medals = [] } = summary;
-  const hasMore = browserOnly || newBadges.length > 0 || medals.length > 0;
+  const isCommunity = map.kind === 'community';
+  const hasMore = browserOnly || isCommunity || newBadges.length > 0 || medals.length > 0;
   const { start, starting, error } = useStartGame();
   const results = resultsPath(summary);
 
@@ -86,12 +84,17 @@ export function Summary({ summary, browserOnly, playAgainRef }: SummaryProps) {
                 leaderboards.
               </p>
             )}
+            {isCommunity && (
+              <p data-testid="summary-community" className="text-ink-muted">
+                Games on community maps earn XP, but no medals, score badges or leaderboard place.
+              </p>
+            )}
             <NewBadges badges={newBadges} />
             {medals.length > 0 && (
               <p data-testid="summary-medals">
                 {/* The margin keeps it clear of the footer when it takes the focus. */}
                 <Link to="/explore" className="inline-block scroll-mb-48 py-2.5 font-bold">
-                  Medals this game: {describeMedals(medals)}
+                  {describeMedals(medals)}
                 </Link>
               </p>
             )}

@@ -1,5 +1,7 @@
 // The words of a live match.
+import { divisionAt, DIVISIONS } from '../../features/ranked/divisions';
 import { formatPoints } from '../../game/text';
+import { formatScore } from '../../lib/format';
 import type {
   MatchPlayer,
   MatchState,
@@ -17,6 +19,10 @@ export const NO_STREET_GUESS = `${NO_STREET} Pin your best guess.`;
 export const MAPS_DOWN = 'Google Maps couldn’t load. Check your connection, then reload the page.';
 
 const VOID = 'No result. Street View wasn’t available, so nobody’s rating changed.';
+
+export const DOWN_LOSS =
+  'Street View wasn’t available for you. The first two times in 24 hours, the match is called off. ' +
+  'After that, it counts as a loss.';
 
 export const REACTIONS: [ReactionKind, string][] = [
   ['wave', 'Wave'],
@@ -59,12 +65,32 @@ export function findPlayer(match: MatchState, playerId: string): MatchPlayer | u
   return match.players.find((player) => player.playerId === playerId);
 }
 
+type Ranking = RankedResult['players'][number];
+
 /** A player's rating and what the match has done to it. None in a party's match. */
 export function rankingOf(
   { ranked }: MatchState,
   playerId: string,
-): RankedResult['players'][number] | undefined {
+): Ranking | undefined {
   return ranked?.players.find((player) => player.playerId === playerId);
+}
+
+/** 'You’re up to Gold.' when the match has taken the player into another division. */
+export function divisionNews({ rating, division, change }: Ranking): string | null {
+  const rank = DIVISIONS.findIndex(({ slug }) => slug === division);
+  const climbed = rank - DIVISIONS.indexOf(divisionAt(rating - (change ?? 0)));
+  if (climbed === 0) return null;
+  return `You’re ${climbed > 0 ? 'up' : 'down'} to ${DIVISIONS[rank].name}.`;
+}
+
+/**
+ * Why the player has lost a ranked match that they are still looking at, though they are marked as
+ * having left it. Whoever leaves goes from the page. Only a report that Street View is down, when it
+ * voids the match no more, keeps them here.
+ */
+export function downLossText({ ranked, phase, players }: MatchState, me: string): string | null {
+  if (!ranked || ranked.voided || phase !== 'over') return null;
+  return players.some(({ playerId, left }) => playerId === me && left) ? DOWN_LOSS : null;
 }
 
 /** Two who end a ranked match level have both won it, as far as their places go. */
@@ -149,10 +175,30 @@ export function finalHeadline(match: MatchState, me: string): string {
   return names.length > 0 ? `${nameList.format(names)} won` : 'The match is over';
 }
 
+/** What a ranked match did to the player's rating, for a screen reader. Nothing when it is void. */
+function describeRating(match: MatchState, me: string): string[] {
+  const mine = rankingOf(match, me);
+  if (!mine || mine.change === null || match.ranked?.voided) return [];
+  const { rating, change } = mine;
+  const moved = `${change > 0 ? 'up' : 'down'} ${formatScore(Math.abs(change))}`;
+  const words =
+    change === 0
+      ? `Your rating stays at ${formatScore(rating)}.`
+      : `Your rating is ${formatScore(rating)}, ${moved}.`;
+  return [words, divisionNews(mine) ?? []].flat();
+}
+
+function describeEnd(match: MatchState, me: string): string {
+  const headline = finalHeadline(match, me);
+  const rest = [downLossText(match, me) ?? [], ...describeRating(match, me)].flat();
+  const stop = rest.length > 0 && !/[.!]$/.test(headline) ? '.' : '';
+  return [`Match over. ${headline}${stop}`, ...rest].join(' ');
+}
+
 /** What a screen reader is told as the match moves on. */
 export function describeMatch(match: MatchState, me: string): string {
   if (match.phase === 'results') return describeResults(match, me);
-  if (match.phase === 'over') return `Match over. ${finalHeadline(match, me)}`;
+  if (match.phase === 'over') return describeEnd(match, me);
   if (match.myGuess) return WAITING;
   const start = `Round ${match.roundNo}. ${match.settings.timeLimitS} seconds.`;
   return canGuess(match, me) ? start : `${start} ${WATCHING}`;

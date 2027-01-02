@@ -230,6 +230,14 @@ describe('FinalStandings', () => {
       expect(screen.queryByText('Winner')).not.toBeInTheDocument();
     });
 
+    it('says why a match counts as lost when Street View has failed once too often', () => {
+      const players = [player(1, { left: true, place: 2 }), player(2, { place: 1 })];
+      renderFinal(rankedOver({ winners: ['p2'], players, ranked: rankedResult([-16, 16]) }));
+      expect(screen.getByText(/^Street View wasn’t available for you\./)).toHaveTextContent(
+        'After that, it counts as a loss.',
+      );
+    });
+
     it('says that a void one has no result, and gives no XP', () => {
       const ranked = rankedResult([0, 0], { voided: true });
       renderFinal(rankedOver({ winners: null, xpGained: 0, ranked }));
