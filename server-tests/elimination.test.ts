@@ -188,7 +188,11 @@ test('the lowest scorer is eliminated each round and the last player in wins', a
   const second = await playMetres(await next(a, s), { [a]: 1000, [b]: 0, [c]: 2000 });
   expect(knockedOut(second)).toEqual([c]);
   expect(second.match!.result!.guesses.map((g) => g.player_id)).toEqual([a, b, c]);
-  const done = await playMetres(await next(a, s), { [a]: 0, [b]: 500 });
+  const last = await playMetres(await next(a, s), { [a]: 0, [b]: 500 });
+  // Who went out last is shown before who won.
+  expect(last.match).toMatchObject({ phase: 'results', status: 'finished', winners: null });
+  expect(knockedOut(last)).toEqual([b]);
+  const done = await next(a, s);
   expect(knockedOut(done)).toEqual([b]);
   expect(done.match).toMatchObject({
     status: 'finished',
@@ -211,7 +215,8 @@ test('an eliminated player cannot guess and is not awaited', async () => {
   expect(await guessError(c, second)).toBe('not_in_match');
   expect(playerOf(second, c).in_match).toBe(false);
   await guess(a, second, answerOf(second));
-  const done = await guess(b, second, offset(answerOf(second), 500));
+  await guess(b, second, offset(answerOf(second), 500));
+  const done = await next(a, s);
   expect(done.match!.result!.guesses.map((g) => g.player_id)).toEqual([a, b]);
   expect(done.match).toMatchObject({ status: 'finished', winners: [a] });
 });
@@ -312,11 +317,37 @@ test('a player who leaves after being eliminated keeps their round and place', a
   await playMetres(s, { [a]: 0, [b]: 500, [c]: 1000 });
   const second = await next(a, s);
   await leave(c, s);
-  const done = await playMetres(second, { [a]: 500, [b]: 0 });
+  await playMetres(second, { [a]: 500, [b]: 0 });
+  const done = await next(a, s);
   expect(done.match!.winners).toEqual([b]);
   expect(playerOf(done, c)).toMatchObject({ left: true, eliminated_round: 1, place: 3 });
   expect(places(done)).toEqual([2, 1, 3]);
 });
+
+test('leaving while the last results show changes no place', async () => {
+  const [a, b, c] = await newUsers(3);
+  const s = await begin('last_standing', [a, b, c]);
+  await playMetres(s, { [a]: 0, [b]: 500, [c]: 1000 });
+  await playMetres(await next(a, s), { [a]: 0, [b]: 500 });
+  await leave(a, s);
+  const done = await next(b, s);
+  expect(done.match).toMatchObject({ status: 'finished', winners: [a] });
+  expect(places(done)).toEqual([1, 2, 3]);
+  expect(done.match!.players.map((p) => p.eliminated_round)).toEqual([null, 2, 1]);
+});
+
+test.each(['last_standing', 'survival'])(
+  'a %s that everyone but one leaves before a guess has no winner',
+  async (mode) => {
+    const [a, b, c] = await newUsers(3);
+    const s = await begin(mode, [a, b, c]);
+    await leave(b, s);
+    await leave(c, s);
+    const done = await stateOf(a, s);
+    expect(done.match).toMatchObject({ status: 'abandoned', winners: [], xp_gained: 0 });
+    expect(places(done)).toEqual([null, null, null]);
+  },
+);
 
 // Suburb Survival ---------------------------------------------------------------------------------
 
@@ -393,7 +424,10 @@ test('a player at 0 lives is eliminated; the last player in wins', async () => {
 
   const fourth = await next(a, s);
   expect(await guessError(c, fourth)).toBe('not_in_match');
-  const done = await playEdge(fourth, { [a]: edge, [b]: null });
+  const last = await playEdge(fourth, { [a]: edge, [b]: null });
+  expect(last.match).toMatchObject({ phase: 'results', status: 'finished', winners: null });
+  expect(knockedOut(last)).toEqual([b]);
+  const done = await next(a, s);
   expect(done.match).toMatchObject({ status: 'finished', winners: [a], xp_gained: 200 });
   expect(lives(done)).toEqual([3, 0, 0]);
   expect(places(done)).toEqual([1, 2, 3]);
@@ -445,7 +479,8 @@ test('when a round would eliminate everyone left, the closest pin survives on on
   const [a, b, c] = await newUsers(3);
   const s = await begin('survival', [a, b, c]);
   await setLives(s, { [a]: 1, [b]: 1, [c]: 1 });
-  const done = await playEdge(s, { [a]: null, [b]: edge.wrong800, [c]: edge.wrong3000 });
+  await playEdge(s, { [a]: null, [b]: edge.wrong800, [c]: edge.wrong3000 });
+  const done = await next(a, s);
   expect(lives(done)).toEqual([0, 1, 0]);
   expect(guessOf(done, b)).toMatchObject({ correct: false, life_lost: true, eliminated: false });
   expect(knockedOut(done)).toEqual([a, c]);
@@ -459,7 +494,8 @@ test('when nobody left has a pin in such a round, the highest total survives', a
   await playEdge(s, { [a]: edge.right1000, [b]: edge, [c]: edge.right500 });
   const second = await next(a, s);
   await setLives(s, { [a]: 1, [b]: 1, [c]: 1 });
-  const done = await playEdge(second, { [a]: null, [b]: null, [c]: null });
+  await playEdge(second, { [a]: null, [b]: null, [c]: null });
+  const done = await next(a, s);
   expect(done.match).toMatchObject({ status: 'finished', winners: [b] });
   expect(places(done)).toEqual([3, 1, 2]);
 });
