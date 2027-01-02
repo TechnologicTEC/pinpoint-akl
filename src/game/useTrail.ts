@@ -83,7 +83,7 @@ function createTrail() {
       const left = { pano: here, ...view };
       const spot = mark;
       mark = spot ? null : left;
-      if (spot) moveTo(spot.pano, left);
+      if (spot && !isSameSpot(spot, left)) moveTo(spot.pano, left);
       else tell();
       return spot;
     },

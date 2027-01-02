@@ -147,11 +147,13 @@ describe('AccountCard, after a trip to Google', () => {
     expect(news).toHaveFocus();
   });
 
-  it('goes by the server when it has kept the progress although the way back failed', async () => {
-    await renderCard(fakeAccount(ended('failed')), false);
+  it.each<AccountOutcome>(['failed', 'taken'])('goes by the server when it has kept the progress although the way back said %s', async (outcome) => {
+    await renderCard(fakeAccount(ended(outcome)), false);
 
     expect(card()).toHaveTextContent(KEPT);
     expect(screen.getByRole('status')).toHaveTextContent(/open this account with Google/);
+    expect(card()).not.toHaveTextContent(/switch to it/);
+    expect(screen.queryByTestId('account-switch')).not.toBeInTheDocument();
   });
 
   it('leaves the focus alone when no trip has ended', async () => {

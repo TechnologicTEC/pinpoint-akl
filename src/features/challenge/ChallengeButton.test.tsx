@@ -85,7 +85,10 @@ describe('ChallengeButton', () => {
 
   it.each([
     ['rate_limited', 'That’s enough challenges for today. Try again tomorrow.'],
-    ['server_full', 'The game server is full right now. Try an official map.'],
+    [
+      'server_full',
+      'The game server is full right now. You can still play a solo game on an official map.',
+    ],
     ['server_unavailable', 'The challenge wasn’t made. Try again.'],
   ] as const)('says what went wrong on %s, and stays usable', async (code, message) => {
     const createChallenge = vi

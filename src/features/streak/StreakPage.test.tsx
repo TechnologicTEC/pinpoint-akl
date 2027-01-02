@@ -111,7 +111,10 @@ describe('StreakPage', () => {
     ['server_unavailable', 'The streak didn’t start. Try again.'],
     ['no_locations', 'The streak didn’t start: that map has no streets ready. Choose another map.'],
     ['rate_limited', 'That’s a lot of games for one day. Try again tomorrow.'],
-    ['server_full', 'The game server is full right now. Try an official map.'],
+    [
+      'server_full',
+      'The game server is full right now. You can still play a solo game on an official map.',
+    ],
   ] as const)('says when the game does not start: %s', async (code, message) => {
     const { user } = renderStreak({ startStreak: () => Promise.reject(new GameError(code)) });
 

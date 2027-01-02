@@ -44,6 +44,15 @@ it('a mark is returned to once and then lifted; returning is itself a step that 
   expect(said().at(-1)).toEqual({ canUndo: true, marked: true });
 });
 
+it('lifting a mark from the spot itself is no step, so that there is nothing to take back', () => {
+  const { trail, said } = startTrail();
+  trail.toggleMark(view(45));
+
+  expect(trail.toggleMark(view(45))).toEqual({ pano: 'a', ...view(45) });
+  expect(said().at(-1)).toEqual({ canUndo: false, marked: false });
+  expect(trail.stepBack()).toBeNull();
+});
+
 it('a mark outlives steps back', () => {
   const { trail } = startTrail();
   trail.walkedTo('b', view(10));
