@@ -6,7 +6,7 @@ import { formatDistance, formatScore } from '../../lib/format';
 import type { MatchState } from '../../lib/partyTypes';
 import { Alert } from '../../ui';
 import { LeaveParty } from './LeaveParty';
-import { findPlayer, ranked, roundText } from './matchText';
+import { findPlayer, leavingOf, ranked, roundText } from './matchText';
 import { PlayerBadge } from './Scoreboard';
 import { useSecondsLeft } from './useSecondsLeft';
 
@@ -91,7 +91,7 @@ export function RoundResults(props: RoundResultsProps) {
             last={status !== 'active'}
           />
         )}
-        <LeaveParty onLeave={onLeave} />
+        <LeaveParty onLeave={onLeave} {...leavingOf(match)} />
       </div>
     </Roadside>
   );

@@ -1,8 +1,8 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RoundResults } from './RoundResults';
-import { resultsState, START } from './testMatch';
+import { rankedResults, resultsState, START } from './testMatch';
 
 beforeEach(() => void vi.useFakeTimers({ now: START }));
 afterEach(() => void vi.useRealTimers());
@@ -59,6 +59,15 @@ describe('RoundResults', () => {
       expect(screen.getByText('Final standings in 8')).toBeInTheDocument();
     },
   );
+
+  it.each([
+    ['active', 'Leave? This match will count as a loss.'],
+    ['finished', 'Leave this match?'],
+  ] as const)('asks before a ranked match is left (match %s)', (status, question) => {
+    show(rankedResults({ status }));
+    fireEvent.click(screen.getByRole('button', { name: 'Leave match' }));
+    expect(screen.getByRole('group', { name: question })).toBeInTheDocument();
+  });
 
   it('says what has gone wrong', () => {
     show(resultsState(), { error: 'The game server can’t be reached. Trying again…' });
