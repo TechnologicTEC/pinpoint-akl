@@ -42,6 +42,7 @@ type Summary = Omit<Handle, 'status'> & {
   xp_gained: number;
   new_badges: { slug: string; name: string; description: string }[];
   streak: number | null;
+  medals: { suburb_name: string; medal: string }[];
 };
 type Profile = {
   xp: number;
@@ -49,6 +50,7 @@ type Profile = {
   games_played: number;
   best_score: number;
   badges: { slug: string; awarded_at: string | null }[];
+  medals: { gold: number; silver: number; bronze: number };
 };
 
 const S: Settings = { movement: 'move', time_limit_s: null, rounds: 5 };
@@ -213,6 +215,30 @@ test('every answer has exactly the agreed shape', async () => {
     xp_gained: 0,
     new_badges: [{ slug: 'first_game', name: 'First game', description: 'Finish a game.' }],
     streak: null,
+    medals: [],
+  });
+  const profile = await profileOf(u);
+  expect(profile).toEqual({
+    id: u,
+    nickname: expect.any(String),
+    avatar: 0,
+    xp: 0,
+    level: 1,
+    best_streak: 0,
+    daily_streak: 0,
+    games_played: 1,
+    best_score: 0,
+    badges: expect.any(Array),
+    medals: { gold: 0, silver: 0, bronze: 0 },
+    is_me: true,
+    is_admin: false,
+    created_at: expect.stringMatching(/\+00:00$/),
+  });
+  expect(profile.badges[0]).toEqual({
+    slug: 'first_game',
+    name: 'First game',
+    description: 'Finish a game.',
+    awarded_at: expect.stringMatching(/\+00:00$/),
   });
 });
 
