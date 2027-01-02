@@ -632,6 +632,28 @@ test.each([
   expect(Math.abs(up - right)).toBeLessThan(1);
 });
 
+// Without room around them, a map could show no more than a line, and no pin could be put beside it.
+test.each<[string, LatLng[]]>([
+  ['one meridian, 4 km long', lineOfPlaces(MIDDLE, 5, 1_000)],
+  ['one meridian, just under 2 km long', lineOfPlaces(MIDDLE, 5, 499)],
+  [
+    'one parallel, 4 km long',
+    [0, 1, 2, 3, 4].map((n) => ({ lat: MIDDLE.lat, lng: MIDDLE.lng + n * 0.011 })),
+  ],
+])('places on %s get a map at least 1,000 m wide and high', async (_, places) => {
+  const { map } = await publish(a, await makeMap(a, places, { publish: false }));
+  const { south, west, north, east } = map.bounds;
+  const lat = (south + north) / 2;
+  expect(haversineM({ lat, lng: west }, { lat, lng: east })).toBeGreaterThan(999.9);
+  expect(haversineM({ lat: south, lng: west }, { lat: north, lng: west })).toBeGreaterThan(999.9);
+  expect(map.scale_m).toBeCloseTo(Math.max(2000, boundsDiagonalM(map.bounds)), 1);
+  // The places stay in the middle.
+  const centre = { lat, lng: (west + east) / 2 };
+  const [first, last] = [places[0], places[4]];
+  const middle = { lat: (first.lat + last.lat) / 2, lng: (first.lng + last.lng) / 2 };
+  expect(haversineM(centre, middle)).toBeLessThan(1);
+});
+
 test('a published map must be unpublished to be changed, and can be published again', async () => {
   const slug = await makeMap(a);
   const before = await getMap(a, slug);
@@ -902,6 +924,7 @@ test('games there give XP and first_game, but no medal, no score badge, no best 
   );
   expect(profile).toMatchObject({
     xp: 550,
+    best_score: 0,
     best_streak: 0,
     medals: { gold: 0, silver: 0, bronze: 0 },
   });
@@ -1225,6 +1248,27 @@ test('purge_maps removes deleted maps nothing refers to, drafts without an owner
   expect(await countRows('locations', `source = 'pool'`)).toBe(pool);
   expect(await countRows('maps', `kind = 'official'`)).toBe(8);
   expect(await purgeMaps()).toBe(0);
+});
+
+test('a guest who works on a map is still here, though they have never finished a game', async () => {
+  const slug = await makeMap(a, MAP_PLACES, { publish: false });
+  const spare = { lat: MIDDLE.lat + 0.05, lng: MIDDLE.lng };
+  const steps: (() => Promise<unknown>)[] = [
+    () => rpc(a, 'create_map', { p_name: 'Another one', p_description: '' }),
+    () => addPlace(a, slug, spare),
+    () => rpc(a, 'update_map', { p_slug: slug, p_name: 'New name', p_description: '' }),
+    () => publish(a, slug),
+    () => publish(a, slug, false),
+  ];
+  for (const step of steps) {
+    await admin.query(
+      `update app.profiles set last_seen_at = now() - interval '91 days' where id = $1`,
+      [a],
+    );
+    await step();
+    await admin.query('select app.purge_idle_guests()');
+    expect(await countRows('profiles', 'id = $1', [a])).toBe(1);
+  }
 });
 
 test('a maker who is purged leaves the published map behind with author null', async () => {

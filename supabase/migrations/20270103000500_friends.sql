@@ -222,9 +222,10 @@ as $$
   cross join lateral (
     select
       count(*) as games,
-      coalesce(max(g.total_score) filter (where g.mode = 'classic' and g.rounds = 5), 0)
-        as best_score
+      coalesce(max(g.total_score) filter (
+        where g.mode = 'classic' and g.rounds = 5 and m.kind = 'official'), 0) as best_score
     from app.games g
+    join app.maps m on m.id = g.map_id
     where g.player_id = p.id and g.status = 'finished'
   ) played
   where p.id = profile_json.profile_id;
@@ -256,8 +257,8 @@ $$;
 revoke execute on function app.add_member(uuid, uuid) from public, anon;
 
 -- Take a player out of a lobby and its running match, if they are in it. The invitations they sent to
--- it end. A host passes the lobby on to the member who has been there longest; the last one out closes
--- it.
+-- it end, and the pages that show one are told. A host passes the lobby on to the member who has been
+-- there longest; the last one out closes it.
 create or replace function app.remove_member(p_lobby_id uuid, p_player uuid)
 returns void
 language plpgsql
@@ -272,6 +273,9 @@ begin
     return;
   end if;
   perform app.leave_match(p_lobby_id, p_player);
+  perform app.tell_player(i.to_id, 'inbox')
+  from app.lobby_invites i
+  where i.lobby_id = p_lobby_id and i.from_id = p_player and not i.ended;
   update app.lobby_invites set ended = true where lobby_id = p_lobby_id and from_id = p_player;
 
   select lp.player_id into v_longest

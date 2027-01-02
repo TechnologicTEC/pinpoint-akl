@@ -213,6 +213,7 @@ revoke execute on function app.resolve_round(app.matches) from public, anon;
 
 -- A profile as `viewer` may see it, or null when there is none with that id. Now with how many medals
 -- of each kind the player holds; a suburb counts once, for its best.
+-- best_score is from official maps: a maker knows every place on their own.
 create or replace function app.profile_json(profile_id uuid, viewer uuid)
 returns jsonb
 language sql
@@ -261,9 +262,10 @@ as $$
   cross join lateral (
     select
       count(*) as games,
-      coalesce(max(g.total_score) filter (where g.mode = 'classic' and g.rounds = 5), 0)
-        as best_score
+      coalesce(max(g.total_score) filter (
+        where g.mode = 'classic' and g.rounds = 5 and m.kind = 'official'), 0) as best_score
     from app.games g
+    join app.maps m on m.id = g.map_id
     where g.player_id = p.id and g.status = 'finished'
   ) played
   where p.id = profile_json.profile_id;

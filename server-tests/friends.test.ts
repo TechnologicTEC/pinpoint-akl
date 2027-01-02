@@ -488,6 +488,23 @@ test('an invitation goes after 10 minutes, when the party closes, when the sende
   expect(codes(await inboxOf(b))).toEqual([]);
 });
 
+test('the friend is told when an invitation ends because its sender left, and only then', async () => {
+  await befriend(a, b);
+  await befriend(a, c);
+  const { lobby } = await makeLobby(a);
+  const leave = (uid: string) => rpc(uid, 'leave_lobby', { p_lobby_id: lobby.id });
+  await invite(a, b);
+  await invite(a, c);
+  await dismiss(c, lobby.code);
+  const [beforeB, beforeC] = [await toldTo(b), await toldTo(c)];
+
+  await leave(a);
+
+  expect(codes(await inboxOf(b))).toEqual([]);
+  expect(await toldTo(b)).toEqual([...beforeB, 'inbox']);
+  expect(await toldTo(c)).toEqual(beforeC); // put away already
+});
+
 test('dismiss_invite removes one invitation and returns the rest', async () => {
   await befriend(a, b);
   await befriend(c, b);

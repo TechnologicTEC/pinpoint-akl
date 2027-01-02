@@ -614,6 +614,20 @@ test('deleting an account during a ranked match gives the other player the win',
   expect((await historyOf(s)).map((h) => [h.player_id, h.result])).toEqual([[b, 'win']]);
 });
 
+test('both players of a live match can be deleted in one statement, whoever goes first', async () => {
+  for (const guesser of [a, b]) {
+    const [one, two] = guesser === a ? [a, b] : [c, await newUser()];
+    const s = await pairUp(one, two);
+    await guess(guesser === a ? one : two, s, answerOf(s));
+    await admin.query('delete from auth.users where id = any ($1)', [[one, two]]);
+    const { rows } = await admin.query('select id from app.profiles where id = any ($1)', [
+      [one, two],
+    ]);
+    expect(rows).toEqual([]);
+    expect(await historyOf(s)).toEqual([]);
+  }
+});
+
 test('a player who stops guessing loses on health while the other plays on', async () => {
   const s = await pairUp(a, b);
   const done = await winMatch(s, b, a);
