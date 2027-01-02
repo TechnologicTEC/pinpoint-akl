@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import { InboxNotice } from '../online/InboxNotice';
+import { InboxProvider, useInbox } from '../online/InboxProvider';
 import { OnlineNotice } from '../online/OnlineNotice';
 import { useOnline } from '../online/OnlineProvider';
 import { Button, cx, Wordmark } from '../ui';
@@ -18,6 +20,41 @@ const PAGES = [
 const NAV_LINK =
   'inline-flex min-h-11 items-center rounded-sm px-1 font-bold text-ink no-underline ' +
   'decoration-selected decoration-2 underline-offset-8 hover:underline aria-[current=page]:underline';
+
+/** The friend requests waiting, which leads to them. Nothing when there are none. */
+function RequestCount() {
+  const online = useOnline();
+  const { inbox } = useInbox();
+  if (online.status !== 'online') return null;
+  const count = inbox?.requests ?? online.profile.friendRequests ?? 0;
+  if (count === 0) return null;
+
+  return (
+    <Link
+      to="/friends"
+      className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-sm text-ink no-underline"
+    >
+      <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="size-5">
+        <circle cx="10" cy="6.5" r="3.5" stroke="currentColor" strokeWidth="1.8" />
+        <path
+          d="M3.5 17c.6-3.6 3.2-5.4 6.5-5.4s5.9 1.8 6.5 5.4"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+      </svg>
+      <span
+        aria-hidden="true"
+        className="min-w-6 rounded-full bg-accent px-1.5 text-center text-sm font-bold text-on-accent"
+      >
+        {count}
+      </span>
+      <span className="sr-only">
+        {count} friend {count === 1 ? 'request' : 'requests'}
+      </span>
+    </Link>
+  );
+}
 
 /** The links across the header or, below 1,024 px, in a menu that drops from it. */
 function MainNav() {
@@ -45,7 +82,7 @@ function MainNav() {
   }, [open]);
 
   return (
-    <nav ref={navRef} aria-label="Main">
+    <nav ref={navRef} aria-label="Main" className="flex items-center gap-2">
       <Button
         ref={buttonRef}
         variant="secondary"
@@ -90,38 +127,52 @@ function MainNav() {
           </li>
         )}
       </ul>
+      {/* Beside the nickname, and beside the menu button where the links are in the menu. */}
+      <RequestCount />
     </nav>
   );
 }
 
 /** The chrome around every page except the game screen and a party's pages, which are full-bleed. */
 export function AppLayout() {
+  const online = useOnline();
+  // A server from before Phase 4 says nothing of friends.
+  const hasFriendsPage = online.status === 'online' && typeof online.profile.friends === 'number';
+
   return (
-    <div className="flex min-h-dvh flex-col">
-      <header className="shell relative flex h-16 shrink-0 items-center justify-between gap-4">
-        <Link
-          to="/"
-          className="inline-flex min-h-11 items-center rounded-sm text-xl whitespace-nowrap text-ink no-underline"
-        >
-          <Wordmark />
-        </Link>
-        <MainNav />
-      </header>
-      <OnlineNotice />
-      <main className="flex flex-1 flex-col">
-        <Outlet />
-      </main>
-      <footer className="shrink-0 border-t border-line">
-        <div className="shell flex justify-end py-1 text-sm">
+    <InboxProvider>
+      <div className="flex min-h-dvh flex-col">
+        <header className="shell relative flex h-16 shrink-0 items-center justify-between gap-4">
           <Link
-            to="/about"
-            data-testid="about-link"
-            className="inline-flex min-h-11 items-center rounded-sm px-1"
+            to="/"
+            className="inline-flex min-h-11 items-center rounded-sm text-xl whitespace-nowrap text-ink no-underline"
           >
-            About and credits
+            <Wordmark />
           </Link>
-        </div>
-      </footer>
-    </div>
+          <MainNav />
+        </header>
+        <OnlineNotice />
+        <InboxNotice />
+        <main className="flex flex-1 flex-col">
+          <Outlet />
+        </main>
+        <footer className="shrink-0 border-t border-line">
+          <div className="shell flex justify-end gap-5 py-1 text-sm">
+            {hasFriendsPage && (
+              <Link to="/friends" className="inline-flex min-h-11 items-center rounded-sm px-1">
+                Friends
+              </Link>
+            )}
+            <Link
+              to="/about"
+              data-testid="about-link"
+              className="inline-flex min-h-11 items-center rounded-sm px-1"
+            >
+              About and credits
+            </Link>
+          </div>
+        </footer>
+      </div>
+    </InboxProvider>
   );
 }

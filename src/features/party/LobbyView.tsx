@@ -4,6 +4,7 @@ import type { GameErrorCode } from '../../lib/types';
 import { LeaveButton } from '../../party/LeaveButton';
 import type { useLobby } from '../../party/useLobby';
 import { Alert, Button, Card, CopyLinkField } from '../../ui';
+import { InviteFriends } from './InviteFriends';
 import { LobbySettings } from './LobbySettings';
 import { actionErrorText, NO_LIVE_UPDATES, SERVER_LOST, startBlocker } from './modeText';
 import { PlayerList } from './PlayerList';
@@ -96,6 +97,15 @@ export function LobbyView({
   else if (channelFailed) trouble = NO_LIVE_UPDATES;
   const hostName = host?.nickname ?? 'the host';
 
+  // Start is busy from its press until the server has answered. Other work leaves it be.
+  const [starting, setStarting] = useState(false);
+  if (starting && !busy) setStarting(false);
+  const start = () => {
+    // While something else is under way the press is ignored, and should not look taken.
+    if (!busy) setStarting(true);
+    actions.start();
+  };
+
   return (
     <>
       <p role="status" className="mb-4 font-bold empty:mb-0">
@@ -130,6 +140,8 @@ export function LobbyView({
               {notReadyNote(unready, isHost && blocker === null)}
             </p>
           </Card>
+
+          <InviteFriends ranked={lobby.ranked} members={members} />
         </div>
 
         <Card as="section">
@@ -141,9 +153,11 @@ export function LobbyView({
                 size="lg"
                 data-testid="lobby-start"
                 className="mt-6 w-full"
-                disabled={blocker !== null}
+                busy={starting}
+                // A disabled button loses the focus, so not while it is busy.
+                disabled={!starting && blocker !== null}
                 aria-describedby={blocker ? blockerId : undefined}
-                onClick={actions.start}
+                onClick={start}
               >
                 Start
               </Button>

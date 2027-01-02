@@ -68,6 +68,22 @@ describe('AboutPage', () => {
     expect(page).not.toHaveTextContent(/stored only in this browser/);
   });
 
+  it('with a server, says what it keeps of a Google account, and what for', () => {
+    renderAt('#/about', fakeOnline({ getProfile: () => new Promise(() => {}) }));
+
+    const page = screen.getByTestId('about-page');
+    expect(page).toHaveTextContent(/keep your progress with Google/);
+    expect(page).toHaveTextContent(
+      /also keeps the name, email address and picture address that Google gives it/,
+    );
+    expect(page).toHaveTextContent(/used only to sign you in, and other players never see them/);
+  });
+
+  it('without a server, says nothing of signing in', () => {
+    renderAt('#/about');
+    expect(screen.getByTestId('about-page')).not.toHaveTextContent(/progress with Google/);
+  });
+
   it.each([
     'Contains data sourced from the LINZ Data Service licensed for reuse under CC BY 4.0 (simplified)',
     'Road data © OpenStreetMap contributors, via Overture Maps Foundation, ODbL',

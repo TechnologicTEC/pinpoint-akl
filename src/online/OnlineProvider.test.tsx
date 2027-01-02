@@ -172,4 +172,32 @@ describe('OnlineProvider', () => {
 
     expect(nickname(result.current)).toBe('Weka');
   });
+
+  it('a new guest in place of a rejected session refreshes the profile, until it is unmounted', async () => {
+    const getProfile = vi
+      .fn<OnlineApi['getProfile']>()
+      .mockResolvedValueOnce(tui)
+      .mockResolvedValue(weka);
+    const listeners = new Set<() => void>();
+    const watchNewPlayer = (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    };
+    const api = fakeOnline({ getProfile });
+    const { result, unmount } = renderHook(useOnline, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <OnlineProvider api={api} watchNewPlayer={watchNewPlayer}>
+          {children}
+        </OnlineProvider>
+      ),
+    });
+    await waitFor(() => expect(nickname(result.current)).toBe('Tūī'));
+
+    await act(async () => listeners.forEach((tell) => tell()));
+
+    expect(nickname(result.current)).toBe('Weka');
+    expect(getProfile).toHaveBeenCalledTimes(2);
+    unmount();
+    expect(listeners.size).toBe(0);
+  });
 });
