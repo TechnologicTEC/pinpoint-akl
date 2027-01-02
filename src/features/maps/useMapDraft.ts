@@ -179,9 +179,12 @@ export function useMapDraft(api: OnlineApi, slug: string, makeVerifier = createV
     description: tidyText(text.description),
   });
 
+  /** What has been typed since it was sent stays in the fields. */
   async function sendText() {
     const { name, description } = tidied();
-    take(await api.updateMap(slug, name, description));
+    const now = await api.updateMap(slug, name, description);
+    setMap(now);
+    setText((typed) => (typed === text ? textOf(now) : typed));
   }
 
   /** Whether the fields can be sent. If not, says so under the one that is wrong. */

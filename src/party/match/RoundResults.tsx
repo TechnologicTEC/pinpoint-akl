@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import { useRef, type ReactNode, type Ref } from 'react';
 import { Roadside } from '../../game/Roadside';
 import { Sign } from '../../game/Sign';
 import { formatPoints } from '../../game/text';
@@ -34,15 +34,20 @@ type RoundResultsProps = {
   onLeave: () => Promise<void>;
 };
 
-/** How everyone did in the round, best first. The map beside it shows the same. */
+/**
+ * How everyone did in the round, best first. The map beside it shows the same. It is up for 8 s, so
+ * it starts with the player's own row in sight, wherever in the list that is.
+ */
 export function RoundResults(props: RoundResultsProps) {
   const { match, me, offsetMs, headingRef, note, error, onLeave } = props;
   const { result, phaseEndsAt, status } = match;
+  const mineRef = useRef<HTMLLIElement>(null);
 
   return (
     <Roadside
       data-testid="match-results"
       aria-label="Round results"
+      startAt={mineRef}
       heading={
         <>
           <h2 ref={headingRef} tabIndex={-1} className="text-xl shadow-none outline-none md:text-2xl">
@@ -59,12 +64,13 @@ export function RoundResults(props: RoundResultsProps) {
               return (
                 <li
                   key={playerId}
+                  ref={playerId === me ? mineRef : undefined}
                   data-testid="match-result-row"
                   className="flex items-center gap-3 py-2 leading-tight tabular-nums"
                 >
                   <PlayerBadge match={match} playerId={playerId} />
                   <div className="min-w-0 flex-1">
-                    <p className="text-lg font-extrabold break-words">
+                    <p className="text-lg leading-tight font-extrabold break-words">
                       {player?.nickname} {playerId === me && <span className="font-bold">(you)</span>}
                     </p>
                     <p>Total {formatScore(player?.totalScore ?? 0)}</p>

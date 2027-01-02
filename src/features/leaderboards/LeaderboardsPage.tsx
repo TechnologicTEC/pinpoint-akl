@@ -1,19 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { formatScore } from '../../lib/format';
+import { formatScore, MOVEMENT_LABELS } from '../../lib/format';
 import type { Leaderboard, LeaderboardEntry, OnlineApi, Period } from '../../lib/onlineTypes';
 import type { Movement } from '../../lib/types';
 import { RequireOnline } from '../../online/RequireOnline';
-import { Alert, Button, cx, SegmentedControl, Select, type SegmentedOption } from '../../ui';
+import { cx, LoadFailed, SegmentedControl, Select, type SegmentedOption } from '../../ui';
 import { useMaps } from '../play/useMaps';
 import { DEFAULT_MAP_SLUG } from '../play/useStartGame';
 
-// The first of each is the default. The movement labels are the play picker's.
-const MOVEMENT_OPTIONS: SegmentedOption<Movement>[] = [
-  { value: 'move', label: 'Moving' },
-  { value: 'nomove', label: 'No moving' },
-  { value: 'nmpz', label: 'Fixed view' },
-];
+// The first of each is the default.
+const MOVEMENT_OPTIONS: SegmentedOption<Movement>[] = (
+  Object.keys(MOVEMENT_LABELS) as Movement[]
+).map((value) => ({ value, label: MOVEMENT_LABELS[value] }));
 
 const PERIOD_OPTIONS: SegmentedOption<Period>[] = [
   { value: 'all', label: 'All time' },
@@ -121,12 +119,7 @@ function Board({
 
   if (!outcome.board) {
     return (
-      <Alert className="max-w-xl">
-        <p>The scores didn’t load.</p>
-        <Button variant="secondary" className="mt-3" onClick={() => setAttempt(attempt + 1)}>
-          Try again
-        </Button>
-      </Alert>
+      <LoadFailed what="The scores" onRetry={() => setAttempt(attempt + 1)} />
     );
   }
 
@@ -167,12 +160,7 @@ function Leaderboards({ api }: { api: OnlineApi }) {
 
   if (failed) {
     return (
-      <Alert className="max-w-xl">
-        <p>The maps didn’t load.</p>
-        <Button variant="secondary" className="mt-3" onClick={retry}>
-          Try again
-        </Button>
-      </Alert>
+      <LoadFailed what="The maps" onRetry={retry} />
     );
   }
 

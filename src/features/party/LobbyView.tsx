@@ -156,6 +156,8 @@ export function LobbyView({
                 busy={starting}
                 // A disabled button loses the focus, so not while it is busy.
                 disabled={!starting && blocker !== null}
+                // While anything is under way, a press is ignored.
+                aria-disabled={busy || undefined}
                 aria-describedby={blocker ? blockerId : undefined}
                 onClick={start}
               >

@@ -1,4 +1,11 @@
-import { useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { cx } from '../ui';
 import { Posts } from './Sign';
 
@@ -7,7 +14,19 @@ type RoadsideProps = Omit<HTMLAttributes<HTMLElement>, 'className'> & {
   sign: ReactNode;
   /** What else there is to say, below the sign. It scrolls with it. */
   more?: ReactNode;
+  /** What in the sign has to be in sight from the start, even where the panel is too short for it. */
+  startAt?: RefObject<HTMLElement | null>;
 };
+
+const FADE_PX = 32; // as high as the fade above the footer
+
+/** Scrolls as little as brings `target` out from behind the footer and its fade. */
+function scrollClearOf(footer: HTMLElement, target: HTMLElement) {
+  const clear = footer.getBoundingClientRect().top - FADE_PX;
+  if (target.getBoundingClientRect().bottom <= clear) return;
+  target.style.scrollMarginBottom = `${footer.offsetHeight + FADE_PX}px`;
+  target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+}
 
 /** Whether part of what scrolls is out of sight under the footer. */
 function useMoreBelow() {
@@ -45,8 +64,13 @@ function useMoreBelow() {
  * the waterline, in `children`, are the score and what to do next. They stay in view when the
  * panel is too short for everything, and the sign scrolls, with whatever is in `more`.
  */
-export function Roadside({ heading, sign, more, children, ...rest }: RoadsideProps) {
+export function Roadside({ heading, sign, more, startAt, children, ...rest }: RoadsideProps) {
   const { contentRef, footerRef, moreBelow } = useMoreBelow();
+
+  // Once only, as from then on the player scrolls.
+  useLayoutEffect(() => {
+    if (startAt?.current) scrollClearOf(footerRef.current!, startAt.current);
+  }, [startAt, footerRef]);
 
   return (
     <section {...rest} className="flex min-h-full flex-col">

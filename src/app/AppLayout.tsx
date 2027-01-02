@@ -82,7 +82,18 @@ function MainNav() {
   }, [open]);
 
   return (
-    <nav ref={navRef} aria-label="Main" className="flex items-center gap-2">
+    <nav
+      ref={navRef}
+      aria-label="Main"
+      className="flex items-center gap-2"
+      // The open menu covers the page that the focus goes on to. With nowhere that the focus goes, the
+      // press may be on a link here: not every browser gives one the focus.
+      onBlur={({ relatedTarget, currentTarget }) => {
+        if (open && relatedTarget && !currentTarget.contains(relatedTarget)) {
+          setMenu((now) => ({ ...now, open: false }));
+        }
+      }}
+    >
       <Button
         ref={buttonRef}
         variant="secondary"

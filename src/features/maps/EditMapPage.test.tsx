@@ -261,6 +261,18 @@ describe('EditMapPage, settings', () => {
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
   });
 
+  it('keeps what is typed while the last words are being saved', async () => {
+    const answer = deferred<CommunityMap>();
+    const { user } = await open({}, { updateMap: () => answer.promise });
+    await user.type(screen.getByLabelText('Name'), ' 2');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.type(screen.getByLabelText('Name'), '3');
+    await act(async () => answer.resolve(draftMap({ name: 'Volcano loop 2' })));
+
+    expect(screen.getByText('Saved.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('Volcano loop 23');
+  });
+
   it('explains a refused description under it', async () => {
     const { user } = await open(
       {},
@@ -320,6 +332,18 @@ describe('EditMapPage, settings', () => {
 
     await screen.findByText(/Published/);
     expect(calls).toEqual(['save Volcano loop 2', 'publish']);
+  });
+
+  it('keeps the focus on the page when a map taken off the list is too small to publish', async () => {
+    const { user } = await open(
+      { map: communityMap({ isMine: true }), places: mapPlaces(4) },
+      { publishMap: async () => ({ map: draftMap(), newBadges: [] }) },
+    );
+
+    await user.click(screen.getByTestId('map-unpublish'));
+
+    expect(await screen.findByTestId('map-publish')).toBeDisabled();
+    expect(screen.getByRole('heading', { name: 'Settings' })).toHaveFocus();
   });
 
   it('shows a published map read-only until it is taken off the list', async () => {

@@ -30,16 +30,22 @@ describe('public/data/candidates.json', () => {
   });
 
   it('keeps the first 2,000 points at least 60 m apart', () => {
-    const first = points.slice(0, 2000);
+    // From south to north, each has to be measured only against the few on about its own latitude.
+    const first = points
+      .slice(0, 2000)
+      .map((point, index) => ({ ...point, number: index + 1 }))
+      .sort((a, b) => a.lat - b.lat);
     const tooClose: string[] = [];
-    for (let i = 0; i < first.length; i += 1) {
-      for (let j = i + 1; j < first.length; j += 1) {
-        const distanceM = haversineM(first[i], first[j]);
+    first.forEach((point, index) => {
+      for (let i = index + 1; i < first.length; i += 1) {
+        const other = first[i];
+        if (other.lat - point.lat > 0.001) break; // 111 m
+        const distanceM = haversineM(point, other);
         if (distanceM < 60) {
-          tooClose.push(`${i + 1} and ${j + 1}: ${distanceM.toFixed(1)} m`);
+          tooClose.push(`${point.number} and ${other.number}: ${distanceM.toFixed(1)} m`);
         }
       }
-    }
+    });
     expect(tooClose).toEqual([]);
   });
 

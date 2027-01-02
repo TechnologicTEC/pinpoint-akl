@@ -109,7 +109,7 @@ export function MockPano({
             trail.walkedTo(spotAt(step + 1).pano, VIEW);
             setStep(step + 1);
           }}
-          className="absolute top-1/2 left-4 min-h-11 rounded-control bg-sunken/80 px-4 font-bold text-ink hover:bg-sunken"
+          className="absolute top-3/5 left-2/5 min-h-11 -translate-1/2 rounded-control bg-sunken/80 px-4 font-bold text-ink hover:bg-sunken"
         >
           Walk on
         </button>

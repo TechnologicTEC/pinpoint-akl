@@ -129,7 +129,7 @@ describe('ExplorePage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('says the medals can’t be reached, as before the server has them, and tries again', async () => {
+  it('says the medals didn’t load, as before the server has them, and tries again', async () => {
     const explorerProgress = vi
       .fn<OnlineApi['explorerProgress']>()
       .mockRejectedValueOnce(new GameError('server_unavailable'))
@@ -137,7 +137,7 @@ describe('ExplorePage', () => {
     const user = renderPage({ explorerProgress });
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Your medals can’t be reached right now.');
+    expect(alert).toHaveTextContent('Your medals didn’t load.');
     expect(fetchFile).not.toHaveBeenCalled();
 
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
@@ -208,7 +208,7 @@ describe('ExplorePage', () => {
         'Your medals still count in suburbs that can’t be played right now: Rakino Island (bronze).',
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText('3 of 3 suburbs found')).toBeInTheDocument();
+    expect(screen.getByText('2 of 3 suburbs found')).toBeInTheDocument();
     expect(screen.getByTestId('explore-bronze')).toHaveTextContent(/^1$/);
   });
 

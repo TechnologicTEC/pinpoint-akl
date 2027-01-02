@@ -10,7 +10,21 @@ Makaurau, you pin where you think you are on a map, and the closer your pin the 
 The site is for a general audience and is not directed at children.
 
 Anyone can play without signing up. [The server](#the-server) adds leaderboards, a daily challenge,
-challenge links, Suburb Streak and [party play](#party-play).
+challenge links, Suburb Streak, [party play](#party-play), [ranked duels](#ranked-duels),
+[maps made by players](#community-maps), [a medal for each suburb](#explorer-medals) and
+[friends](#friends).
+
+## Keys in a round
+
+| Key | What it does | When |
+| --- | --- | --- |
+| Space or Enter | Presses the main button: **Guess**, then **Next round** | Always |
+| R | Goes back to the start | **Moving** |
+| Z | Takes the last step back | **Moving** |
+| C | Marks the spot. The next C goes back to it and lifts the mark | **Moving** |
+| N | Turns to face north | **Moving** and **No moving** |
+
+They work in solo games, Suburb Streak, parties and ranked duels. R, Z, C and N have buttons too.
 
 ## Run it on your computer
 
@@ -73,7 +87,8 @@ stop other people using it.
 ### Costs and caps
 
 Each month Google gives 5,000 Street View panoramas and 10,000 maps free. A visit to the game screen
-uses one panorama and up to two maps, however far you walk.
+uses one panorama and up to two maps, however far you walk. A visit to the map maker uses one map,
+and one panorama if the player chooses **See the street**.
 
 A free-trial billing account cannot be charged, and cannot change quotas. Once you upgrade to a paid
 account, heavy traffic can cost money, and **no setting is known to stop Street View charges on its
@@ -106,9 +121,15 @@ Sydney. It adds:
 - challenge links, to send someone the same streets
 - Suburb Streak: pick the right suburb as many times in a row as you can
 - parties: up to ten friends on the same streets at the same time
+- ranked duels: a match against a player with a similar rating, and a board for each month
+- community maps: players make their own maps, and others play and like them
+- explorer medals: bronze, silver or gold in each suburb, on a map of them all
+- friends: add a player by nickname and invite them to your party
+- if you [set it up](#let-players-keep-their-progress-with-google), a way for guests to keep their
+  progress with Google
 
-A map goes online once it has 150 checked places. Until then, its games stay in the player's
-browser.
+An official map goes online once it has 150 places with Street View. Until then, its games stay in
+the player's browser.
 
 ### Turn on guest accounts
 
@@ -146,6 +167,48 @@ Open the page again now and then. **Stale locations waiting** counts places that
 reported as broken, and **Start** checks them again. One player can take ten places a day out of
 play this way, and no more.
 
+### Let players keep their progress with Google
+
+This is optional, and the site works without it. A guest's progress belongs to one browser, and is
+lost if they clear its data. With Google set up, a guest can keep it and open the same account on
+another device. The server then holds the name, email address and picture address that Google gives
+it for each player who uses it. The About page tells players so. It costs nothing.
+
+In the [Google Cloud console](https://console.cloud.google.com/):
+
+1. Set up the OAuth consent screen. Choose **External**, and only the basic email and profile
+   scopes, which need no review by Google.
+2. Press **Publish app**. Until you do, only the test users you list can sign in.
+3. Create an OAuth client of type **Web application** with:
+   - the authorised JavaScript origin `https://technologictec.github.io`
+   - the authorised redirect URI `https://dxankznwlqezzfgdrrot.supabase.co/auth/v1/callback`
+
+In the Supabase dashboard, under **Authentication**:
+
+4. Set the **Site URL** to `https://technologictec.github.io/pinpoint-akl/`, and add the same
+   address as a redirect URL.
+5. Turn on the **Google** provider, with the client's ID and secret.
+6. Turn on **manual linking**.
+
+The secret goes only into the Supabase dashboard. Never put it in a chat or in this repository.
+
+There is nothing to change or publish on the site. Until the Google provider is on, a guest's
+profile only says that their progress lives in this browser. Once it is on, the profile also has the
+button **Keep my progress with Google**. If the button answers that this isn't switched on for the
+site yet, step 6 is missing. Google's page will name the `supabase.co` address, because changing
+that needs a paid custom domain.
+
+### When the server is full
+
+A free database holds 500 MB. The server checks its size every hour, and above 420 MB it takes
+nothing new: no games, challenges, matches, maps or places. The site says so. Solo games on official
+maps can still be played, and stay in the player's browser. Everything already saved stays, and
+games under way can be finished.
+
+To see the size, open your organisation's **Usage** page in the Supabase dashboard and look for
+**Database size**. Once it is under 420 MB again, the site takes new games within the hour. Making
+room takes a change to the database or a paid plan.
+
 ### If the server goes to sleep
 
 A free Supabase project is paused after a week without requests. The **Keep alive** workflow
@@ -154,9 +217,8 @@ scheduled workflows in a repository with no changes for 60 days, so after a quie
 **Actions** that it is still running.
 
 If the server is paused anyway, or cannot be reached, people can still play solo games. The site
-shows a notice, and those games stay in their browser. Leaderboards, the daily, challenge links,
-Suburb Streak, parties and profiles wait until the server is back. To wake it, open the project in the
-Supabase dashboard and choose **Restore**.
+shows a notice, and those games stay in their browser. Everything else waits until the server is
+back. To wake it, open the project in the Supabase dashboard and choose **Restore**.
 
 ## Party play
 
@@ -183,20 +245,81 @@ There are five modes:
 - **Team Duel** (2 to 6 players): a duel between two teams, where a team scores as well as its best
   guess.
 - **Last One Standing** (3 to 10 players): the lowest scorer goes out each round, or the lowest two
-  while more than six are in, until one player is left.
+  while more than six are in. If scores are level, whoever guessed later goes out. The last player
+  in wins.
 - **Suburb Survival** (3 to 10 players): everyone has three lives, and a pin in the wrong suburb, or
-  no pin, costs one. From round 6 the farthest pin costs a life too. The last player in wins.
+  no pin, costs one. From round 6 the farthest pin costs a life too, even in the right suburb. If a
+  round would put everyone out, the closest pin stays in. The last player in wins.
 
 A round ends as soon as everyone has guessed, or when its time runs out. A pin that was placed but not
 confirmed by then counts as the guess. In the two duels, the first guess also leaves the others only a
 short time to make theirs. A match in which nobody guesses has no winner and earns nobody any XP.
+
+## Ranked duels
+
+Under **Ranked**, a player chooses **Find a match** and is paired with somebody of a similar rating.
+The longer the wait, the wider the search, and after a minute anyone will do. The match is a Duel on
+**All Auckland**, **Moving**, with 60 seconds a round.
+
+- **Ratings** start at 1,000. A win puts yours up and a loss puts it down, by more when the result
+  is a surprise.
+- **Divisions** go by rating: Bronze, then Silver from 900, Gold from 1,100, Platinum from 1,300 and
+  Diamond from 1,500.
+- **Seasons** are calendar months. The board lists the 50 highest ratings among players who have had
+  a ranked match that month. Ratings carry on from one month to the next.
+- **Leaving** a match counts as a loss. Closing the tab isn't leaving, but the match goes on without
+  you.
+- **No result:** if Street View won't load for one of the players, nobody's rating changes and
+  nobody earns XP. A player can have that twice a day. From the third time, it counts as leaving.
+
+The same two players meet at most five times a day.
+
+## Community maps
+
+Anyone can make a map, guests included: under **Maps**, choose **Make a map**, name it and click the
+streets where rounds can start. Each place has to be in Auckland, within 25 m of Street View and at
+least 30 m from the map's other places. With five places it can be published. Then it is on the list
+for everyone, who can play it alone, in a party, as a challenge or as a Suburb Streak. To change a
+published map, its maker takes it off the list first.
+
+A player can have 20 maps, with up to 500 places each, and can add 10 maps and 1,000 places a day.
+Games on community maps earn XP, but no medals and no leaderboard places, because a map's maker
+knows every answer.
+
+Names and descriptions go through a word filter, but nobody reviews the maps and there is no report
+button, so look at **Maps** now and then. To take one down, open the **SQL Editor** in the Supabase
+dashboard and run this, with the code from the end of the map's link (after `?map=`) in place of
+`abcd2345`:
+
+```sql
+update app.maps set removed_at = now() where slug = 'abcd2345' and kind = 'community';
+```
+
+The map is gone for everyone at once, its maker included. Games already under way on it can be
+finished.
+
+## Explorer medals
+
+A player's best round in a suburb earns its medal: bronze from 2,500 points, silver from 4,000 and
+gold from 4,750. **Explore** shows them on a map and in a table. Rounds on official maps count,
+whether solo, in the daily, a challenge, a party or a ranked duel, and so do games from before there
+were medals. Suburb Streak and community maps don't count.
+
+## Friends
+
+On **Friends**, linked at the foot of every page and from your profile, type a player's nickname to
+ask them: all of it, but capitals don't matter. Once they accept, each can invite the other from a
+party's lobby. The invitation shows at the top of the page the friend has open, though not over a
+game, and lasts 10 minutes. A player who is turned down isn't told. Each player can have 100 friends
+and send 20 requests a day.
 
 ## How publishing works
 
 Every push to the `main` branch runs the **CI** workflow (`.github/workflows/ci.yml`), which also
 checks pull requests. The site is published only after CI passes on `main`: the **Deploy** workflow
 (`.github/workflows/deploy.yml`) then builds it and publishes it to GitHub Pages. If CI fails, the
-live site stays as it was. Starting **Deploy** by hand does not wait for CI.
+live site stays as it was. If the live site already has a later commit, as when two pushes finish in
+the other order, **Deploy** skips the older one. Starting **Deploy** by hand does neither check.
 
 The build takes the server's address and publishable key from `deploy/site.env` (both are public
 values) and the Google key from the repository secret. Without the secret, the published site shows
@@ -244,9 +367,12 @@ key is added, and after any change to the game screen:
 - After a guess, the markers for the answer and your pin appear with a line between them. After the
   fifth round, all five appear.
 - With the keyboard only: press Tab until **Place pin at map centre** appears on the guess map, then
-  press Enter. A pin appears in the middle of the map.
+  press Enter. A pin appears in the middle of the map, where a crosshair showed.
 - **R** returns you to the start (in **Moving**) and **N** turns you to face north (in **Moving** and
   **No moving**).
+- In **Moving**, walk on a few times with the mouse. **Z** takes you back one step at a time,
+  looking the way you were. **C** marks a spot, and after you walk on, **C** again brings you back
+  to it.
 - The links on the **About and credits** page open.
 
 Once the server is set up and the pool is filled, also check:
@@ -271,8 +397,27 @@ For party play, use two devices, such as a computer and a phone:
   clock still running.
 - Play on to the end. After the results of the last round, both devices show the final standings.
 - Choose **Back to lobby** on the host's device. Both devices return to the lobby.
-- Change **Mode** to **Duel** and play until one of you has no health left. One device says "You won!"
-  and the other names the winner.
+- In the lobby, change **Mode** to **Duel** and play until one of you has no health left. One device
+  says "You won!" and the other names the winner.
+- Choose **Back to lobby** again before you try another mode.
+
+For ranked duels, maps, medals and friends, use two devices again:
+
+- **Ranked:** choose **Find a match** on both. They get each other within a few seconds. Play to the
+  end: the winner's rating goes up, the loser's goes down, and both are on the month's board.
+- **Making a map:** click a road, and the place is added. Click in the middle of the harbour, and it
+  is refused. **See the street** shows the street you clicked. Add five places, publish the map and
+  play it on the other device.
+- **Friends:** add one device's player from the other, accept, and start a party. Choose **Invite**,
+  and the invitation shows on the other device within a couple of seconds.
+- **Explore:** it shows medals from games you have already played.
+
+Once Google is set up, also check:
+
+- On your profile, **Keep my progress with Google** brings you back to the same nickname, and the
+  profile says that your progress is kept.
+- In a second browser, the same button says that the Google account already has progress here and
+  offers a switch. **Switch to that account** opens your first profile.
 
 ## Rebuild the location and suburb data
 

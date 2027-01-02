@@ -841,6 +841,13 @@ describe('GoogleEditorMap', () => {
     expect(iconOf(markerAt(place(1))).strokeColor).not.toBe(DANGER);
   });
 
+  it('names each place after its suburb, for whoever cannot see where it is', async () => {
+    await renderEditorMap({ places: [place(1, { suburbName: 'Ponsonby' }), place(2)] });
+
+    expect(markerAt(place(1)).options.title).toBe('Ponsonby');
+    expect(markerAt(place(2)).options.title).toBe('Outside the suburbs');
+  });
+
   it('rings a stale place in the danger colour and marks it "!"', async () => {
     const { props, rerender } = await renderEditorMap({ places: [place(1, { stale: true })] });
     const marker = markerAt(place(1));

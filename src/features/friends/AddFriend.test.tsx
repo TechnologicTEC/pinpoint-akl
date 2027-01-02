@@ -51,13 +51,15 @@ describe('AddFriend', () => {
     ['too_many_friends', 'The most friends a player can have is 100.'],
     ['server_unavailable', 'The game server can’t be reached. Check your connection.'],
   ])('explains %s and keeps what was typed', async (code, words) => {
+    // Only the first is about the name.
+    const invalid = code === 'unknown_player';
     const { add, onSent, user } = setup(() => Promise.reject(new GameError(code)));
 
     await add('Nobody');
 
     expect(screen.getByRole('alert')).toHaveTextContent(words);
     expect(screen.getByTestId('friend-name')).toHaveValue('Nobody');
-    expect(screen.getByTestId('friend-name')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByTestId('friend-name')).toHaveAttribute('aria-invalid', String(invalid));
     expect(screen.getByTestId('friend-name')).toHaveAccessibleDescription(words);
     expect(onSent).not.toHaveBeenCalled();
 

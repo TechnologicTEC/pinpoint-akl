@@ -4,7 +4,7 @@ import type { Division, Friends, OnlineApi, Profile } from '../../lib/onlineType
 import { GameError, type GameErrorCode } from '../../lib/types';
 import { useInbox } from '../../online/InboxProvider';
 import { RequireOnline } from '../../online/RequireOnline';
-import { Alert, Button, Card } from '../../ui';
+import { Alert, Button, Card, LoadFailed } from '../../ui';
 import { actionErrorText } from '../party/modeText';
 import { AddFriend } from './AddFriend';
 
@@ -138,9 +138,9 @@ function Lists({ api, profile }: { api: OnlineApi; profile: Profile }) {
   const waiting = inbox?.requests ?? profile.friendRequests;
   const [attempt, setAttempt] = useState(0);
   const [friends, setFriends] = useState<Friends | null>(null);
-  const [failure, setFailure] = useState<GameErrorCode | 'unexpected' | null>(null);
+  const [failed, setFailed] = useState(false);
   const [refusal, setRefusal] = useState<{ list: List; words: string } | null>(null);
-  const [pending, setPending] = useState<string | null>(null); // the player being seen to
+  const [pending, setPending] = useState<string | null>(null); // what is being done, and to whom
   const [news, setNews] = useState('');
   // Counts what sets out to change the lists, so that a late answer is dropped.
   const latest = useRef(0);
@@ -156,10 +156,10 @@ function Lists({ api, profile }: { api: OnlineApi; profile: Profile }) {
       (answer) => {
         if (request !== latest.current) return;
         setFriends(answer);
-        setFailure(null);
+        setFailed(false);
       },
-      (error: unknown) => {
-        if (request === latest.current) setFailure(codeOf(error));
+      () => {
+        if (request === latest.current) setFailed(true);
       },
     );
   }, [api, attempt, waiting]);
@@ -171,9 +171,9 @@ function Lists({ api, profile }: { api: OnlineApi; profile: Profile }) {
   }
 
   /** Does one thing at a time. The row that is acted on goes, so the focus goes to its list. */
-  function act(list: List, playerId: string, ask: () => Promise<Friends>, done: string) {
+  function act(list: List, what: string, ask: () => Promise<Friends>, done: string) {
     if (pending) return;
-    setPending(playerId);
+    setPending(what);
     setRefusal(null);
     setNews('');
     ask().then(
@@ -200,7 +200,7 @@ function Lists({ api, profile }: { api: OnlineApi; profile: Profile }) {
   const refusalFor = (list: List) => (refusal?.list === list ? refusal.words : null);
 
   if (!friends) {
-    if (!failure) {
+    if (!failed) {
       return (
         <p role="status" className="text-ink-muted">
           Loading your friends…
@@ -208,26 +208,20 @@ function Lists({ api, profile }: { api: OnlineApi; profile: Profile }) {
       );
     }
     return (
-      <Alert>
-        <p>{actionErrorText(failure)}</p>
-        <Button
-          variant="secondary"
-          className="mt-3"
-          onClick={() => {
-            setFailure(null);
-            setAttempt(attempt + 1);
-          }}
-        >
-          Try again
-        </Button>
-      </Alert>
+      <LoadFailed
+        what="Your friends"
+        onRetry={() => {
+          setFailed(false);
+          setAttempt(attempt + 1);
+        }}
+      />
     );
   }
 
   const answerTo = (playerId: string, nickname: string, accept: boolean) =>
     act(
       'requests',
-      playerId,
+      `${accept ? 'accept' : 'decline'} ${playerId}`,
       () => api.friendAnswer(playerId, accept),
       accept ? `You and ${nickname} are now friends.` : `${nickname}’s request declined.`,
     );
@@ -257,10 +251,17 @@ function Lists({ api, profile }: { api: OnlineApi; profile: Profile }) {
       >
         {friends.incoming.map(({ playerId, nickname, level }) => (
           <Row key={playerId} playerId={playerId} nickname={nickname} detail={`Level ${level}`}>
-            <Button busy={pending === playerId} onClick={() => answerTo(playerId, nickname, true)}>
+            <Button
+              busy={pending === `accept ${playerId}`}
+              onClick={() => answerTo(playerId, nickname, true)}
+            >
               Accept <span className="sr-only">{nickname}</span>
             </Button>
-            <Button variant="secondary" onClick={() => answerTo(playerId, nickname, false)}>
+            <Button
+              variant="secondary"
+              busy={pending === `decline ${playerId}`}
+              onClick={() => answerTo(playerId, nickname, false)}
+            >
               Decline <span className="sr-only">{nickname}</span>
             </Button>
           </Row>

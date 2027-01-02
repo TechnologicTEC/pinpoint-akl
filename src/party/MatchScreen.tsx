@@ -241,6 +241,8 @@ export function MatchScreen(props: MatchScreenProps) {
       inert={hidden}
       className={cx(
         'isolate h-dvh overflow-hidden bg-page',
+        // The result map's share of a phone. A low one needs the room for the results.
+        '[--map-h:28dvh] [@media(max-height:44rem)]:[--map-h:20dvh]',
         // It keeps its size, and so do the views in it, without lengthening the lobby's page.
         hidden ? 'invisible fixed inset-x-0 top-0 -z-10' : 'relative',
       )}
@@ -326,11 +328,12 @@ export function MatchScreen(props: MatchScreenProps) {
           inert={!reviewing}
           className={cx(
             // On a phone the reactions have the row between the map and the words.
-            'absolute inset-0 isolate grid grid-rows-[28dvh_4rem_minmax(0,1fr)] bg-page md:grid-cols-[minmax(20rem,27rem)_minmax(0,1fr)] md:grid-rows-1',
+            'absolute inset-0 isolate grid grid-rows-[var(--map-h)_4rem_minmax(0,1fr)] bg-page md:grid-cols-[minmax(20rem,27rem)_minmax(0,1fr)] md:grid-rows-1',
             !reviewing && 'invisible opacity-0',
           )}
         >
-          <div className="overflow-y-auto max-md:row-start-3">
+          {/* New in each phase, so that none starts where the last was scrolled to. */}
+          <div key={phaseKey} className="overflow-y-auto max-md:row-start-3">
             {match?.phase === 'results' && (
               <RoundResults
                 match={match}
@@ -374,7 +377,7 @@ export function MatchScreen(props: MatchScreenProps) {
           className={cx(
             'absolute',
             reviewing
-              ? 'inset-x-3 top-[calc(28dvh+0.375rem)] md:top-auto md:right-auto md:bottom-8 md:left-[28rem]'
+              ? 'inset-x-3 top-[calc(var(--map-h)+0.375rem)] md:top-auto md:right-auto md:bottom-8 md:left-[28rem]'
               : 'inset-x-3 bottom-25 md:right-auto md:bottom-8 md:left-4',
           )}
         >

@@ -1,5 +1,6 @@
+import { UUID } from '../api/hybridApi';
 import type { OnlineApi } from '../lib/onlineTypes';
-import type { GameApi, RoundInfo } from '../lib/types';
+import { GameError, type GameApi, type RoundInfo } from '../lib/types';
 import { snakeize } from './camelize';
 import type { RpcClient } from './client';
 
@@ -49,7 +50,11 @@ export function createSupabaseApi(client: RpcClient): GameApi & OnlineApi {
     reportBadLocation,
     getSummary: (gameId) => client.rpc('get_summary', { p_game_id: gameId }),
 
-    getProfile: (id) => client.rpc('get_profile', { p_id: id ?? null }),
+    getProfile: async (id) => {
+      // The server would fail at it, where of an id that nobody has it says this.
+      if (id !== undefined && !UUID.test(id)) throw new GameError('not_allowed');
+      return client.rpc('get_profile', { p_id: id ?? null });
+    },
     setNickname: (nickname) => client.rpc('set_nickname', { p_nickname: nickname }),
     myGames: (limit) => client.rpc('my_games', { p_limit: limit }),
     leaderboard: (mapSlug, movement, period) =>

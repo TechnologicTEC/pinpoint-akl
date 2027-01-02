@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { formatScore } from '../../lib/format';
 import type { GameListItem, OnlineApi } from '../../lib/onlineTypes';
 import type { GameMode } from '../../lib/types';
-import { Alert, Button } from '../../ui';
+import { LoadFailed } from '../../ui';
 import { Day } from './BadgeGrid';
 
 const HOW_MANY = 20;
@@ -79,12 +79,7 @@ export function GameList({ api }: { api: Pick<OnlineApi, 'myGames'> }) {
 
   if (!outcome.games) {
     return (
-      <Alert className="max-w-xl">
-        <p>Your games didn’t load.</p>
-        <Button variant="secondary" className="mt-3" onClick={() => setAttempt(attempt + 1)}>
-          Try again
-        </Button>
-      </Alert>
+      <LoadFailed what="Your games" onRetry={() => setAttempt(attempt + 1)} />
     );
   }
 

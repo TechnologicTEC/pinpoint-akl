@@ -35,15 +35,16 @@ export function nextMedal(score: number): { medal: Medal; from: number } | null 
 export type Tally = { found: number; total: number } & Record<Medal, number>;
 
 /**
- * How many suburbs the player has found, which is to have a medal there, out of those that can be
- * played. A medal counts for good, even where there is nowhere left to play.
+ * How many of the suburbs that can be played the player has found, which is to have a medal there, and
+ * all their medals: those count for good, even where there is nowhere left to play.
  */
 export function tally({ suburbs, available }: ExplorerProgress): Tally {
   const counts: Tally = { found: 0, total: available.length, gold: 0, silver: 0, bronze: 0 };
-  for (const { bestScore } of suburbs) {
+  const playable = new Set(available);
+  for (const { suburbId, bestScore } of suburbs) {
     const medal = medalFor(bestScore);
     if (!medal) continue;
-    counts.found += 1;
+    if (playable.has(suburbId)) counts.found += 1;
     counts[medal] += 1;
   }
   return counts;

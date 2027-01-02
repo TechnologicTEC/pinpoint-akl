@@ -30,18 +30,39 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0 # to tell which of two commits came first
+      - uses: actions/configure-pages@v6
+        id: pages
+      # Two runs of CI can finish in the other order, and CI can be run again for an old commit.
+      - id: live
+        name: See whether the live site is already newer
+        if: github.event_name == 'workflow_run'
+        env:
+          SITE: ${{ steps.pages.outputs.base_url }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          live=$(curl --fail --silent --location --max-time 20 "$SITE/commit.txt?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" || true)
+          if bash scripts/deploy/is-older.sh "$COMMIT" "$live"; then
+            echo "newer=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Not deployed: the site is already on a later commit, $live."
+          fi
       - uses: actions/setup-node@v7
+        if: steps.live.outputs.newer != 'true'
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+        if: steps.live.outputs.newer != 'true'
       - run: grep -E '^VITE_[A-Z_]+=' deploy/site.env >> "$GITHUB_ENV"
+        if: steps.live.outputs.newer != 'true'
       - run: npm run build
+        if: steps.live.outputs.newer != 'true'
         env:
           VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
-      - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
+        if: steps.live.outputs.newer != 'true'
         with:
           path: dist
       - id: deployment
+        if: steps.live.outputs.newer != 'true'
         uses: actions/deploy-pages@v5

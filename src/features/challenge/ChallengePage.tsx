@@ -5,7 +5,7 @@ import type { ChallengeInfo, OnlineApi } from '../../lib/onlineTypes';
 import { MAX_ROUND_SCORE } from '../../lib/scoring';
 import { GameError, type GameSettings } from '../../lib/types';
 import { RequireOnline } from '../../online/RequireOnline';
-import { Alert, Button, Card, CopyLinkField, focusHeading, MapLocator } from '../../ui';
+import { Alert, Button, Card, CopyLinkField, LoadFailed, MapLocator } from '../../ui';
 import { useStartGame } from '../play/useStartGame';
 import { ResultsBoard } from './ResultsBoard';
 import { shareLink } from './shareLink';
@@ -103,7 +103,6 @@ export function ChallengeView({ api, slug, intro, playLabel, playTestId }: Chall
   const [attempt, setAttempt] = useState(0);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
-  const name = slug === undefined ? 'daily' : 'challenge';
 
   useEffect(() => {
     let current = true;
@@ -143,31 +142,24 @@ export function ChallengeView({ api, slug, intro, playLabel, playTestId }: Chall
         </Card>
       );
     }
-    const unknown =
-      outcome.error instanceof GameError && outcome.error.code === 'unknown_challenge';
-    return (
-      <Alert className="max-w-xl">
-        <p>
-          {unknown ? 'That challenge link doesn’t lead anywhere.' : `The ${name} didn’t load.`}
-        </p>
-        {unknown ? (
+    if (outcome.error instanceof GameError && outcome.error.code === 'unknown_challenge') {
+      return (
+        <Alert className="max-w-xl">
+          <p>That challenge link doesn’t lead anywhere.</p>
           <Link to="/play" className="inline-flex min-h-11 items-center font-bold">
             Play a solo game
           </Link>
-        ) : (
-          <Button
-            variant="secondary"
-            className="mt-3"
-            onClick={() => {
-              setOutcome(null);
-              reload();
-              focusHeading(); // this button goes at once
-            }}
-          >
-            Try again
-          </Button>
-        )}
-      </Alert>
+        </Alert>
+      );
+    }
+    return (
+      <LoadFailed
+        what={slug === undefined ? 'The daily' : 'The challenge'}
+        onRetry={() => {
+          setOutcome(null);
+          reload();
+        }}
+      />
     );
   }
 

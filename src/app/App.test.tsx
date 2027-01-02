@@ -260,6 +260,21 @@ describe('App menu', () => {
     expect(menu().button).toHaveFocus();
   });
 
+  it('closes when the focus goes on into the page, or back before it', async () => {
+    const user = userEvent.setup();
+    renderAt('#/');
+    await user.click(menu().button);
+    screen.getByRole('link', { name: 'Leaderboards' }).focus();
+    expectMenu(true);
+    await user.tab();
+    expect(screen.getByTestId('play-now')).toHaveFocus();
+    expectMenu(false);
+
+    await user.click(menu().button);
+    await user.tab({ shift: true });
+    expectMenu(false);
+  });
+
   it('closes when a page is opened, and stays closed on the way back', async () => {
     const user = userEvent.setup();
     renderAt('#/');
