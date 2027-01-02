@@ -1,17 +1,14 @@
-import type { ComponentType } from "react";
-import type { RouteObject } from "react-router";
-import { AboutPage } from "../features/about/AboutPage";
-import { ChallengePage } from "../features/challenge/ChallengePage";
-import { DailyPage } from "../features/daily/DailyPage";
-import { HomePage } from "../features/home/HomePage";
-import { PartyHomePage } from "../features/party/PartyHomePage";
-import { PartyPage } from "../features/party/PartyPage";
-import { PlayPage } from "../features/play/PlayPage";
-import { GameScreen } from "../game/GameScreen";
-import { AppLayout } from "./AppLayout";
-import { NotFoundPage } from "./NotFoundPage";
-import { Root, type PageHandle } from "./Root";
-import { RouteErrorPage } from "./RouteErrorPage";
+import type { ComponentType } from 'react';
+import type { RouteObject } from 'react-router';
+import { AboutPage } from '../features/about/AboutPage';
+import { HomePage } from '../features/home/HomePage';
+import { PartyPage } from '../features/party/PartyPage';
+import { PlayPage } from '../features/play/PlayPage';
+import { GameScreen } from '../game/GameScreen';
+import { AppLayout } from './AppLayout';
+import { NotFoundPage } from './NotFoundPage';
+import { Root, type PageHandle } from './Root';
+import { RouteErrorPage } from './RouteErrorPage';
 
 const titled = (title: string): PageHandle => ({ title });
 
@@ -27,98 +24,90 @@ const pages: RouteObject[] = [
   {
     element: <AppLayout />,
     children: [
-      { path: "/", element: <HomePage /> },
-      { path: "/play", element: <PlayPage />, handle: titled("Choose a map") },
+      { path: '/', element: <HomePage /> },
+      { path: '/play', element: <PlayPage />, handle: titled('Choose a map') },
       {
-        path: "/daily",
-        element: <DailyPage />,
-        handle: titled("Daily challenge"),
+        path: '/daily',
+        lazy: page(() => import('../features/daily/DailyPage'), 'DailyPage'),
+        handle: titled('Daily challenge'),
       },
       {
-        path: "/c/:slug",
-        element: <ChallengePage />,
-        handle: titled("Challenge"),
+        path: '/c/:slug',
+        lazy: page(() => import('../features/challenge/ChallengePage'), 'ChallengePage'),
+        handle: titled('Challenge'),
       },
       {
-        path: "/streak",
-        lazy: page(() => import("../features/streak/StreakPage"), "StreakPage"),
-        handle: titled("Suburb Streak"),
-      },
-      { path: "/party", element: <PartyHomePage />, handle: titled("Party") },
-      {
-        path: "/ranked",
-        lazy: page(() => import("../features/ranked/RankedPage"), "RankedPage"),
-        handle: titled("Ranked duels"),
+        path: '/streak',
+        lazy: page(() => import('../features/streak/StreakPage'), 'StreakPage'),
+        handle: titled('Suburb Streak'),
       },
       {
-        path: "/maps",
-        lazy: page(() => import("../features/maps/MapsPage"), "MapsPage"),
-        handle: titled("Maps"),
+        path: '/party',
+        lazy: page(() => import('../features/party/PartyHomePage'), 'PartyHomePage'),
+        handle: titled('Party'),
       },
       {
-        path: "/maps/new",
-        lazy: page(() => import("../features/maps/NewMapPage"), "NewMapPage"),
-        handle: titled("New map"),
+        path: '/ranked',
+        lazy: page(() => import('../features/ranked/RankedPage'), 'RankedPage'),
+        handle: titled('Ranked duels'),
       },
       {
-        path: "/maps/:id/edit",
-        lazy: page(() => import("../features/maps/EditMapPage"), "EditMapPage"),
-        handle: titled("Edit map"),
+        path: '/maps',
+        lazy: page(() => import('../features/maps/MapsPage'), 'MapsPage'),
+        handle: titled('Maps'),
       },
       {
-        path: "/explore",
-        lazy: page(
-          () => import("../features/explore/ExplorePage"),
-          "ExplorePage",
-        ),
-        handle: titled("Explore"),
+        path: '/maps/new',
+        lazy: page(() => import('../features/maps/NewMapPage'), 'NewMapPage'),
+        handle: titled('New map'),
       },
       {
-        path: "/friends",
-        lazy: page(
-          () => import("../features/friends/FriendsPage"),
-          "FriendsPage",
-        ),
-        handle: titled("Friends"),
+        path: '/maps/:id/edit',
+        lazy: page(() => import('../features/maps/EditMapPage'), 'EditMapPage'),
+        handle: titled('Edit map'),
       },
       {
-        path: "/leaderboards",
-        lazy: page(
-          () => import("../features/leaderboards/LeaderboardsPage"),
-          "LeaderboardsPage",
-        ),
-        handle: titled("Leaderboards"),
+        path: '/explore',
+        lazy: page(() => import('../features/explore/ExplorePage'), 'ExplorePage'),
+        handle: titled('Explore'),
       },
       {
-        path: "/profile/:id?",
-        lazy: page(
-          () => import("../features/profile/ProfilePage"),
-          "ProfilePage",
-        ),
-        handle: titled("Profile"),
+        path: '/friends',
+        lazy: page(() => import('../features/friends/FriendsPage'), 'FriendsPage'),
+        handle: titled('Friends'),
       },
       {
-        path: "/admin/pool",
-        lazy: page(() => import("../features/admin/PoolPage"), "PoolPage"),
-        handle: titled("Location pool"),
+        path: '/leaderboards',
+        lazy: page(() => import('../features/leaderboards/LeaderboardsPage'), 'LeaderboardsPage'),
+        handle: titled('Leaderboards'),
       },
       {
-        path: "/about",
+        path: '/profile/:id?',
+        lazy: page(() => import('../features/profile/ProfilePage'), 'ProfilePage'),
+        handle: titled('Profile'),
+      },
+      {
+        path: '/admin/pool',
+        lazy: page(() => import('../features/admin/PoolPage'), 'PoolPage'),
+        handle: titled('Location pool'),
+      },
+      {
+        path: '/about',
         element: <AboutPage />,
-        handle: titled("About and credits"),
+        handle: titled('About and credits'),
       },
       {
-        path: "*",
+        path: '*',
         element: <NotFoundPage />,
-        handle: titled("Page not found"),
+        handle: titled('Page not found'),
       },
     ],
   },
   // Outside the layout: the game screen is full-bleed and draws its own controls.
   // It gives its own title once it knows what kind of game it is.
-  { path: "/game/:gameId", element: <GameScreen />, handle: titled("Game") },
+  { path: '/game/:gameId', element: <GameScreen />, handle: titled('Game') },
   // Outside it too: a party's match is full-bleed, so the lobby draws its own header.
-  { path: "/party/:code", element: <PartyPage />, handle: titled("Party") },
+  { path: '/party/:code', element: <PartyPage />, handle: titled('Party') },
 ];
 
 export const routes: RouteObject[] = [
