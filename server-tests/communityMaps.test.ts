@@ -1246,7 +1246,7 @@ test('purge_maps removes deleted maps nothing refers to, drafts without an owner
   // Every other community place is on a map that stays.
   expect(await countRows('locations', `source = 'community'`)).toBe(5 * kept.length + 7);
   expect(await countRows('locations', `source = 'pool'`)).toBe(pool);
-  expect(await countRows('maps', `kind = 'official'`)).toBe(8);
+  expect(await countRows('maps', `kind = 'official'`)).toBe(9);
   expect(await purgeMaps()).toBe(0);
 });
 
@@ -1303,7 +1303,7 @@ test('official maps deal, count and list as before', async () => {
   await seedPool(adminUid, { bySlug: { waiheke: 149 } });
   const slug = await makeMap(a);
   const maps = await rpc<CommunityMap[]>(b, 'list_maps');
-  expect(maps).toHaveLength(8);
+  expect(maps).toHaveLength(9);
   expect(maps.map((map) => map.slug)).not.toContain(slug);
   for (const map of maps)
     expect(map).toMatchObject({ kind: 'official', online: map.slug !== 'waiheke' });
