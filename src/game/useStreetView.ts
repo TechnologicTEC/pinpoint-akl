@@ -1,8 +1,18 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import type { PanoTarget, RoundInfo } from '../lib/types';
+import type { PanoTarget, PanoTrail, RoundInfo } from '../lib/types';
 
-type View = { round: RoundInfo | null; heading: number; resetSignal: number; northSignal: number };
+type View = {
+  round: RoundInfo | null;
+  heading: number;
+  resetSignal: number;
+  northSignal: number;
+  undoSignal: number;
+  markSignal: number;
+  trail: PanoTrail;
+};
 type Report = { round: RoundInfo; error: Error | null };
+
+const NO_TRAIL: PanoTrail = { canUndo: false, marked: false };
 
 function sameTarget(a: PanoTarget, b: PanoTarget): boolean {
   if ('panoId' in a || 'panoId' in b) {
@@ -24,10 +34,19 @@ export function useStreetView(
     heading: 0,
     resetSignal: 0,
     northSignal: 0,
+    undoSignal: 0,
+    markSignal: 0,
+    trail: NO_TRAIL,
   });
   if (round && round !== view.round) {
     // The reset matters when the new round is on the street already showing: see below.
-    setView({ ...view, round, heading: round.heading, resetSignal: view.resetSignal + 1 });
+    setView({
+      ...view,
+      round,
+      heading: round.heading,
+      resetSignal: view.resetSignal + 1,
+      trail: NO_TRAIL,
+    });
   }
 
   const lastReport = useRef<Report | null>(null);
@@ -57,6 +76,10 @@ export function useStreetView(
     heading: view.heading,
     resetSignal: view.resetSignal,
     northSignal: view.northSignal,
+    undoSignal: view.undoSignal,
+    markSignal: view.markSignal,
+    /** Whether there is a step to take back and a spot marked. */
+    trail: view.trail,
     onReady: () => report(null),
     onError: (error: Error) => report(error),
     onHeadingChange: (heading: number) =>
@@ -64,7 +87,11 @@ export function useStreetView(
         const rounded = Math.round(heading) % 360;
         return rounded === last.heading ? last : { ...last, heading: rounded };
       }),
+    onTrailChange: (trail: PanoTrail) => setView((last) => ({ ...last, trail })),
     returnToStart: () => setView((last) => ({ ...last, resetSignal: last.resetSignal + 1 })),
     faceNorth: () => setView((last) => ({ ...last, northSignal: last.northSignal + 1 })),
+    stepBack: () => setView((last) => ({ ...last, undoSignal: last.undoSignal + 1 })),
+    /** Marks the spot, or goes back to the one marked. */
+    toggleMark: () => setView((last) => ({ ...last, markSignal: last.markSignal + 1 })),
   };
 }

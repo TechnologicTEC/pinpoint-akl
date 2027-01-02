@@ -1043,6 +1043,72 @@ describe('GameScreen: view controls', () => {
   });
 });
 
+describe('GameScreen: stepping back and marking', () => {
+  const step = () => screen.getByTestId('mock-pano').getAttribute('data-step');
+  const walk = () => fireEvent.click(screen.getByTestId('mock-walk'));
+
+  it('Z and C press the same as the buttons, and do nothing with Ctrl held or in a text field', async () => {
+    await play();
+    walk();
+    press('c'); // marks 1
+    walk();
+    walk();
+    expect(step()).toBe('3');
+    expect(screen.getByTestId('mark-spot')).toHaveAccessibleName('Back to your mark');
+
+    press('z', { ctrlKey: true });
+    press('c', { ctrlKey: true });
+    const field = document.createElement('input');
+    document.body.append(field);
+    press('z', {}, field);
+    press('c', {}, field);
+    press('r', {}, field);
+    field.remove();
+    expect(step()).toBe('3');
+
+    press('z');
+    expect(step()).toBe('2');
+    fireEvent.click(screen.getByTestId('step-back'));
+    expect(step()).toBe('1');
+    walk();
+    press('c');
+    expect(step()).toBe('1');
+    expect(screen.getByText('Back at your mark.')).toBeInTheDocument();
+    press('Z'); // Caps Lock
+    expect(step()).toBe('2');
+    fireEvent.click(screen.getByTestId('mark-spot'));
+    expect(screen.getByTestId('mark-spot')).toHaveAccessibleName('Back to your mark');
+  });
+
+  it.each(['nomove', 'nmpz'] as const)(
+    'the buttons are not there in No moving and Fixed view: %s',
+    async (movement) => {
+      await play({ movement });
+      for (const id of ['return-to-start', 'step-back', 'mark-spot', 'mock-walk']) {
+        expect(screen.queryByTestId(id)).not.toBeInTheDocument();
+      }
+      press('z');
+      press('c');
+      expect(screen.queryByText('Spot marked.')).not.toBeInTheDocument();
+    },
+  );
+
+  it('begins each round with nothing to step back to and no mark', async () => {
+    await play();
+    walk();
+    press('c');
+    expect(screen.getByTestId('step-back')).toHaveAttribute('aria-disabled', 'false');
+
+    await answerRound();
+    await nextRound(2);
+
+    // The sample view starts again in an effect, which can run after the round is there.
+    await waitFor(() => expect(step()).toBe('0'));
+    expect(screen.getByTestId('step-back')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('mark-spot')).toHaveAccessibleName('Mark this spot');
+  });
+});
+
 describe('GameScreen: main button', () => {
   it.each(['Enter', ' '])('is pressed by %j in every phase', async (key) => {
     const { router } = await play();
@@ -1088,7 +1154,14 @@ describe('GameScreen: main button', () => {
   it('is left alone when the key belongs to another control', async () => {
     const { api } = await play();
     placePin();
-    for (const id of ['compass', 'return-to-start', 'leave-game', 'guess-button']) {
+    for (const id of [
+      'compass',
+      'return-to-start',
+      'step-back',
+      'mark-spot',
+      'leave-game',
+      'guess-button',
+    ]) {
       press('Enter', {}, screen.getByTestId(id));
       press(' ', {}, screen.getByTestId(id));
     }

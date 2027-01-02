@@ -6,16 +6,25 @@ const INTERACTIVE =
   'button, a[href], input, select, textarea, summary, [role="button"], [role="link"], ' +
   '[contenteditable]:not([contenteditable="false"])';
 
+// Where a letter is for typing, or for choosing by.
+const TAKES_LETTERS = 'input, select, textarea, [contenteditable]:not([contenteditable="false"])';
+
 type GameKeys = {
   /** What moves the game on from here, if there is anything: one button, or a link in its place. */
   mainButton: () => HTMLElement | null;
   /** Left out when the player cannot do it now. */
   returnToStart?: () => void;
   faceNorth?: () => void;
+  stepBack?: () => void;
+  toggleMark?: () => void;
 };
 
-/** Space or Enter presses the main button, R returns to the start and N faces north. */
-export function useGameKeys({ mainButton, returnToStart, faceNorth }: GameKeys) {
+/**
+ * Space or Enter presses the main button, R returns to the start, N faces north, Z takes the last
+ * step back and C marks the spot or goes back to the one marked.
+ */
+export function useGameKeys(keys: GameKeys) {
+  const { mainButton, returnToStart, faceNorth, stepBack, toggleMark } = keys;
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
     const target = event.target instanceof Element ? event.target : null;
@@ -34,9 +43,12 @@ export function useGameKeys({ mainButton, returnToStart, faceNorth }: GameKeys) 
       mainButton()?.click();
       return;
     }
+    if (target?.closest(TAKES_LETTERS)) return;
     const key = event.key.toLowerCase();
     if (key === 'r') returnToStart?.();
     if (key === 'n') faceNorth?.();
+    if (key === 'z') stepBack?.();
+    if (key === 'c') toggleMark?.();
   });
 
   useEffect(() => {

@@ -60,6 +60,7 @@ async function renderSummary(
     [
       { path: '/game/g-1', element: <StreakSummary ending={ending} playAgainRef={createRef()} /> },
       { path: '/game/:gameId', element: <h1>Next game</h1> },
+      { path: '/streak', element: <h1>Suburb Streak</h1> },
     ],
     { initialEntries: ['/game/g-1'] },
   );
@@ -122,6 +123,25 @@ describe('StreakSummary', () => {
       result: { ...wrong, streak: 0, bestStreak: 0 },
     });
     expect(screen.getByTestId('streak-best')).toHaveTextContent('Your best streak is 0.');
+  });
+
+  it.each([
+    ['just ended', live],
+    ['finished earlier', reopened],
+  ])('says that a community map does not count, for a game %s', async (_when, ending) => {
+    const map = { ...game.map, slug: 'u-abcd2345', kind: 'community' } as const;
+    await renderSummary({ ...ending, game: { ...game, map } }, { bestStreak: 7 });
+
+    expect(screen.getByTestId('streak-best')).toHaveTextContent(
+      /^Streaks on community maps don’t count towards your best\.$/,
+    );
+  });
+
+  it('Change map goes back to the picker with the same map chosen', async () => {
+    const router = await renderSummary(live);
+    fireEvent.click(screen.getByRole('link', { name: 'Change map' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/streak'));
+    expect(router.state.location.state).toEqual({ mapSlug: 'city-centre' });
   });
 
   it('shows the streak while the XP is still on its way', async () => {
