@@ -206,11 +206,12 @@ describe('App features', () => {
     ['/profile', 'Profile'],
     ['/profile/some-id', 'Profile'],
     ['/admin/pool', 'Location pool'],
-  ])('%s opens a page with its own title', (path, title) => {
+  ])('%s opens a page with its own title', async (path, title) => {
     renderAt(`#${path}`);
-    expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+    // Some pages are fetched when they are first opened.
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
     expect(screen.getByRole('banner')).toBeInTheDocument();
-    expect(document.title).toBe(`${title} | Pinpoint AKL`);
+    await waitFor(() => expect(document.title).toBe(`${title} | Pinpoint AKL`));
   });
 });
 
