@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { boundsContains } from '../src/lib/geo';
 import type { Bounds, LatLng } from '../src/lib/types';
 import { admin, newUser, rpc } from './helpers';
+import { offset } from './party';
 
 const SUBURBS_FILE = new URL('../data/geo/suburbs.geojson', import.meta.url);
 const SUBURB_BATCH = 40;
@@ -75,14 +76,59 @@ export async function seedPool(
     await rpc(adminUid, 'admin_save_checked', { p_rows: rows.slice(i, i + SAVE_BATCH) });
 }
 
+/** `count` points in a line going north from `start`, `gapM` metres apart. */
+export function lineOfPlaces(start: LatLng, count: number, gapM = 500): LatLng[] {
+  return Array.from({ length: count }, (_, i) => {
+    const { lat, lng } = offset(start, i * gapM);
+    return { lat: Number(lat.toFixed(6)), lng };
+  });
+}
+
+/** Where `makeMap` puts its places: on the land of the `central` map, 500 m apart. */
+export const MAP_PLACES = lineOfPlaces({ lat: -36.9, lng: 174.75 }, 5);
+
+/** Add a place to a map of `owner` the way the map maker page does. */
+export function addPlace(
+  owner: string,
+  slug: string,
+  at: LatLng,
+): Promise<{ place: { id: number }; location_count: number }> {
+  return rpc(owner, 'add_map_place', {
+    p_slug: slug,
+    p_lat: at.lat,
+    p_lng: at.lng,
+    p_pano_id: mockPanoId(at),
+  });
+}
+
+/** A new community map of `owner` with these places, published unless `opts` says not to. */
+export async function makeMap(
+  owner: string,
+  places: LatLng[] = MAP_PLACES,
+  { publish = true }: { publish?: boolean } = {},
+): Promise<string> {
+  const { slug } = await rpc<{ slug: string }>(owner, 'create_map', {
+    p_name: 'A walk north',
+    p_description: 'Five streets in a row.',
+  });
+  for (const at of places) await addPlace(owner, slug, at);
+  if (publish) await rpc(owner, 'publish_map', { p_slug: slug, p_published: true });
+  return slug;
+}
+
 /**
- * Empty the pool, the lobbies with their matches, all else that refers to them, and the medals, and
- * forget how full the database was. Suburbs stay.
+ * Empty the pool, the lobbies with their matches, all else that refers to them, the medals and the
+ * community maps with their games, and forget how full the database was. Suburbs stay.
  */
 export async function resetPool(): Promise<void> {
   await admin.query(
     'truncate app.locations, app.map_locations, app.lobbies, app.explorer_progress cascade',
   );
+  for (const table of ['games', 'challenges'])
+    await admin.query(
+      `delete from app.${table} where map_id in (select id from app.maps where kind = 'community')`,
+    );
+  await admin.query(`delete from app.maps where kind = 'community'`);
   await admin.query('update app.site_state set db_bytes = 0');
   await admin.query('select app.refresh_map_counts()');
 }

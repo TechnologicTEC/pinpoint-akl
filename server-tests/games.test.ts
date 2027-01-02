@@ -7,7 +7,14 @@ import { loadSuburbs, makeAdmin, resetPool, seedPool } from './fixtures';
 import { admin, closePools, newUser, overlap, rpc, rpcError } from './helpers';
 
 type Settings = { movement: string; time_limit_s: number | null; rounds: number };
-type MapRow = { slug: string; name: string; bounds: Bounds; scale_m: number; location_count: number };
+type MapRow = {
+  slug: string;
+  name: string;
+  bounds: Bounds;
+  scale_m: number;
+  location_count: number;
+  kind: string;
+};
 type Handle = {
   game_id: string;
   map: MapRow;
@@ -181,6 +188,7 @@ test('every answer has exactly the agreed shape', async () => {
     mode: 'classic',
     challenge_slug: null,
   };
+  expect(map).toMatchObject({ kind: 'official' });
   expect(g).toEqual({ ...handle, status: 'active' });
   const r = await getRound(u, g.game_id);
   expect(r).toEqual({

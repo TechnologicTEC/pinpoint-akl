@@ -14,6 +14,7 @@ type MapRow = {
   bounds: Bounds;
   scale_m: number;
   location_count: number;
+  kind: string;
   online: boolean;
 };
 
@@ -181,7 +182,17 @@ test('list_maps returns the eight official maps in order, none online yet', asyn
   ]);
   expect(maps[0].bounds).toEqual({ south: -37.12, west: 174.45, north: -36.55, east: 175.2 });
   expect(maps[0].scale_m).toBeCloseTo(boundsDiagonalM(maps[0].bounds), 3);
-  expect(maps.every((m) => m.online === false && m.location_count === 0)).toBe(true);
+  for (const map of maps)
+    expect(map).toEqual({
+      slug: expect.any(String),
+      name: expect.any(String),
+      description: expect.any(String),
+      bounds: expect.any(Object),
+      scale_m: expect.any(Number),
+      location_count: 0,
+      kind: 'official',
+      online: false,
+    });
 });
 
 test('the official maps match the ones built into the browser game', async () => {
